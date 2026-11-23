@@ -4,10 +4,11 @@ import { TuiDialogService, TuiNotificationService } from '@taiga-ui/core';
 import { LanguageService } from '../../core/i18n/language';
 import { ConfigService } from '../../core/ipc/config';
 import type { Host } from '../../core/ipc/config.models';
-import { connectionId, connectionTarget, hostTarget } from '../../core/ipc/connection';
+import type { ConnectionTarget } from '../../core/ipc/connection';
 import { EditorFiles, type LineEnding, MAX_EDIT_BYTES } from '../../core/ipc/editor-files';
 import { IpcError } from '../../core/ipc/ipc-error';
 import { SshService } from '../../core/ipc/ssh';
+import { DeletedEnvironments } from '../../shared/deleted-environments/deleted-environments';
 import { confirmDestructive } from '../../shared/destructive-confirm/confirm-destructive';
 import { formatSize } from '../files/file-list';
 import { HostConnector } from '../host-connection/host-connector';
@@ -18,7 +19,7 @@ import { askEditorChoice } from './editor-choice';
 import { type CodeEditor, EditorFactory, type EditorStats } from './editor-factory';
 import { HIGHLIGHT_LIMIT, initialLanguage, type LanguageId } from './language';
 
-export type EditorBanner = 'lost' | 'ended' | null;
+export type EditorBanner = 'lost' | 'ended' | 'deleted' | null;
 
 const EMPTY_STATS: EditorStats = {
   line: 1,
@@ -75,12 +76,14 @@ interface Deps {
   readonly alerts: TuiNotificationService;
   readonly dialogs: TuiDialogService;
   readonly factory: EditorFactory;
+  readonly deleted: DeletedEnvironments;
 }
 
 /** One remote file in an editor tab. The buffer lives here (in memory only) until the tab closes. */
 export class EditorDoc {
   readonly name: string;
   readonly connectionId: string;
+  readonly hostId: string;
   readonly phase = signal<EditorPhase>('loading');
   readonly readOnly = signal(false);
   readonly language = signal<LanguageId>('plain');
@@ -105,8 +108,21 @@ export class EditorDoc {
       this.deps.ssh.endReasons()[this.connectionId],
     ),
   );
+  /**
+   * Set once the tab's environment is deleted. Saving or reconnecting would then write through
+   * another target than the one the buffer was read from; the buffer can still be copied.
+   */
+  readonly environmentDeleted = computed(() =>
+    this.deps.deleted.find(this.connection.environmentId),
+  );
   readonly banner = computed<EditorBanner>(() => {
-    if (this.phase() === 'loading' || this.deps.ssh.stateOf(this.connectionId) === 'connected') {
+    if (this.phase() === 'loading') {
+      return null;
+    }
+    if (this.environmentDeleted()) {
+      return 'deleted';
+    }
+    if (this.deps.ssh.stateOf(this.connectionId) === 'connected') {
       return null;
     }
     return this.deps.ssh.endReasons()[this.connectionId] === 'lost' ? 'lost' : 'ended';
@@ -119,11 +135,12 @@ export class EditorDoc {
 
   constructor(
     private readonly deps: Deps,
-    readonly hostId: string,
+    readonly connection: ConnectionTarget,
     readonly path: string,
   ) {
     this.name = baseName(path);
-    this.connectionId = connectionId(hostId);
+    this.hostId = connection.hostId;
+    this.connectionId = connection.connectionId;
   }
 
   hostName(): string {
@@ -331,13 +348,15 @@ export class EditorDoc {
 
   private async ensureConnected(): Promise<boolean> {
     const id = this.connectionId;
+    if (this.environmentDeleted()) {
+      return false;
+    }
     if (this.deps.ssh.stateOf(id) === 'connected') {
       return true;
     }
-    const host = this.deps.config.findHost(this.hostId)?.host;
     this.reconnecting.set(true);
     try {
-      await this.deps.connector.connect(host ? hostTarget(host) : connectionTarget(null, id));
+      await this.deps.connector.connect(this.connection);
     } finally {
       this.reconnecting.set(false);
     }
@@ -373,11 +392,18 @@ export class EditorDocs {
     alerts: this.alerts,
     dialogs: inject(TuiDialogService),
     factory: inject(EditorFactory),
+    deleted: inject(DeletedEnvironments),
   };
 
   /** Focuses the file's tab if it is open, else opens it; `size` comes from the listing. */
-  async open(host: Host, path: string, size: number | null): Promise<void> {
-    const key = tabKey('edit', host.id, path);
+  async open(
+    target: ConnectionTarget,
+    host: Host,
+    path: string,
+    size: number | null,
+  ): Promise<void> {
+    const env = target.environmentId;
+    const key = tabKey('edit', host.id, env, path);
     const existing = this.workspace.byKey(key);
     if (existing) {
       await this.workspace.activate(existing);
@@ -388,11 +414,12 @@ export class EditorDocs {
       this.fail(t('tooLargeSize', { name, size: formatSize(size, this.language.locale()) }));
       return;
     }
-    const doc = new EditorDoc(this.deps, host.id, path);
+    const doc = new EditorDoc(this.deps, target, path);
     const tab = this.workspace.add({
       key,
       kind: 'edit',
       hostId: host.id,
+      environmentId: env,
       label: name,
       path,
       status: doc.status,
@@ -409,7 +436,7 @@ export class EditorDocs {
       }
       return;
     }
-    const files = this.workspace.byKey(tabKey('files', host.id));
+    const files = this.workspace.byKey(tabKey('files', host.id, env));
     if (files && this.workspace.routedId() === tab.id) {
       await this.workspace.activate(files);
       this.workspace.drop([tab.id]);

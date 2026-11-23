@@ -37,14 +37,8 @@
     "secretLabel": "Valor secreto"
   },
   "page": {
-    "notFound": {
-      "title": "Proyecto no encontrado",
-      "text": "Puede que se haya eliminado. Elige otro proyecto en la barra lateral.",
-      "back": "Volver al inicio"
-    },
     "projectWins": "Los campos del host las usan como {example}. Las variables del proyecto tienen prioridad sobre las globales.",
-    "globalOverride": "Los campos del host las usan como {example}. Los proyectos pueden redefinirlas.",
-    "projectTitle": "{name}: variables",
+    "globalOverride": "Los campos del host las usan como {example}. Los proyectos y sus entornos pueden redefinirlas.",
     "globalTitle": "Variables globales",
     "projectSection": "Variables del proyecto",
     "discard": {
@@ -53,5 +47,54 @@
       "yes": "Descartar",
       "no": "Seguir editando"
     }
+  },
+  "layers": {
+    "label": "Niveles de variables",
+    "overview": "Resumen",
+    "project": "Proyecto",
+    "more": "Más ({count})",
+    "newEnvironment": "Nuevo entorno",
+    "active": "Activo",
+    "projectTitle": "Variables del proyecto",
+    "projectSubtitle": "Las usan todos los hosts de {project}. Los entornos pueden redefinirlas.",
+    "kindActive": "{kind} · activo",
+    "envSubtitle": "Estos valores tienen prioridad sobre las variables del proyecto y las globales para todos los hosts cuando {name} está activo.",
+    "envSection": "Variables de {name}",
+    "makeActive": "Activar",
+    "menu": "Acciones de {name}",
+    "edit": "Editar…",
+    "duplicate": "Duplicar…",
+    "delete": "Eliminar…"
+  },
+  "hints": {
+    "overridesProject": "Sustituye el valor del proyecto",
+    "overridesGlobal": "Sustituye el valor global",
+    "overriddenIn": "Redefinida en {names}"
+  },
+  "missing": {
+    "others": "Definidas en otros entornos pero no aquí: {names}.",
+    "nowhere": "Usadas por hosts pero no definidas en ningún sitio: {names}.",
+    "add": "Agregarlas",
+    "duplicateSecrets": "Los valores secretos no se copiaron. Defínelos aquí o se te pedirán al conectar."
+  },
+  "overview": {
+    "intro": "Lo que resuelve cada entorno. Haz clic en el título de una columna para editar ese entorno.",
+    "table": "Variables por entorno",
+    "name": "Nombre",
+    "global": "Global",
+    "project": "Proyecto",
+    "edit": "Editar las variables de {name}",
+    "fromProject": "↳ proyecto",
+    "fromGlobal": "↳ global",
+    "set": "Definido",
+    "notSet": "Sin definir",
+    "missing": "Falta",
+    "add": "Agregar",
+    "addLabel": "Agregar {name} a {layer}",
+    "none": "—",
+    "conflict": "Secreta en {secret}, normal en {plain}. Un campo de contraseña solo puede usarla donde es secreta.",
+    "emptyTitle": "Aún no hay variables",
+    "emptyText": "Agrega variables al proyecto o a un entorno.",
+    "emptyAdd": "Agregar al proyecto"
   }
 }

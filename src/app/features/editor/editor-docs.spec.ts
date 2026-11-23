@@ -5,10 +5,12 @@ import { TuiDialogService, TuiNotificationService } from '@taiga-ui/core';
 import { of } from 'rxjs';
 import { ConfigService } from '../../core/ipc/config';
 import { host } from '../../core/ipc/config.fixture';
+import { connectionTarget, hostTarget } from '../../core/ipc/connection';
 import { EditorFiles, type TextFile } from '../../core/ipc/editor-files';
 import { IpcError } from '../../core/ipc/ipc-error';
 import { SshService } from '../../core/ipc/ssh';
 import type { ConnectionState, EndReason } from '../../core/ipc/ssh.models';
+import { DeletedEnvironments } from '../../shared/deleted-environments/deleted-environments';
 import { HostConnector } from '../host-connection/host-connector';
 import { tabKey, Workspace } from '../workspace/workspace';
 import { type EditorDoc, EditorDocs } from './editor-docs';
@@ -85,14 +87,14 @@ describe('EditorDocs', () => {
     path = '/etc/nginx/nginx.conf',
     size: number | null = 15,
   ): Promise<EditorDoc> {
-    await docs.open(VPS, path, size);
+    await docs.open(hostTarget(VPS, null), VPS, path, size);
     await new Promise((r) => setTimeout(r));
-    return workspace.byKey(tabKey('edit', 'h1', path))!.doc!;
+    return workspace.byKey(tabKey('edit', 'h1', null, path))!.doc!;
   }
 
   it('opens a file in a routed editor tab with its language', async () => {
     const doc = await open();
-    const tab = workspace.byKey('edit:h1:/etc/nginx/nginx.conf')!;
+    const tab = workspace.byKey('edit:h1:none:/etc/nginx/nginx.conf')!;
     expect(tab).toMatchObject({ kind: 'edit', label: 'nginx.conf', path: '/etc/nginx/nginx.conf' });
     expect(TestBed.inject(Router).url).toBe(`/tabs/${tab.id}`);
     expect(files.read).toHaveBeenCalledWith('h1', '/etc/nginx/nginx.conf');
@@ -110,7 +112,7 @@ describe('EditorDocs', () => {
   });
 
   it('refuses files over 5 MiB from the listing size without a tab', async () => {
-    await docs.open(VPS, '/var/big.log', 6 * 1024 * 1024);
+    await docs.open(hostTarget(VPS, null), VPS, '/var/big.log', 6 * 1024 * 1024);
     expect(workspace.tabs()).toEqual([]);
     expect(alerts.open).toHaveBeenCalledWith(
       'big.log is too large to edit here (6.0 MiB, max 5 MiB). Download it instead.',
@@ -126,7 +128,7 @@ describe('EditorDocs', () => {
     [new IpcError('permission_denied', 'denied'), 'You don’t have permission to read ls on vps.'],
   ])('removes the tab and explains a failed read', async (err, message) => {
     files.read.mockRejectedValueOnce(err);
-    await docs.open(VPS, '/bin/ls', 10);
+    await docs.open(hostTarget(VPS, null), VPS, '/bin/ls', 10);
     expect(workspace.tabs()).toEqual([]);
     expect(alerts.open).toHaveBeenCalledWith(
       message,
@@ -136,7 +138,7 @@ describe('EditorDocs', () => {
 
   it('removes the tab when the editor chunk fails to load', async () => {
     factory.fail = true;
-    await docs.open(VPS, '/a.txt', 1);
+    await docs.open(hostTarget(VPS, null), VPS, '/a.txt', 1);
     expect(workspace.tabs()).toEqual([]);
     expect(alerts.open).toHaveBeenCalledWith(
       'The editor could not be loaded. Try again.',
@@ -221,6 +223,25 @@ describe('EditorDocs', () => {
     await doc.reconnect();
     expect(doc.banner()).toBeNull();
     expect(await doc.save()).toBe(true);
+  });
+
+  it('neither saves nor reconnects once its environment is deleted, and keeps the buffer', async () => {
+    const path = '/etc/nginx/nginx.conf';
+    states.set({ 'h1:e1': 'connected' });
+    await docs.open(connectionTarget('p1', 'h1', 'e1'), VPS, path, 15);
+    await new Promise((r) => setTimeout(r));
+    const doc = workspace.byKey(tabKey('edit', 'h1', 'e1', path))!.doc!;
+    factory.created[0].type('x');
+    TestBed.inject(DeletedEnvironments).add('e1', { name: 'Prod', kind: 'production' });
+    states.set({});
+    expect(doc.environmentDeleted()).toEqual({ name: 'Prod', kind: 'production' });
+    expect(doc.banner()).toBe('deleted');
+    expect(await doc.save()).toBe(false);
+    await doc.reconnect();
+    await doc.reload();
+    expect(connector.connect).not.toHaveBeenCalled();
+    expect(files.write).not.toHaveBeenCalled();
+    expect(doc.modified()).toBe(true);
   });
 
   it('overwrites after a conflict when asked', async () => {

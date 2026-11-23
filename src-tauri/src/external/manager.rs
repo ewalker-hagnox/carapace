@@ -67,7 +67,10 @@ impl HostWatch {
 
 struct Entry {
     slot: Slot,
+    /// The connection (host, environment) the file was opened from and uploads to.
+    connection: String,
     host_id: String,
+    environment_id: Option<String>,
     remote_path: String,
     name: String,
     token: String,
@@ -103,6 +106,7 @@ impl Entry {
         EditedFile {
             id: self.slot.id.clone(),
             host_id: self.host_id.clone(),
+            environment_id: self.environment_id.clone(),
             remote_path: self.remote_path.clone(),
             name: self.name.clone(),
             state: self.state,
@@ -124,6 +128,7 @@ impl Entry {
         Manifest {
             version: 1,
             host_id: self.host_id.clone(),
+            environment_id: self.environment_id.clone(),
             remote_path: self.remote_path.clone(),
             file_name: self.slot.name.clone(),
             token: self.token.clone(),
@@ -238,7 +243,9 @@ impl ExternalEdits {
                     endpoint: m.endpoint,
                     can_upload: true,
                     slot: found.slot,
+                    connection: crate::ssh::connection_id(&m.host_id, m.environment_id.as_deref()),
                     host_id: m.host_id,
+                    environment_id: m.environment_id,
                     remote_path: m.remote_path,
                     token: m.token,
                     target: m.target,
@@ -270,10 +277,11 @@ impl ExternalEdits {
         }))
     }
 
-    /// Recovered copies of hosts that no longer exist can only be shown or discarded.
-    pub fn retain_known_hosts(&self, known: impl Fn(&str) -> bool) {
+    /// Recovered copies of hosts, or environments, that no longer exist can only be shown or
+    /// discarded. `known(hostId, environmentId)`.
+    pub fn retain_known_hosts(&self, known: impl Fn(&str, Option<&str>) -> bool) {
         for e in self.0.lock().files.values_mut() {
-            e.can_upload = known(&e.host_id);
+            e.can_upload = known(&e.host_id, e.environment_id.as_deref());
         }
     }
 
@@ -315,10 +323,16 @@ impl ExternalEdits {
 
     /// Files of these hosts, for the delete confirmations.
     pub fn affected(&self, host_ids: &[String]) -> Vec<EditedFile> {
-        sorted(&self.0.lock())
-            .into_iter()
-            .filter(|f| host_ids.contains(&f.host_id))
-            .collect()
+        self.affected_by(|f| host_ids.contains(&f.host_id))
+    }
+
+    /// Files of the connections under this environment, for its delete confirmation.
+    pub fn affected_environment(&self, environment_id: &str) -> Vec<EditedFile> {
+        self.affected_by(|f| f.environment_id.as_deref() == Some(environment_id))
+    }
+
+    fn affected_by(&self, pick: impl Fn(&EditedFile) -> bool) -> Vec<EditedFile> {
+        sorted(&self.0.lock()).into_iter().filter(pick).collect()
     }
 
     pub async fn open(&self, req: OpenRequest<'_>) -> Result<EditedFile, EditError> {
@@ -384,21 +398,29 @@ impl ExternalEdits {
         .map_err(|_| EditError::Local)?
     }
 
-    /// The host connected again: synced files show it, waiting files upload in turn.
-    pub async fn host_connected(&self, host_id: &str) {
+    /// The connection is up again: synced files show it, waiting files upload in turn.
+    pub async fn connection_up(&self, connection_id: &str) {
         let shared = self.0.clone();
-        let has_files = shared.lock().files.values().any(|e| e.host_id == host_id);
+        let has_files = shared
+            .lock()
+            .files
+            .values()
+            .any(|e| e.connection == connection_id);
         if !has_files {
             return;
         }
-        let Ok(remote) = shared.conns.remote(host_id).await else {
+        let Ok(remote) = shared.conns.remote(connection_id).await else {
             return;
         };
-        shared.watch_host(host_id, &remote);
+        shared.watch_host(connection_id, &remote);
         let mut out = Out::default();
         let waiting: Vec<String> = {
             let mut inner = shared.lock();
-            for e in inner.files.values_mut().filter(|e| e.host_id == host_id) {
+            for e in inner
+                .files
+                .values_mut()
+                .filter(|e| e.connection == connection_id)
+            {
                 let next = state::host_up(e.state);
                 if next != e.state {
                     e.state = next;
@@ -408,7 +430,7 @@ impl ExternalEdits {
             inner
                 .files
                 .values()
-                .filter(|e| e.host_id == host_id && e.state == State::Waiting)
+                .filter(|e| e.connection == connection_id && e.state == State::Waiting)
                 .map(|e| e.slot.id.clone())
                 .collect()
         };
@@ -420,21 +442,33 @@ impl ExternalEdits {
         });
     }
 
-    /// The hosts were deleted: their files stop syncing and their copies are deleted.
+    /// The hosts were deleted: their files, under every environment, stop syncing and their
+    /// copies are deleted.
     pub fn forget_hosts(&self, host_ids: &[String]) {
+        self.forget(|e| host_ids.contains(&e.host_id));
+    }
+
+    /// The environment was deleted: the files of its connections are forgotten like those of a
+    /// deleted host.
+    pub fn forget_environment(&self, environment_id: &str) {
+        self.forget(|e| e.environment_id.as_deref() == Some(environment_id));
+    }
+
+    fn forget(&self, pick: impl Fn(&Entry) -> bool) {
         let mut out = Out::default();
         let gone: Vec<Entry> = {
             let mut inner = self.0.lock();
-            for h in host_ids {
-                inner.hosts.remove(h);
-            }
             let ids: Vec<String> = inner
                 .files
                 .values()
-                .filter(|e| host_ids.contains(&e.host_id))
+                .filter(|e| pick(e))
                 .map(|e| e.slot.id.clone())
                 .collect();
-            ids.iter().filter_map(|id| inner.files.remove(id)).collect()
+            let gone: Vec<Entry> = ids.iter().filter_map(|id| inner.files.remove(id)).collect();
+            for e in &gone {
+                inner.hosts.remove(&e.connection);
+            }
+            gone
         };
         for e in gone {
             drop(e.watch);
@@ -458,6 +492,53 @@ impl ExternalEdits {
                 log::warn!("could not check or delete the copy of an edited file at exit");
             }
         }
+    }
+}
+
+#[cfg(test)]
+impl ExternalEdits {
+    /// A manager without connections over `home`, holding a recovered copy with changes never
+    /// uploaded for each `(host id, environment id)`.
+    pub(crate) fn with_recovered(home: &Path, files: &[(&str, Option<&str>)]) -> Self {
+        use std::io::Write;
+
+        struct NoConns;
+        impl Connections for NoConns {
+            fn remote<'a>(&'a self, _: &'a str) -> crate::transfer::RemoteFuture<'a> {
+                Box::pin(async { Err(FsError::NotConnected) })
+            }
+        }
+        let root = disk::root(home);
+        for (host_id, environment_id) in files {
+            let slot = Slot::create(&root, "a.conf").unwrap();
+            let (temp, mut f) = slot.create_temp().unwrap();
+            f.write_all(b"edited").unwrap();
+            drop(f);
+            slot.place(&temp, false).unwrap();
+            let manifest = Manifest {
+                version: 1,
+                host_id: (*host_id).to_owned(),
+                environment_id: environment_id.map(str::to_owned),
+                remote_path: "/etc/a.conf".into(),
+                file_name: slot.name.clone(),
+                token: format!("v2:1:-:{}:{}", "a".repeat(64), "b".repeat(64)),
+                target: None,
+                synced_hash: "0".repeat(64),
+                synced_size: 1,
+                opened_at: 1,
+                synced_at: Some(1),
+                uploaded_at: None,
+                host_key: "SHA256:abc".into(),
+                endpoint: "example.org:22:me".into(),
+            };
+            slot.write_manifest(&manifest).unwrap();
+        }
+        Self::new(
+            home,
+            Arc::new(NoConns),
+            Arc::new(launch::OsLauncher),
+            Arc::new(|| Opener::System),
+        )
     }
 }
 
@@ -586,7 +667,7 @@ impl Shared {
             if inner.hosts.get(host_id).map(|h| h.serial) != Some(serial) {
                 return;
             }
-            for e in inner.files.values_mut().filter(|e| e.host_id == host_id) {
+            for e in inner.files.values_mut().filter(|e| e.connection == host_id) {
                 let next = state::host_down(e.state);
                 if next != e.state {
                     e.state = next;
@@ -649,6 +730,7 @@ impl Shared {
 
     async fn open(self: Arc<Self>, req: OpenRequest<'_>) -> Result<EditedFile, EditError> {
         let host = req.connection_id;
+        let (host_id, environment_id) = crate::ssh::split_connection_id(host);
         let path = sftp::normalize(req.path)?
             .filter(|p| p != "/")
             .ok_or_else(|| {
@@ -704,7 +786,9 @@ impl Shared {
         let id = slot.id.clone();
         let entry = Entry {
             slot: slot.clone(),
-            host_id: host.to_owned(),
+            connection: host.to_owned(),
+            host_id: host_id.to_owned(),
+            environment_id: environment_id.map(str::to_owned),
             remote_path: path.clone(),
             name: name.clone(),
             token: String::new(),
@@ -733,7 +817,7 @@ impl Shared {
             let dup = inner
                 .files
                 .values()
-                .find(|e| e.host_id == host && e.remote_path == path)
+                .find(|e| e.connection == host && e.remote_path == path)
                 .map(|e| e.slot.id.clone());
             if dup.is_none() {
                 inner.files.insert(id.clone(), entry);
@@ -811,7 +895,7 @@ impl Shared {
         self.lock()
             .files
             .values()
-            .find(|e| e.host_id == host && e.remote_path == path)
+            .find(|e| e.connection == host && e.remote_path == path)
             .map(|e| e.slot.id.clone())
     }
 
@@ -953,7 +1037,7 @@ impl Shared {
             e.seen = false;
             (
                 e.slot.clone(),
-                e.host_id.clone(),
+                e.connection.clone(),
                 e.remote_path.clone(),
                 e.token.clone(),
                 e.target.clone(),
@@ -1100,7 +1184,7 @@ impl Shared {
             if e.state != State::Conflict {
                 return Err(EditError::NoConflict(e.remote_path.clone()));
             }
-            (e.slot.clone(), e.host_id.clone(), e.remote_path.clone())
+            (e.slot.clone(), e.connection.clone(), e.remote_path.clone())
         };
         let remote = self.conns.remote(&host).await?;
         self.watch_host(&host, &remote);

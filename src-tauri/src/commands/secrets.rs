@@ -180,35 +180,63 @@ fn forget_environments(secrets: &SecretStore, projects: &[LegacyProject]) {
     }
 }
 
-/// Deletes the saved connection secrets of `host_id`. Best effort, logged by host id only.
-pub(super) fn forget_saved(secrets: &SecretStore, host_id: &str) {
-    // A non-UUID id can never have a keychain entry.
-    let Ok(key) = SavedKey::new(host_id) else {
-        return;
-    };
-    for kind in SecretKind::ALL {
-        if secrets.delete_saved(&key, kind).is_err() {
-            log::warn!("could not delete the saved {kind} of host {host_id} from the keychain");
+/// The environment ids of a scope (none for Home or an unknown project): the env segments a
+/// host of that scope may have saved connection secrets under.
+pub(super) fn environment_ids(config: &ConfigFile, project_id: Option<&str>) -> Vec<String> {
+    project_id
+        .and_then(|p| config.project(p))
+        .map(|p| p.environments.iter().map(|e| e.id.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// The saved connection secret accounts of `host_id`: without environment, then under each of
+/// `environments`.
+fn saved_keys(host_id: &str, environments: &[String]) -> Result<Vec<SavedKey>, SecretError> {
+    std::iter::once(None)
+        .chain(environments.iter().map(|e| Some(e.as_str())))
+        .map(|env| SavedKey::of(host_id, env))
+        .collect()
+}
+
+/// Deletes the saved connection secrets of `host_id` without environment and under each of
+/// `environments`. Best effort, logged by id only.
+pub(super) fn forget_saved(secrets: &SecretStore, host_id: &str, environments: &[String]) {
+    for env_id in std::iter::once(None).chain(environments.iter().map(|e| Some(e.as_str()))) {
+        // A non-UUID id can never have a keychain entry.
+        let Ok(key) = SavedKey::of(host_id, env_id) else {
+            continue;
+        };
+        for kind in SecretKind::ALL {
+            if secrets.delete_saved(&key, kind).is_err() {
+                log::warn!(
+                    "could not delete the saved {kind} of host {host_id} ({}) from the keychain",
+                    env_id.unwrap_or("no environment")
+                );
+            }
         }
     }
 }
 
 fn forget_saved_of(store: &ConfigStore, secrets: &SecretStore, host_id: &str) -> Res<()> {
     required("hostId", host_id)?;
-    let config: ConfigFile = store.snapshot()?;
-    resolve::locate(&config, host_id)?;
     let _lifecycle = secrets.lifecycle();
-    Ok(delete_saved_secrets(secrets, host_id)?)
+    let config: ConfigFile = store.snapshot()?;
+    let at = resolve::locate(&config, host_id, None)?;
+    let envs = environment_ids(&config, at.host.project_id.as_deref());
+    Ok(delete_saved_secrets(secrets, host_id, &envs)?)
 }
 
-/// Deletes the saved connection secrets of `host_id`, stopping at the first failure.
+/// Deletes the saved connection secrets of `host_id` (see `forget_saved`), stopping at the
+/// first failure.
 pub(super) fn delete_saved_secrets(
     secrets: &SecretStore,
     host_id: &str,
+    environments: &[String],
 ) -> Result<(), SecretError> {
-    let key = SavedKey::new(host_id)?;
-    for kind in SecretKind::ALL {
-        secrets.delete_saved(&key, kind)?;
+    for key in saved_keys(host_id, environments)? {
+        for kind in SecretKind::ALL {
+            secrets.delete_saved(&key, kind)?;
+        }
     }
     Ok(())
 }

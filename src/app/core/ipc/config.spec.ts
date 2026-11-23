@@ -27,7 +27,13 @@ const folder: Collection = {
   projectId: 'p1',
   parentId: null,
 };
-const project: Project = { id: 'p1', name: 'Alpha', variables: [] };
+const project: Project = {
+  id: 'p1',
+  name: 'Alpha',
+  variables: [],
+  environments: [],
+  activeEnvironmentId: null,
+};
 const globalVar: VariableView = { name: 'user', kind: 'plain', value: 'me', hasValue: true };
 const config: ConfigView = {
   variables: [globalVar],
@@ -202,8 +208,75 @@ describe('ConfigService', () => {
       errors: [],
     };
     handler = () => resolved;
-    await expect(service.resolveHost('h1')).resolves.toEqual(resolved);
-    expect(calls[0]).toEqual({ cmd: 'resolve_host', args: { hostId: 'h1' } });
+    await expect(service.resolveHost('h1', null)).resolves.toEqual(resolved);
+    expect(calls[0]).toEqual({ cmd: 'resolve_host', args: { hostId: 'h1', environmentId: null } });
+    await service.resolveHost('h1', 'e1');
+    expect(calls[1]).toEqual({ cmd: 'resolve_host', args: { hostId: 'h1', environmentId: 'e1' } });
+  });
+
+  it('creates, edits, duplicates and deletes environments', async () => {
+    await seed();
+    const dev = { id: 'e1', name: 'Dev', kind: 'development' as const, variables: [] };
+    handler = () => dev;
+    await service.createEnvironment('p1', 'Dev', 'development');
+    expect(calls[0]).toEqual({
+      cmd: 'create_environment',
+      args: { projectId: 'p1', name: 'Dev', kind: 'development' },
+    });
+    expect(service.findProject('p1')?.environments).toEqual([dev]);
+
+    handler = () => ({ ...dev, name: 'Live', kind: 'production' });
+    await service.updateEnvironment('p1', 'e1', 'Live', 'production');
+    expect(calls[1]).toEqual({
+      cmd: 'update_environment',
+      args: { projectId: 'p1', environmentId: 'e1', name: 'Live', kind: 'production' },
+    });
+    expect(service.findProject('p1')?.environments[0].name).toBe('Live');
+
+    handler = () => ({ ...dev, id: 'e2', name: 'Live copy' });
+    await service.duplicateEnvironment('p1', 'e1', 'Live copy', 'production');
+    expect(calls[2].cmd).toBe('duplicate_environment');
+    expect(service.findProject('p1')?.environments.map((e) => e.id)).toEqual(['e1', 'e2']);
+
+    handler = () => null;
+    await service.setActiveEnvironment('p1', 'e1');
+    expect(calls[3]).toEqual({
+      cmd: 'set_active_environment',
+      args: { projectId: 'p1', environmentId: 'e1' },
+    });
+    await service.deleteEnvironment('p1', 'e1');
+    expect(calls[4]).toEqual({
+      cmd: 'delete_environment',
+      args: { projectId: 'p1', environmentId: 'e1' },
+    });
+    expect(service.findProject('p1')?.environments.map((e) => e.id)).toEqual(['e2']);
+    expect(service.findProject('p1')?.activeEnvironmentId).toBeNull();
+  });
+
+  it('shows the active environment at once and restores it when the save fails', async () => {
+    await seed();
+    let fail!: (err: unknown) => void;
+    handler = () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      });
+    const saving = service.setActiveEnvironment('p1', 'e1').catch((e: unknown) => e);
+    expect(service.findProject('p1')?.activeEnvironmentId).toBe('e1');
+    fail({ code: 'not_found', message: 'gone' });
+    expect(await saving).toBeInstanceOf(IpcError);
+    expect(service.findProject('p1')?.activeEnvironmentId).toBeNull();
+  });
+
+  it('saves the variables of an environment into it', async () => {
+    await seed();
+    const dev = { id: 'e1', name: 'Dev', kind: 'development' as const, variables: [] };
+    handler = () => dev;
+    await service.createEnvironment('p1', 'Dev', 'development');
+    const saved: VariableView[] = [{ name: 'h', kind: 'plain', value: 'x', hasValue: true }];
+    handler = () => saved;
+    await service.setVariables({ kind: 'environment', projectId: 'p1', environmentId: 'e1' }, []);
+    expect(service.findProject('p1')?.environments[0].variables).toEqual(saved);
+    expect(service.findProject('p1')?.variables).toEqual([]);
   });
 
   it('maps backend errors to IpcError and keeps state', async () => {

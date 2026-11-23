@@ -5,9 +5,16 @@ import { provideTaiga, TuiRoot } from '@taiga-ui/core';
 import { TranslocoService } from '@jsverse/transloco';
 import { ConfigService } from '../../../core/ipc/config';
 import type { Project } from '../../../core/ipc/config.models';
-import { collection, fakeConfig, host, project } from '../../../core/ipc/config.fixture';
+import {
+  collection,
+  environment,
+  fakeConfig,
+  host,
+  project,
+} from '../../../core/ipc/config.fixture';
 import { IpcError } from '../../../core/ipc/ipc-error';
 import { SshService } from '../../../core/ipc/ssh';
+import { fakeSsh } from '../../../core/ipc/ssh.fixture';
 import type { ConnectionState } from '../../../core/ipc/ssh.models';
 import { DataTransferActions } from '../../data-transfer/data-transfer-actions';
 import { HostConnector } from '../../host-connection/host-connector';
@@ -59,7 +66,7 @@ describe('Welcome (Home page)', () => {
         provideTaiga(),
         provideRouter([{ path: '**', component: Blank }]),
         { provide: ConfigService, useValue: config },
-        { provide: SshService, useValue: { states } },
+        { provide: SshService, useValue: fakeSsh(states) },
         { provide: HostConnector, useValue: { connect: vi.fn(), disconnect: vi.fn() } },
         { provide: HostLauncher, useValue: launcher },
         { provide: ProjectActions, useValue: actions },
@@ -171,6 +178,20 @@ describe('Welcome (Home page)', () => {
     expect(byId('project-card-Shop')?.textContent).toContain('0 hosts');
     byId('home-new-project')!.click();
     expect(actions.createProject).toHaveBeenCalledOnce();
+  });
+
+  it('shows where each project points: its active environment marker', async () => {
+    config.projects.set([
+      project('p1', 'Payments', {
+        environments: [environment('prod', 'Prod', 'production')],
+        activeEnvironmentId: 'prod',
+      }),
+      project('p2', 'Shop', { environments: [environment('dev', 'Dev')] }),
+    ]);
+    await setup();
+    const marker = byId('project-card-Payments')?.querySelector('[data-testid="env-marker"]');
+    expect(marker?.getAttribute('aria-label')).toBe('Prod, production environment');
+    expect(byId('project-card-Shop')?.querySelector('[data-testid="env-marker"]')).toBeNull();
   });
 
   it('filters projects and hosts together', async () => {

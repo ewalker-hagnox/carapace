@@ -6,6 +6,7 @@
   "andMore": "{names} and {count} more",
   "count": {
     "project": "{count, plural, one {# project} other {# projects}}",
+    "environment": "{count, plural, one {# environment} other {# environments}}",
     "collection": "{count, plural, one {# collection} other {# collections}}",
     "host": "{count, plural, one {# host} other {# hosts}}",
     "variable": "{count, plural, one {# variable} other {# variables}}",
@@ -15,6 +16,7 @@
   },
   "kinds": {
     "project": "Projects",
+    "environment": "Environments",
     "collection": "Collections",
     "host": "Hosts",
     "variable": "Variables",
@@ -69,6 +71,7 @@
     "lostHint": "Restores your data as before the import. Deleted secret values cannot be restored.",
     "undoError": "Could not undo the import. Your data before the import is in {name} in the Carapace folder.",
     "openProjectVariables": "Open {name} variables",
+    "openEnvironmentVariables": "Open {environment} variables in {project}",
     "openGlobalVariables": "Open global variables",
     "secretLine": "{name} ({scope}) — {count, plural, one {# host} other {# hosts}}"
   },
@@ -107,7 +110,7 @@
     "auth": "Authentication: {from} → {to}",
     "kind": "Kind: {from} → {to}",
     "sameId": "Same id",
-    "sameName": "Same name as {kind, select, project {a project} collection {a collection} host {a host} variable {a variable} other {an SSH key}} here",
+    "sameName": "Same name as {kind, select, project {a project} collection {a collection} host {a host} variable {a variable} environment {an environment} other {an SSH key}} here",
     "keptSecret": "Kept as secret on this computer",
     "becomesSecret": "Becomes secret, no value",
     "variableExists": "Skipped: a variable with this name exists here",
@@ -158,7 +161,7 @@
     "more": "and {count} more",
     "connectionsTitle": "{count, plural, one {# connected host is affected} other {# connected hosts are affected}}",
     "tabsTitle": "Open tabs are affected",
-    "connectionsBody": "{names} {count, plural, one {is deleted or moved to another project. It is disconnected.} other {are deleted or moved to another project. They are disconnected.}}",
+    "connectionsBody": "{names} {count, plural, one {is deleted, moved to another project or open in a deleted environment. It is disconnected.} other {are deleted, moved to another project or open in a deleted environment. They are disconnected.}}",
     "secretsTitle": "Secrets to set after importing",
     "variablesTitle": "Variables to define",
     "askedWhenConnecting": "You will be asked for them when connecting until you set them in Variables.",

@@ -92,10 +92,10 @@ fn secret(name: &str) -> Variable {
 }
 
 #[test]
-fn missing_file_is_empty_v3() {
+fn missing_file_is_empty_v4() {
     let (_d, s) = store();
     let cfg = s.snapshot().unwrap();
-    assert_eq!(cfg.version, 3);
+    assert_eq!(cfg.version, 4);
     assert!(cfg.projects.is_empty() && cfg.variables.is_empty());
 }
 
@@ -112,7 +112,7 @@ fn corrupt_file_is_reported_and_preserved() {
 #[test]
 fn unsupported_version_is_corrupt() {
     let (d, s) = store();
-    for raw in [r#"{"version":4,"projects":[]}"#, r#"{"projects":[]}"#] {
+    for raw in [r#"{"version":5,"projects":[]}"#, r#"{"projects":[]}"#] {
         fs::write(d.path().join(FILE_NAME), raw).unwrap();
         assert!(matches!(s.snapshot(), Err(ConfigError::Corrupt)));
         assert_eq!(fs::read_to_string(d.path().join(FILE_NAME)).unwrap(), raw);
@@ -200,7 +200,7 @@ fn round_trip_and_disk_format() {
     assert_eq!(cfg.nodes, vec![Node::Host(h)]);
     let raw: serde_json::Value =
         serde_json::from_slice(&fs::read(d.path().join(FILE_NAME)).unwrap()).unwrap();
-    assert_eq!(raw["version"], 3);
+    assert_eq!(raw["version"], 4);
     assert_eq!(
         raw["variables"][0],
         serde_json::json!({"name":"user","kind":"plain","value":"me"})
@@ -211,7 +211,8 @@ fn round_trip_and_disk_format() {
     );
     assert_eq!(
         raw["projects"][0],
-        serde_json::json!({"id": p.id, "name": "Alpha", "variables": []})
+        serde_json::json!({"id": p.id, "name": "Alpha", "variables": [], "environments": [],
+            "activeEnvironmentId": null})
     );
     let host = &raw["nodes"][0];
     assert_eq!(host["kind"], "host");
@@ -560,11 +561,18 @@ fn wire_format_is_camel_case() {
             project_id: "p".into()
         }
     );
-    assert!(
+    assert_eq!(
         serde_json::from_str::<VariableScope>(
             r#"{"kind":"environment","projectId":"p","environmentId":"e"}"#
         )
-        .is_err()
+        .unwrap(),
+        VariableScope::Environment {
+            project_id: "p".into(),
+            environment_id: "e".into()
+        }
+    );
+    assert!(
+        serde_json::from_str::<VariableScope>(r#"{"kind":"environment","projectId":"p"}"#).is_err()
     );
     let g: VariableScope = serde_json::from_str(r#"{"kind":"global"}"#).unwrap();
     assert_eq!(g, VariableScope::Global);
@@ -587,7 +595,7 @@ fn key_origin_is_filled_in_for_entries_written_without_it() {
     };
     let other = d.path().join("elsewhere");
     let file = serde_json::json!({
-        "version": 3,
+        "version": 4,
         "keys": [
             entry("in", &keys_dir.join("a"), None),
             entry("out", &other.join("b"), None),
@@ -708,6 +716,8 @@ fn expected_v3(v2: &serde_json::Value) -> serde_json::Value {
                 }
             }
         }
+        project.insert("environments".into(), serde_json::json!([]));
+        project.insert("activeEnvironmentId".into(), serde_json::Value::Null);
         for h in project.remove("hosts").unwrap().as_array().unwrap() {
             let mut node = h.as_object().unwrap().clone();
             node.insert("kind".into(), "host".into());
@@ -723,7 +733,7 @@ fn expected_v3(v2: &serde_json::Value) -> serde_json::Value {
         k["origin"] = "imported".into();
     }
     serde_json::json!({
-        "version": 3,
+        "version": 4,
         "variables": v2["variables"],
         "projects": projects,
         "nodes": nodes,
@@ -857,7 +867,7 @@ fn v2_fields_are_copied_one_by_one() {
     );
     fs::write(d.path().join(LEGACY_NAME), &v2).unwrap();
     let cfg = s.snapshot().unwrap();
-    assert_eq!(cfg.version, 3);
+    assert_eq!(cfg.version, 4);
     assert_eq!(cfg.variables, vec![plain("g", "1")]);
     let project = &cfg.projects[0];
     assert_eq!((project.id.as_str(), project.name.as_str()), (p, "P"));
@@ -868,7 +878,18 @@ fn v2_fields_are_copied_one_by_one() {
     let saved = json(&fs::read(d.path().join(FILE_NAME)).unwrap());
     for project in saved["projects"].as_array().unwrap() {
         let keys: Vec<&String> = project.as_object().unwrap().keys().collect();
-        assert_eq!(keys, ["id", "name", "variables"]);
+        assert_eq!(
+            keys,
+            [
+                "activeEnvironmentId",
+                "environments",
+                "id",
+                "name",
+                "variables"
+            ]
+        );
+        assert_eq!(project["environments"], serde_json::json!([]));
+        assert!(project["activeEnvironmentId"].is_null());
     }
     assert_eq!(
         s.take_legacy_projects(),
@@ -1097,7 +1118,18 @@ fn project_keys(d: &tempfile::TempDir) {
     let saved = json(&fs::read(d.path().join(FILE_NAME)).unwrap());
     for project in saved["projects"].as_array().unwrap() {
         let keys: Vec<&String> = project.as_object().unwrap().keys().collect();
-        assert_eq!(keys, ["id", "name", "variables"]);
+        assert_eq!(
+            keys,
+            [
+                "activeEnvironmentId",
+                "environments",
+                "id",
+                "name",
+                "variables"
+            ]
+        );
+        assert_eq!(project["environments"], serde_json::json!([]));
+        assert!(project["activeEnvironmentId"].is_null());
     }
 }
 

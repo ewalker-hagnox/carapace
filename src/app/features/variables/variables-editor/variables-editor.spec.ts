@@ -7,7 +7,8 @@ import { of } from 'rxjs';
 import { ConfigService } from '../../../core/ipc/config';
 import type { VariableInput, VariableScope, VariableView } from '../../../core/ipc/config.models';
 import { IpcError } from '../../../core/ipc/ipc-error';
-import { VariablesEditor } from './variables-editor';
+import type { EnvironmentGaps, NamedKind } from '../../../shared/variable-overview';
+import { scopeKey, VariablesEditor } from './variables-editor';
 
 const VARS: VariableView[] = [
   { name: 'user', kind: 'plain', value: 'carapace', hasValue: true },
@@ -16,12 +17,24 @@ const VARS: VariableView[] = [
 
 @Component({
   imports: [VariablesEditor, TuiRoot],
-  template:
-    '<tui-root><app-variables-editor [scope]="scope()" [variables]="variables()" /></tui-root>',
+  template: `<tui-root>
+    <app-variables-editor
+      [scope]="scope()"
+      [variables]="variables()"
+      [hints]="hints()"
+      [gaps]="gaps()"
+      [prefill]="prefill()"
+      (saved)="saves = saves + 1"
+    />
+  </tui-root>`,
 })
 class Host {
   readonly scope = signal<VariableScope>({ kind: 'project', projectId: 'p1' });
   readonly variables = signal<readonly VariableView[]>(VARS);
+  readonly hints = signal<ReadonlyMap<string, string>>(new Map());
+  readonly gaps = signal<EnvironmentGaps | null>(null);
+  readonly prefill = signal<readonly NamedKind[]>([]);
+  saves = 0;
   readonly editor = viewChild.required(VariablesEditor);
 }
 
@@ -234,5 +247,71 @@ describe('VariablesEditor', () => {
     expect(load).toHaveBeenCalledOnce();
     expect(input('var-value-1').value).toBe('typed');
     expect(fixture.componentInstance.editor().dirty()).toBe(true);
+  });
+
+  it('keys each scope apart', () => {
+    expect(scopeKey({ kind: 'global' })).toBe('global');
+    expect(scopeKey({ kind: 'project', projectId: 'p1' })).toBe('project:p1');
+    expect(scopeKey({ kind: 'environment', projectId: 'p1', environmentId: 'e1' })).toBe(
+      'environment:p1:e1',
+    );
+  });
+
+  it('keeps the edits when the same scope comes back as a new object', async () => {
+    await type('var-value-0', 'changed');
+    fixture.componentInstance.scope.set({ kind: 'project', projectId: 'p1' });
+    await settle();
+    expect(input('var-value-0').value).toBe('changed');
+  });
+
+  it('shows the hint of the row with that name', async () => {
+    fixture.componentInstance.hints.set(new Map([['user', 'Overrides the global value']]));
+    await settle();
+    expect(byId('var-hint-0')).not.toBeNull();
+    expect(byId('var-hint-1')).toBeNull();
+  });
+
+  it('lists the names other layers expect and adds them as rows', async () => {
+    fixture.componentInstance.gaps.set({
+      others: [{ name: 'host', kind: 'plain' }],
+      nowhere: [
+        { name: 'token', kind: 'secret' },
+        { name: 'USER', kind: 'plain' },
+      ],
+    });
+    await settle();
+    const notice = byId('vars-missing')!.textContent!;
+    expect(notice).toContain('host');
+    expect(notice).toContain('token');
+    expect(notice).not.toContain('USER');
+    await click('vars-missing-add');
+    expect(input('var-name-2').value).toBe('host');
+    expect(input('var-name-3').value).toBe('token');
+    expect(input('var-kind-3').value).toBe('Secret');
+    expect(byId('vars-missing')).toBeNull();
+    expect(fixture.componentInstance.editor().dirty()).toBe(true);
+  });
+
+  it('appends the prefill once per scope and list, skipping names a row has', async () => {
+    fixture.componentInstance.prefill.set([
+      { name: 'host', kind: 'plain' },
+      { name: 'user', kind: 'plain' },
+    ]);
+    await settle();
+    expect(input('var-name-2').value).toBe('host');
+    expect(byId('var-name-3')).toBeNull();
+    fixture.componentInstance.variables.set([...VARS]);
+    fixture.componentInstance.prefill.set([
+      { name: 'host', kind: 'plain' },
+      { name: 'user', kind: 'plain' },
+    ]);
+    await settle();
+    expect(byId('var-name-3')).toBeNull();
+  });
+
+  it('tells when a save went through', async () => {
+    await type('var-value-0', 'changed');
+    await save();
+    expect(fixture.componentInstance.saves).toBe(1);
   });
 });

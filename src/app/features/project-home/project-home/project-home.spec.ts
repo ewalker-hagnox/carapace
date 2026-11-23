@@ -13,9 +13,12 @@ import { ConfigService } from '../../../core/ipc/config';
 import { collection, fakeConfig, host, project } from '../../../core/ipc/config.fixture';
 import { IpcError } from '../../../core/ipc/ipc-error';
 import { SshService } from '../../../core/ipc/ssh';
+import type { ConnectionState } from '../../../core/ipc/ssh.models';
+import { fakeSsh } from '../../../core/ipc/ssh.fixture';
 import { ProjectActions } from '../../project-tree/project-actions';
 import { type LeaveGuarded, unsavedChangesGuard } from '../../variables/unsaved-changes-guard';
 import { DataTransferActions } from '../../data-transfer/data-transfer-actions';
+import { EnvironmentActions } from '../../environments/environment-actions';
 import { trackLanguage } from '../../../shared/ui-text';
 import { ProjectHome } from './project-home';
 
@@ -41,7 +44,7 @@ describe('ProjectHome', () => {
   let fixture: ComponentFixture<Shell>;
   let config: ReturnType<typeof fakeConfig>;
   let router: Router;
-  const states = signal<Record<string, string>>({});
+  const states = signal<Record<string, ConnectionState>>({});
   const actions = {
     addHost: vi.fn(),
     addCollection: vi.fn(),
@@ -49,6 +52,7 @@ describe('ProjectHome', () => {
     deleteProject: vi.fn(),
   };
   const transfer = { exportData: vi.fn() };
+  const environments = { create: vi.fn(() => Promise.resolve(null)) };
   const byId = (id: string): HTMLElement | null =>
     document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
   const settle = async () => {
@@ -97,9 +101,10 @@ describe('ProjectHome', () => {
           withRouterConfig({ paramsInheritanceStrategy: 'always' }),
         ),
         { provide: ConfigService, useValue: config },
-        { provide: SshService, useValue: { states } },
+        { provide: SshService, useValue: fakeSsh(states) },
         { provide: ProjectActions, useValue: actions },
         { provide: DataTransferActions, useValue: transfer },
+        { provide: EnvironmentActions, useValue: environments },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(Shell);
@@ -147,6 +152,10 @@ describe('ProjectHome', () => {
     await open();
     byId('project-export')!.click();
     expect(transfer.exportData).toHaveBeenCalledWith({ kind: 'project', projectId: 'p1' });
+    await settle();
+    await open();
+    byId('project-new-environment')!.click();
+    expect(environments.create).toHaveBeenCalledWith(config.findProject('p1'));
   });
 
   it('switches tabs through the URL and keeps the header mounted', async () => {

@@ -200,6 +200,9 @@
                   <span tuiSubtitle class="ellipsis">{{ card.summary }}</span>
                 </h3>
                 <aside tuiAccessories>
+                  @if (environmentOf(card.project); as env) {
+                    <app-env-marker [environment]="env" [compact]="true" />
+                  }
                   @if (card.connected) {
                     <span
                       role="img"

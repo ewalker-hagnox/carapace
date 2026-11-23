@@ -20,7 +20,13 @@ const host = (id: string, name: string, projectId: string | null): Host => ({
   auth: { kind: 'agent' },
 });
 
-const SHOP: Project = { id: 'p1', name: 'Shop', variables: [] };
+const SHOP: Project = {
+  id: 'p1',
+  name: 'Shop',
+  variables: [],
+  environments: [],
+  activeEnvironmentId: null,
+};
 const LAB: Project = { ...SHOP, id: 'p2', name: 'Lab' };
 const BACKEND: Collection = {
   kind: 'collection',

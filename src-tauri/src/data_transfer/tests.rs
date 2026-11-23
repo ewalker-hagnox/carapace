@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use super::export::{
@@ -399,7 +400,7 @@ fn the_backup_holds_the_previous_bytes_and_restores_them() {
 
     let bytes = backup::read(&done.backup.path).unwrap();
     let (_, restored) = store
-        .restore_data(&done.revision, &bytes, |_, _| {})
+        .restore_data(&done.revision, &bytes, |_, _| Ok(()))
         .unwrap();
     assert_eq!(restored.nodes.len(), 3);
     assert_eq!(std::fs::read(dir.path().join("data.json")).unwrap(), before);

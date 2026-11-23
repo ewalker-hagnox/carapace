@@ -682,15 +682,18 @@ fn events_serialize_as_contract() {
     assert_eq!(v["kind"], "status");
     assert_eq!(v["state"], "authenticating");
     let v = serde_json::to_value(ConnectionInfo {
-        connection_id: "a".into(),
+        connection_id: "a:e".into(),
         host_id: "a".into(),
+        environment_id: Some("e".into()),
         state: ConnectState::Connected,
     })
     .unwrap();
     assert_eq!(
         v,
-        serde_json::json!({"connectionId": "a", "hostId": "a", "state": "connected"})
+        serde_json::json!({"connectionId": "a:e", "hostId": "a", "environmentId": "e", "state": "connected"})
     );
+    assert_eq!(crate::ssh::connection_id("a", None), "a");
+    assert_eq!(crate::ssh::connection_id("a", Some("e")), "a:e");
 }
 
 #[tokio::test]

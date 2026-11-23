@@ -1,4 +1,5 @@
 import type { ConfigNode, Project, VariableView } from '../../core/ipc/config.models';
+import { activeEnvironment } from '../../shared/environment-kind';
 import { undefinedReferences } from '../../shared/template';
 import { uiText } from '../../shared/ui-text';
 import {
@@ -70,7 +71,7 @@ export interface CrossScopeWarning {
   /** Confirm label for a drop. */
   readonly question: string;
   readonly body: string;
-  /** "Not defined in Payments: db_host." or empty. */
+  /** "Not defined in Payments: db_host.", "Not defined in Payments (Prod): db_host." or empty. */
   readonly missing: string;
 }
 
@@ -94,9 +95,15 @@ export function crossScopeWarning(
     count: hosts.length,
   });
   const undefinedNames = undefinedReferences(hosts, globals, project ?? null);
+  const environment = activeEnvironment(project);
+  const scope = project
+    ? environment
+      ? uiText('environments.scopeIn', { scope: project.name, env: environment.name })
+      : project.name
+    : uiText('common.home');
   const missing = undefinedNames.length
     ? uiText('projectTree.move.warning.missing', {
-        scope: project?.name ?? uiText('common.home'),
+        scope,
         names: undefinedNames.join(', '),
       })
     : '';

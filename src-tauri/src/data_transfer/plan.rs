@@ -4,12 +4,15 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::export::references;
-use super::format::{self, DataFile, FileScope, FileVariable};
+use super::format::{self, DataFile, FileEnvironment, FileProject, FileScope, FileVariable};
 use crate::config::model::{
-    AuthMethod, ConfigFile, Host, KeyEntry, KeyOrigin, Node, Project, Variable, VariableKind,
+    AuthMethod, ConfigFile, Environment, EnvironmentKind, Host, KeyEntry, KeyOrigin, Node, Project,
+    Variable, VariableKind,
 };
 use crate::config::same_path;
-use crate::config::validate::{self, MAX_DEPTH, MAX_NODES, MAX_VARIABLES, same_name};
+use crate::config::validate::{
+    self, MAX_DEPTH, MAX_ENVIRONMENTS, MAX_NODES, MAX_VARIABLES, same_name,
+};
 use crate::keys::KeyInfo;
 use crate::text::{Localized, Text};
 use crate::vars::{Layers, Level, resolve_host};
@@ -45,6 +48,7 @@ impl std::fmt::Display for Strategy {
 #[serde(rename_all = "lowercase")]
 pub enum ItemKind {
     Project,
+    Environment,
     Collection,
     Host,
     Variable,
@@ -52,8 +56,9 @@ pub enum ItemKind {
 }
 
 impl ItemKind {
-    const ALL: [ItemKind; 5] = [
+    const ALL: [ItemKind; 6] = [
         ItemKind::Project,
+        ItemKind::Environment,
         ItemKind::Collection,
         ItemKind::Host,
         ItemKind::Variable,
@@ -156,7 +161,8 @@ pub struct PlanItem {
     pub action: Action,
     pub name: String,
     pub new_name: Option<String>,
-    /// Scope first, then collections; empty for projects and keys.
+    /// Scope first, then collections; empty for projects and keys. Environments: their
+    /// project; variables of an environment: project then environment.
     pub location: Vec<String>,
     pub reason: Reason,
     pub changes: Vec<Change>,
@@ -196,6 +202,14 @@ pub enum SecretScope {
         project_id: String,
         project_name: String,
     },
+    /// Ids are those of the result: a new environment's id in a preview is not the one the
+    /// apply creates.
+    Environment {
+        project_id: String,
+        project_name: String,
+        environment_id: String,
+        environment_name: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -226,22 +240,42 @@ pub struct ImportPlan {
     pub saved_secret_hosts: usize,
     pub needs_secret: Vec<NeedsSecret>,
     pub undefined_variables: Vec<Undefined>,
+    /// Per project the file touches, in result order; projects without environments on either
+    /// side are left out.
+    pub environments: Vec<EnvironmentRow>,
+    /// Environments that disappear (Replace), their projects' removed ones included: their
+    /// connections are closed.
+    pub removed_environment_ids: Vec<String>,
     /// Hosts that would send a secret with a value on this computer to a target it does not
     /// go to today (new host, new address, or another secret variable).
     pub secrets_sent_to: Vec<SecretSent>,
     pub blocking: Vec<Text>,
 }
 
-/// `from` / `to`: resolved `user@host:port`, plain values only; `from` is null for a host that
-/// does not exist here or did not resolve.
+/// `from` / `to`: resolved `user@host:port`, plain values only; `from` is null for a host, or
+/// an environment of its project, that does not exist here, or that did not resolve.
+/// `environment`: the environment name the connection is made under, null for none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretSent {
     pub host: String,
     pub location: Vec<String>,
+    pub environment: Option<String>,
     pub variable: String,
     pub from: Option<String>,
     pub to: String,
+}
+
+/// Environment counts of one project; `project` is its name after the import (before it for
+/// a removed project).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentRow {
+    pub project: String,
+    pub added: usize,
+    pub updated: usize,
+    pub unchanged: usize,
+    pub removed: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -263,12 +297,17 @@ pub enum KeyProbe {
     Refused,
 }
 
-/// A secret variable account: `project_id: None` is global.
+/// A secret variable account: `project_id: None` is global; with `environment_id` it is that
+/// environment's account (`project_id` is then its project).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct VarAccount {
     pub project_id: Option<String>,
+    pub environment_id: Option<String>,
     pub name: String,
 }
+
+/// Open connections: (host id, environment id or none).
+pub type Connections = HashSet<(String, Option<String>)>;
 
 /// Keychain deletes the apply must make before writing; every one of them must succeed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -276,6 +315,8 @@ pub struct KeychainWork {
     pub variables: Vec<VarAccount>,
     /// Hosts removed or moved to another scope: their saved connection secrets go.
     pub saved_hosts: Vec<String>,
+    /// (host id, environment id): hosts that stay, under an environment the import removes.
+    pub saved_environments: Vec<(String, String)>,
 }
 
 pub struct Context<'a> {
@@ -283,7 +324,7 @@ pub struct Context<'a> {
     pub file: &'a DataFile,
     /// One per `file.keys` entry, in order.
     pub keys: &'a [KeyProbe],
-    pub connected: &'a HashSet<String>,
+    pub connected: &'a Connections,
     /// Whether the keychain holds a value for that account.
     pub has_value: &'a dyn Fn(&VarAccount) -> bool,
 }
@@ -309,6 +350,29 @@ enum VarMode {
     Merge,
     Replace,
     Duplicate,
+}
+
+/// The scope a variable list belongs to: (project id, environment id) for an environment.
+#[derive(Debug, Clone, Copy)]
+enum Owner<'s> {
+    Global,
+    Project(&'s str),
+    Environment(&'s str, &'s str),
+}
+
+impl Owner<'_> {
+    fn account(self, name: &str) -> VarAccount {
+        let (project_id, environment_id) = match self {
+            Owner::Global => (None, None),
+            Owner::Project(p) => (Some(p.to_owned()), None),
+            Owner::Environment(p, e) => (Some(p.to_owned()), Some(e.to_owned())),
+        };
+        VarAccount {
+            project_id,
+            environment_id,
+            name: name.to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -402,6 +466,20 @@ fn kind_text(k: VariableKind) -> String {
     }
 }
 
+fn environment_kind_text(k: EnvironmentKind) -> String {
+    match k {
+        EnvironmentKind::Production => "production".into(),
+        EnvironmentKind::Staging => "staging".into(),
+        EnvironmentKind::Development => "development".into(),
+        EnvironmentKind::Other => "other".into(),
+    }
+}
+
+/// Same variables, whatever their order.
+fn same_variables(a: &[Variable], b: &[Variable]) -> bool {
+    a.len() == b.len() && a.iter().all(|v| b.contains(v))
+}
+
 /// Scope name then collection names, root first, of the place `parent_id` designates.
 fn place(
     cfg: &ConfigFile,
@@ -458,8 +536,12 @@ struct Builder<'a> {
     matched: HashSet<String>,
     project_map: HashMap<String, String>,
     node_map: HashMap<String, String>,
-    /// Projects created by this import with an id never seen here: no keychain value can exist.
+    /// Projects and environments created by this import with an id never seen here: no
+    /// keychain value can exist.
     fresh: HashSet<String>,
+    /// Per result project id, in the order they were met.
+    environment_rows: Vec<(String, EnvironmentRow)>,
+    removed_environments: Vec<String>,
     touched: Vec<Touched>,
     touched_ids: HashSet<String>,
     items: Vec<PlanItem>,
@@ -475,10 +557,13 @@ struct Builder<'a> {
 impl<'a> Builder<'a> {
     fn new(ctx: &'a Context<'a>, strategy: Strategy) -> Self {
         let local = ctx.local;
+        // Environment ids share the id space of the data file.
         let used: HashSet<String> = local
             .projects
             .iter()
-            .map(|p| p.id.clone())
+            .flat_map(|p| {
+                std::iter::once(p.id.clone()).chain(p.environments.iter().map(|e| e.id.clone()))
+            })
             .chain(local.nodes.iter().map(|n| n.id().to_owned()))
             .collect();
         let mut matched = HashSet::new();
@@ -521,6 +606,8 @@ impl<'a> Builder<'a> {
             project_map: HashMap::new(),
             node_map: HashMap::new(),
             fresh: HashSet::new(),
+            environment_rows: Vec::new(),
+            removed_environments: Vec::new(),
             touched: Vec::new(),
             touched_ids: HashSet::new(),
             items: Vec::new(),
@@ -579,11 +666,18 @@ impl<'a> Builder<'a> {
         }
     }
 
+    fn is_fresh(&self, a: &VarAccount) -> bool {
+        [&a.project_id, &a.environment_id]
+            .into_iter()
+            .flatten()
+            .any(|id| self.fresh.contains(id))
+    }
+
     fn var_item(
         &mut self,
         action: Action,
         name: &str,
-        scope: &str,
+        location: &[String],
         reason: Reason,
         changes: Vec<Change>,
     ) {
@@ -592,7 +686,7 @@ impl<'a> Builder<'a> {
             action,
             name: name.to_owned(),
             new_name: None,
-            location: vec![scope.to_owned()],
+            location: location.to_vec(),
             reason,
             changes,
             path: None,
@@ -602,21 +696,17 @@ impl<'a> Builder<'a> {
     }
 
     /// The variables of one scope after the import, with their rows, items and keychain work.
-    /// `project`: the scope's id in the result (None = global); `fresh`: no account can hold a
-    /// value yet.
+    /// `owner`: the scope's ids in the result; `fresh`: no account can hold a value yet.
     fn merge_vars(
         &mut self,
         local: &[Variable],
         file: &[FileVariable],
         mode: VarMode,
-        project: Option<&str>,
+        owner: Owner<'_>,
         fresh: bool,
-        scope: &str,
+        scope: &[String],
     ) -> Vec<Variable> {
-        let account = |name: &str| VarAccount {
-            project_id: project.map(str::to_owned),
-            name: name.to_owned(),
-        };
+        let account = |name: &str| owner.account(name);
         let file = format::to_variables(file);
         let mut out: Vec<Variable> = if mode == VarMode::Replace {
             Vec::new()
@@ -735,9 +825,9 @@ impl<'a> Builder<'a> {
             &local,
             &self.ctx.file.variables,
             mode,
-            None,
+            Owner::Global,
             false,
-            "Global",
+            &["Global".to_owned()],
         );
     }
 
@@ -767,10 +857,11 @@ impl<'a> Builder<'a> {
                         &lp.variables,
                         &fp.variables,
                         mode,
-                        Some(&lp.id),
+                        Owner::Project(&lp.id),
                         false,
-                        &fp.name,
+                        std::slice::from_ref(&fp.name),
                     );
+                    let environments = self.merge_environments(lp, fp, mode);
                     let slot = self
                         .result
                         .projects
@@ -778,6 +869,14 @@ impl<'a> Builder<'a> {
                         .find(|p| p.id == lp.id)
                         .expect("a matched project is in the result");
                     slot.variables = vars;
+                    slot.environments = environments;
+                    if slot
+                        .active_environment_id
+                        .as_deref()
+                        .is_some_and(|a| slot.environment(a).is_none())
+                    {
+                        slot.active_environment_id = None;
+                    }
                     self.touch(
                         Slot::Project,
                         ItemKind::Project,
@@ -802,15 +901,18 @@ impl<'a> Builder<'a> {
                         &[],
                         &fp.variables,
                         VarMode::Merge,
-                        Some(&id),
+                        Owner::Project(&id),
                         fresh,
-                        &fp.name,
+                        std::slice::from_ref(&fp.name),
                     );
-                    self.result.projects.push(Project {
-                        id: id.clone(),
-                        name: fp.name.clone(),
-                        variables: vars,
-                    });
+                    // A new project starts on no environment.
+                    let mut project = Project::new(id.clone(), fp.name.clone(), vars);
+                    for fe in fp.envs() {
+                        let env = self.new_environment(&id, fp, fe);
+                        project.environments.push(env);
+                        self.environment_row(&id).added += 1;
+                    }
+                    self.result.projects.push(project);
                     let origin = match found {
                         Some((_, reason)) => Origin::Copied(reason),
                         None => Origin::New,
@@ -826,6 +928,184 @@ impl<'a> Builder<'a> {
                 }
             };
             self.project_map.insert(fp.id.clone(), id);
+        }
+    }
+
+    fn environment_row(&mut self, project_id: &str) -> &mut EnvironmentRow {
+        let at = match self
+            .environment_rows
+            .iter()
+            .position(|(id, _)| id == project_id)
+        {
+            Some(i) => i,
+            None => {
+                self.environment_rows
+                    .push((project_id.to_owned(), EnvironmentRow::default()));
+                self.environment_rows.len() - 1
+            }
+        };
+        &mut self.environment_rows[at].1
+    }
+
+    /// A file environment as a new one of `project_id`. Its id is always new: an id from a
+    /// file could name a keychain account of another environment.
+    fn new_environment(
+        &mut self,
+        project_id: &str,
+        fp: &FileProject,
+        fe: &FileEnvironment,
+    ) -> Environment {
+        let id = self.fresh_id();
+        self.fresh.insert(id.clone());
+        self.row(ItemKind::Environment).added += 1;
+        let variables = self.merge_vars(
+            &[],
+            &fe.variables,
+            VarMode::Merge,
+            Owner::Environment(project_id, &id),
+            true,
+            &[fp.name.clone(), fe.name.clone()],
+        );
+        Environment {
+            id,
+            name: fe.name.clone(),
+            kind: fe.kind,
+            variables,
+        }
+    }
+
+    /// The environments of a matched project after the import: matched by name within the
+    /// project; Replace removes the local ones the file does not have, unless the file predates
+    /// environments.
+    fn merge_environments(
+        &mut self,
+        lp: &Project,
+        fp: &FileProject,
+        mode: VarMode,
+    ) -> Vec<Environment> {
+        let replace = mode == VarMode::Replace && fp.environments.is_some();
+        let mut out: Vec<Environment> = if replace {
+            Vec::new()
+        } else {
+            lp.environments.clone()
+        };
+        let mut kept: HashSet<&str> = HashSet::new();
+        for fe in fp.envs() {
+            let found = lp
+                .environments
+                .iter()
+                .find(|le| !kept.contains(le.id.as_str()) && same_name(&le.name, &fe.name));
+            let Some(le) = found else {
+                let env = self.new_environment(&lp.id, fp, fe);
+                self.environment_row(&lp.id).added += 1;
+                out.push(env);
+                continue;
+            };
+            kept.insert(&le.id);
+            let variables = self.merge_vars(
+                &le.variables,
+                &fe.variables,
+                mode,
+                Owner::Environment(&lp.id, &le.id),
+                false,
+                &[fp.name.clone(), fe.name.clone()],
+            );
+            let mut changes = Vec::new();
+            if le.name != fe.name {
+                changes.push(Change {
+                    field: Field::Name,
+                    from: le.name.clone().into(),
+                    to: fe.name.clone().into(),
+                });
+            }
+            if le.kind != fe.kind {
+                changes.push(Change {
+                    field: Field::Kind,
+                    from: environment_kind_text(le.kind).into(),
+                    to: environment_kind_text(fe.kind).into(),
+                });
+            }
+            let changed = !changes.is_empty() || !same_variables(&variables, &le.variables);
+            if changed {
+                self.row(ItemKind::Environment).updated += 1;
+                self.environment_row(&lp.id).updated += 1;
+            } else {
+                self.row(ItemKind::Environment).unchanged += 1;
+                self.environment_row(&lp.id).unchanged += 1;
+            }
+            if !changes.is_empty() {
+                self.item(PlanItem {
+                    kind: ItemKind::Environment,
+                    action: Action::Update,
+                    name: fe.name.clone(),
+                    new_name: None,
+                    location: vec![fp.name.clone()],
+                    reason: Reason::SameName,
+                    changes,
+                    path: None,
+                    detail: None,
+                    redirects: Vec::new(),
+                });
+            }
+            let env = Environment {
+                id: le.id.clone(),
+                name: fe.name.clone(),
+                kind: fe.kind,
+                variables,
+            };
+            match out.iter_mut().find(|e| e.id == le.id) {
+                Some(slot) => *slot = env,
+                None => out.push(env),
+            }
+        }
+        if replace {
+            for le in &lp.environments {
+                if !kept.contains(le.id.as_str()) {
+                    self.remove_environment(lp, le, true);
+                }
+            }
+        }
+        out
+    }
+
+    /// Plans the deletion of a local environment's secret values and, for the hosts of `lp`,
+    /// of their saved connection secrets under it; `listed` adds a Details item.
+    fn remove_environment(&mut self, lp: &Project, le: &Environment, listed: bool) {
+        self.row(ItemKind::Environment).removed += 1;
+        self.environment_row(&lp.id).removed += 1;
+        if listed {
+            self.item(PlanItem {
+                kind: ItemKind::Environment,
+                action: Action::Remove,
+                name: le.name.clone(),
+                new_name: None,
+                location: vec![lp.name.clone()],
+                reason: Reason::NotInFile,
+                changes: Vec::new(),
+                path: None,
+                detail: None,
+                redirects: Vec::new(),
+            });
+        }
+        for v in &le.variables {
+            self.row(ItemKind::Variable).removed += 1;
+            if v.kind == VariableKind::Secret {
+                let account = Owner::Environment(&lp.id, &le.id).account(&v.name);
+                self.delete_account(account, true);
+            }
+        }
+        self.removed_environments.push(le.id.clone());
+        let hosts: Vec<String> = self
+            .ctx
+            .local
+            .nodes
+            .iter()
+            .filter_map(Node::as_host)
+            .filter(|h| h.project_id.as_deref() == Some(lp.id.as_str()))
+            .map(|h| h.id.clone())
+            .collect();
+        for h in hosts {
+            self.keychain.saved_environments.push((h, le.id.clone()));
         }
     }
 
@@ -1005,12 +1285,12 @@ impl<'a> Builder<'a> {
             for v in &p.variables {
                 self.row(ItemKind::Variable).removed += 1;
                 if v.kind == VariableKind::Secret {
-                    let account = VarAccount {
-                        project_id: Some(p.id.clone()),
-                        name: v.name.clone(),
-                    };
+                    let account = Owner::Project(&p.id).account(&v.name);
                     self.delete_account(account, true);
                 }
+            }
+            for e in &p.environments {
+                self.remove_environment(p, e, false);
             }
         }
         self.result
@@ -1426,67 +1706,73 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Hosts that would send a stored secret somewhere it does not go today, and the plain
-    /// variable changes that move existing hosts (attached to the variable's item). Never
-    /// reads a value: `has_value` only.
+    /// Hosts that would send a stored secret somewhere it does not go today, without an
+    /// environment and under each environment of their project, and the plain variable
+    /// changes that move existing hosts (attached to the variable's item). Never reads a
+    /// value: `has_value` only.
     fn redirects(&mut self) -> Vec<SecretSent> {
         let snapshot = self.result.clone();
         let places = Places::new(self.ctx.local, &snapshot);
+        let local = self.ctx.local;
         let deleted: HashSet<VarAccount> = self.keychain.variables.iter().cloned().collect();
         let mut sent = Vec::new();
-        let mut moves: Vec<(String, String, String)> = Vec::new();
+        let mut moves: Vec<(Vec<String>, String, String)> = Vec::new();
         for node in &snapshot.nodes {
             let Node::Host(h) = node else { continue };
-            let Some(to) = target(&snapshot, h) else {
-                continue;
-            };
-            let before = self.ctx.local.host(&h.id);
-            let from = before.and_then(|l| target(self.ctx.local, l));
-            if let Some(account) = password_account(&snapshot, h) {
-                let had = before.and_then(|l| password_account(self.ctx.local, l));
-                let same = from.as_deref() == Some(to.as_str()) && had.as_ref() == Some(&account);
-                let fresh = account
-                    .project_id
-                    .as_ref()
-                    .is_some_and(|p| self.fresh.contains(p));
-                if !same && !fresh && !deleted.contains(&account) && (self.ctx.has_value)(&account)
-                {
-                    sent.push(SecretSent {
-                        host: h.name.clone(),
-                        location: places.result(node),
-                        variable: account.name.clone(),
-                        from: from.clone(),
-                        to: to.clone(),
-                    });
+            let before = local.host(&h.id);
+            for env in connections(&snapshot, h) {
+                let Some(to) = target(&snapshot, h, env) else {
+                    continue;
+                };
+                let was = before.and_then(|l| same_connection(local, l, env));
+                let from = was.and_then(|(l, le)| target(local, l, le));
+                if let Some(account) = password_account(&snapshot, h, env) {
+                    let had = was.and_then(|(l, le)| password_account(local, l, le));
+                    let same =
+                        from.as_deref() == Some(to.as_str()) && had.as_ref() == Some(&account);
+                    if !same
+                        && !self.is_fresh(&account)
+                        && !deleted.contains(&account)
+                        && (self.ctx.has_value)(&account)
+                    {
+                        sent.push(SecretSent {
+                            host: h.name.clone(),
+                            location: places.result(node),
+                            environment: env.map(|e| e.name.clone()),
+                            variable: account.name.clone(),
+                            from: from.clone(),
+                            to: to.clone(),
+                        });
+                    }
                 }
-            }
-            let Some(l) = before else { continue };
-            let same_fields =
-                (&l.hostname, &l.port, &l.username) == (&h.hostname, &h.port, &h.username);
-            if !same_fields || from.as_deref() == Some(to.as_str()) {
-                continue;
-            }
-            for name in address_references(h) {
-                let (old, new) = (winner(self.ctx.local, l, name), winner(&snapshot, h, name));
-                if old == new {
+                let Some((l, le)) = was else { continue };
+                let same_fields =
+                    (&l.hostname, &l.port, &l.username) == (&h.hostname, &h.port, &h.username);
+                if !same_fields || from.as_deref() == Some(to.as_str()) {
                     continue;
                 }
-                let scope = new.or(old).and_then(|(scope, _)| scope);
-                let label = match scope {
-                    None => "Global".to_owned(),
-                    Some(id) => snapshot
-                        .project(&id)
-                        .or_else(|| self.ctx.local.project(&id))
-                        .map(|p| p.name.clone())
-                        .unwrap_or_default(),
-                };
-                moves.push((label, name.to_owned(), h.name.clone()));
+                for name in address_references(h) {
+                    let (old, new) = (winner(local, l, le, name), winner(&snapshot, h, env, name));
+                    if old == new {
+                        continue;
+                    }
+                    let level = new.or(old).map_or(Level::Global, |(level, _)| level);
+                    let label = level_location(&snapshot, local, &level);
+                    let host = h.name.clone();
+                    if !moves
+                        .iter()
+                        .any(|m| m.0 == label && m.1 == name && m.2 == host)
+                    {
+                        moves.push((label, name.to_owned(), host));
+                    }
+                }
             }
         }
         for (label, name, host) in moves {
-            let found = self.items.iter_mut().find(|i| {
-                i.kind == ItemKind::Variable && i.name == name && i.location == [label.as_str()]
-            });
+            let found = self
+                .items
+                .iter_mut()
+                .find(|i| i.kind == ItemKind::Variable && i.name == name && i.location == label);
             match found {
                 Some(i) if i.redirects.contains(&host) => {}
                 Some(i) => i.redirects.push(host),
@@ -1495,7 +1781,7 @@ impl<'a> Builder<'a> {
                     action: Action::Update,
                     name,
                     new_name: None,
-                    location: vec![label],
+                    location: label,
                     reason: Reason::RedirectsHosts,
                     changes: Vec::new(),
                     path: None,
@@ -1552,11 +1838,35 @@ impl<'a> Builder<'a> {
                     max = MAX_VARIABLES
                 ));
             }
+            if p.environments.len() > MAX_ENVIRONMENTS {
+                out.push(crate::text!(
+                    "errors.config.tooManyEnvironments",
+                    "a project holds at most {max} environments",
+                    max = MAX_ENVIRONMENTS
+                ));
+            }
+            for e in &p.environments {
+                if e.variables.len() > MAX_VARIABLES {
+                    out.push(crate::text!(
+                        "errors.dataTransfer.projectWouldHaveTooManyVariables",
+                        "{project} would have {count} variables (max {max})",
+                        project = format!("{} / {}", p.name, e.name),
+                        count = e.variables.len(),
+                        max = MAX_VARIABLES
+                    ));
+                }
+            }
         }
         if !out.is_empty() {
             return out;
         }
-        let lists = std::iter::once(&r.variables).chain(r.projects.iter().map(|p| &p.variables));
+        let lists = std::iter::once(&r.variables)
+            .chain(r.projects.iter().map(|p| &p.variables))
+            .chain(
+                r.projects
+                    .iter()
+                    .flat_map(|p| p.environments.iter().map(|e| &e.variables)),
+            );
         for list in lists {
             if let Err(e) = validate::variables(list) {
                 out.push(e.text());
@@ -1580,6 +1890,10 @@ impl<'a> Builder<'a> {
         out
     }
 
+    /// Secret variables the placed hosts use that have no value here, without an environment
+    /// and under each environment of their project (environment winners only there, so a
+    /// project or global secret is listed once); and names no layer defines, environments
+    /// included.
     fn secrets(&self) -> (Vec<NeedsSecret>, Vec<Undefined>) {
         let mut needs: Vec<NeedsSecret> = Vec::new();
         let mut undefined: Vec<Undefined> = Vec::new();
@@ -1590,7 +1904,6 @@ impl<'a> Builder<'a> {
                 continue;
             };
             let project = h.project_id.as_deref().and_then(|p| self.result.project(p));
-            let layers = Layers::of(&self.result, project);
             let secret_fields: Vec<&str> = match &h.auth {
                 AuthMethod::Password { password } => password.iter().collect(),
                 AuthMethod::Key { passphrase, .. } => passphrase.iter().collect(),
@@ -1599,68 +1912,76 @@ impl<'a> Builder<'a> {
             .into_iter()
             .filter_map(|t| crate::vars::single_reference(t))
             .collect();
-            let mut seen = HashSet::new();
+            let mut names: Vec<&str> = Vec::new();
             for name in references(h) {
-                if !seen.insert(name) {
-                    continue;
+                if !names.contains(&name) {
+                    names.push(name);
                 }
-                match layers.lookup(name) {
-                    None => match undefined.iter_mut().find(|u| u.name == name) {
-                        Some(u) => u.host_count += 1,
-                        None => undefined.push(Undefined {
+            }
+            for env in connections(&self.result, h) {
+                let layers = Layers::of(&self.result, project, env);
+                for &name in &names {
+                    let Some((level, v)) = layers.lookup(name) else {
+                        let in_env = project.is_some_and(|p| {
+                            p.environments
+                                .iter()
+                                .any(|e| e.variables.iter().any(|v| v.name == name))
+                        });
+                        if env.is_none() && !in_env {
+                            match undefined.iter_mut().find(|u| u.name == name) {
+                                Some(u) => u.host_count += 1,
+                                None => undefined.push(Undefined {
+                                    name: name.to_owned(),
+                                    host_count: 1,
+                                }),
+                            }
+                        }
+                        continue;
+                    };
+                    if v.kind != VariableKind::Secret || !secret_fields.contains(&name) {
+                        continue;
+                    }
+                    let project_name = || project.map(|p| p.name.clone()).unwrap_or_default();
+                    let (owner, scope) = match (&level, env) {
+                        (Level::Global, None) => (Owner::Global, SecretScope::Global),
+                        (Level::Project(id), None) => (
+                            Owner::Project(id),
+                            SecretScope::Project {
+                                project_id: id.clone(),
+                                project_name: project_name(),
+                            },
+                        ),
+                        (Level::Environment(id), Some(e)) => (
+                            Owner::Environment(h.project_id.as_deref().unwrap_or_default(), id),
+                            SecretScope::Environment {
+                                project_id: h.project_id.clone().unwrap_or_default(),
+                                project_name: project_name(),
+                                environment_id: id.clone(),
+                                environment_name: e.name.clone(),
+                            },
+                        ),
+                        _ => continue,
+                    };
+                    let account = owner.account(name);
+                    let has = !self.is_fresh(&account)
+                        && !deleted.contains(&account)
+                        && *known
+                            .entry(account.clone())
+                            .or_insert_with(|| (self.ctx.has_value)(&account));
+                    if has {
+                        continue;
+                    }
+                    match needs
+                        .iter_mut()
+                        .find(|n| n.scope == scope && n.name == name)
+                    {
+                        Some(n) => n.host_count += 1,
+                        None => needs.push(NeedsSecret {
+                            scope,
                             name: name.to_owned(),
                             host_count: 1,
                         }),
-                    },
-                    Some((level, v))
-                        if v.kind == VariableKind::Secret && secret_fields.contains(&name) =>
-                    {
-                        let (account, scope) = match level {
-                            Level::Global => (
-                                VarAccount {
-                                    project_id: None,
-                                    name: name.to_owned(),
-                                },
-                                SecretScope::Global,
-                            ),
-                            Level::Project(id) => (
-                                VarAccount {
-                                    project_id: Some(id.clone()),
-                                    name: name.to_owned(),
-                                },
-                                SecretScope::Project {
-                                    project_name: project
-                                        .map(|p| p.name.clone())
-                                        .unwrap_or_default(),
-                                    project_id: id,
-                                },
-                            ),
-                        };
-                        let fresh = account
-                            .project_id
-                            .as_ref()
-                            .is_some_and(|p| self.fresh.contains(p));
-                        let has = !fresh
-                            && !deleted.contains(&account)
-                            && *known
-                                .entry(account.clone())
-                                .or_insert_with(|| (self.ctx.has_value)(&account));
-                        if has {
-                            continue;
-                        }
-                        match needs
-                            .iter_mut()
-                            .find(|n| n.scope == scope && n.name == name)
-                        {
-                            Some(n) => n.host_count += 1,
-                            None => needs.push(NeedsSecret {
-                                scope,
-                                name: name.to_owned(),
-                                host_count: 1,
-                            }),
-                        }
                     }
-                    Some(_) => {}
                 }
             }
         }
@@ -1668,42 +1989,94 @@ impl<'a> Builder<'a> {
     }
 }
 
-fn layers_of<'c>(cfg: &'c ConfigFile, h: &Host) -> Layers<'c> {
+/// The connections a host can be opened as: without an environment, then under each
+/// environment of its project in `cfg`.
+fn connections<'c>(cfg: &'c ConfigFile, h: &Host) -> Vec<Option<&'c Environment>> {
     let project = h.project_id.as_deref().and_then(|p| cfg.project(p));
-    Layers::of(cfg, project)
+    std::iter::once(None)
+        .chain(
+            project
+                .into_iter()
+                .flat_map(|p| p.environments.iter().map(Some)),
+        )
+        .collect()
+}
+
+/// The local host `l` under the environment with `env`'s id, when its project has it here.
+fn same_connection<'c>(
+    local: &'c ConfigFile,
+    l: &'c Host,
+    env: Option<&Environment>,
+) -> Option<(&'c Host, Option<&'c Environment>)> {
+    let Some(e) = env else {
+        return Some((l, None));
+    };
+    let project = l.project_id.as_deref().and_then(|p| local.project(p))?;
+    project.environment(&e.id).map(|le| (l, Some(le)))
+}
+
+/// `env` is one of the environments of `h`'s project in `cfg`.
+fn layers_in<'c>(cfg: &'c ConfigFile, h: &Host, env: Option<&'c Environment>) -> Layers<'c> {
+    let project = h.project_id.as_deref().and_then(|p| cfg.project(p));
+    Layers::of(cfg, project, env)
 }
 
 /// `user@host:port` from plain values only (the resolver refuses a secret in those fields).
-fn target(cfg: &ConfigFile, h: &Host) -> Option<String> {
-    let r = resolve_host(h, layers_of(cfg, h));
+fn target(cfg: &ConfigFile, h: &Host, env: Option<&Environment>) -> Option<String> {
+    let r = resolve_host(h, layers_in(cfg, h, env));
     Some(format!("{}@{}:{}", r.username?, r.hostname?, r.port?))
 }
 
 /// The secret variable account a host's password field sends, if any. A key passphrase only
 /// unlocks a local file and is never sent.
-fn password_account(cfg: &ConfigFile, h: &Host) -> Option<VarAccount> {
+fn password_account(cfg: &ConfigFile, h: &Host, env: Option<&Environment>) -> Option<VarAccount> {
     let AuthMethod::Password { password: Some(t) } = &h.auth else {
         return None;
     };
     let name = crate::vars::single_reference(t)?;
-    let (level, v) = layers_of(cfg, h).lookup(name)?;
-    (v.kind == VariableKind::Secret).then(|| VarAccount {
-        project_id: match level {
-            Level::Global => None,
-            Level::Project(id) => Some(id),
-        },
-        name: name.to_owned(),
-    })
+    let (level, v) = layers_in(cfg, h, env).lookup(name)?;
+    if v.kind != VariableKind::Secret {
+        return None;
+    }
+    let project = h.project_id.as_deref().unwrap_or_default();
+    let owner = match &level {
+        Level::Global => Owner::Global,
+        Level::Project(id) => Owner::Project(id),
+        Level::Environment(id) => Owner::Environment(project, id),
+    };
+    Some(owner.account(name))
 }
 
 /// Which layer defines `name` for `h` and its plain value.
-fn winner(cfg: &ConfigFile, h: &Host, name: &str) -> Option<(Option<String>, Option<String>)> {
-    let (level, v) = layers_of(cfg, h).lookup(name)?;
-    let scope = match level {
-        Level::Global => None,
-        Level::Project(id) => Some(id),
-    };
-    Some((scope, v.value.clone()))
+fn winner(
+    cfg: &ConfigFile,
+    h: &Host,
+    env: Option<&Environment>,
+    name: &str,
+) -> Option<(Level, Option<String>)> {
+    let (level, v) = layers_in(cfg, h, env).lookup(name)?;
+    Some((level, v.value.clone()))
+}
+
+/// The location of a variable item of that layer: `["Global"]`, `[project]` or
+/// `[project, environment]`, by the names of the result (else of the local data).
+fn level_location(result: &ConfigFile, local: &ConfigFile, level: &Level) -> Vec<String> {
+    let projects = || result.projects.iter().chain(&local.projects);
+    match level {
+        Level::Global => vec!["Global".to_owned()],
+        Level::Project(id) => vec![
+            projects()
+                .find(|p| &p.id == id)
+                .map(|p| p.name.clone())
+                .unwrap_or_default(),
+        ],
+        Level::Environment(id) => projects()
+            .find_map(|p| {
+                p.environment(id)
+                    .map(|e| vec![p.name.clone(), e.name.clone()])
+            })
+            .unwrap_or_default(),
+    }
 }
 
 fn address_references(h: &Host) -> Vec<&str> {
@@ -1823,12 +2196,47 @@ pub fn plan(ctx: &Context<'_>, strategy: Strategy) -> Outcome {
         }
     }
     b.keychain.saved_hosts.extend(moved.iter().cloned());
+    let whole: HashSet<String> = b.keychain.saved_hosts.iter().cloned().collect();
+    b.keychain
+        .saved_environments
+        .retain(|(host, _)| !whole.contains(host));
     let removed: Vec<String> = b.removed_hosts.iter().map(|h| h.id.clone()).collect();
-    let affected = removed
+    let gone_envs: HashSet<&str> = b.removed_environments.iter().map(String::as_str).collect();
+    let mut closing: Vec<&str> = Vec::new();
+    for id in removed.iter().chain(&moved) {
+        if ctx.connected.iter().any(|(h, _)| h == id) && !closing.contains(&id.as_str()) {
+            closing.push(id);
+        }
+    }
+    for (h, env) in ctx.connected {
+        if env.as_deref().is_some_and(|e| gone_envs.contains(e)) && !closing.contains(&h.as_str()) {
+            closing.push(h);
+        }
+    }
+    let affected = closing
         .iter()
-        .chain(&moved)
-        .filter(|id| ctx.connected.contains(*id))
-        .filter_map(|id| local_hosts.get(id.as_str()).map(|h| h.name.clone()))
+        .filter_map(|id| local_hosts.get(id).map(|h| h.name.clone()))
+        .collect();
+    let mut saved_hosts: HashSet<&str> = whole.iter().map(String::as_str).collect();
+    saved_hosts.extend(
+        b.keychain
+            .saved_environments
+            .iter()
+            .map(|(h, _)| h.as_str()),
+    );
+    let saved_secret_hosts = saved_hosts.len();
+    let environments = b
+        .environment_rows
+        .iter()
+        .map(|(id, row)| EnvironmentRow {
+            project: b
+                .result
+                .project(id)
+                .or_else(|| ctx.local.project(id))
+                .map(|p| p.name.clone())
+                .unwrap_or_default(),
+            ..row.clone()
+        })
         .collect();
     let blocking = b.blocking();
     let (needs_secret, undefined_variables) = b.secrets();
@@ -1849,13 +2257,15 @@ pub fn plan(ctx: &Context<'_>, strategy: Strategy) -> Outcome {
         rows,
         items,
         more_items,
-        saved_secret_hosts: b.keychain.saved_hosts.len(),
+        saved_secret_hosts,
         removed_host_ids: removed,
         moved_host_ids: moved,
         affected_connected_hosts: affected,
         secret_values_deleted: b.secret_values_deleted,
         needs_secret,
         undefined_variables,
+        environments,
+        removed_environment_ids: b.removed_environments.clone(),
         secrets_sent_to,
         blocking,
     };

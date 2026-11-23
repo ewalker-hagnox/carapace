@@ -4,7 +4,8 @@ import { translate, TranslocoService } from '@jsverse/transloco';
 import { TuiDialogService, TuiNotificationService } from '@taiga-ui/core';
 import { LanguageService } from '../../core/i18n/language';
 import { ConfigService } from '../../core/ipc/config';
-import { hostTarget } from '../../core/ipc/connection';
+import type { Host } from '../../core/ipc/config.models';
+import { hostTarget, type ConnectionTarget } from '../../core/ipc/connection';
 import { EditedFiles } from '../../core/ipc/edited-files';
 import { MAX_EDIT_BYTES } from '../../core/ipc/editor-files';
 import {
@@ -54,6 +55,10 @@ export class EditedActions {
     return this.config.findHost(file.hostId)?.host ?? null;
   }
 
+  private target(file: EditedFile, host: Host): ConnectionTarget {
+    return hostTarget(host, this.config.findHost(host.id)?.project ?? null, file.environmentId);
+  }
+
   private hostName(file: EditedFile): string {
     return hostName(this.config, file.hostId);
   }
@@ -64,7 +69,7 @@ export class EditedActions {
     if (!host) {
       return;
     }
-    const target = hostTarget(host);
+    const target = this.target(file, host);
     if (this.ssh.stateOf(target.connectionId) !== 'connected') {
       await this.connector.connect(target);
       if (this.ssh.stateOf(target.connectionId) !== 'connected') {
@@ -85,7 +90,7 @@ export class EditedActions {
   async reconnect(file: EditedFile): Promise<void> {
     const host = this.host(file);
     if (host) {
-      await this.connector.connect(hostTarget(host));
+      await this.connector.connect(this.target(file, host));
     }
   }
 
@@ -229,14 +234,14 @@ export class EditedActions {
   async openBuiltIn(file: EditedFile): Promise<void> {
     const host = this.host(file);
     if (host && !builtInBlocker(file)) {
-      await this.launcher.openFile(host, file.remotePath, file.size);
+      await this.launcher.openFile(host, file.remotePath, file.size, file.environmentId);
     }
   }
 
   async reopen(file: EditedFile): Promise<void> {
     const host = this.host(file);
     if (host) {
-      await this.launcher.openExternal(host, file.remotePath, file.size);
+      await this.launcher.openExternal(host, file.remotePath, file.size, file.environmentId);
     }
   }
 

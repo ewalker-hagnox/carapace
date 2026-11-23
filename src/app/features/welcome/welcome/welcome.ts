@@ -17,6 +17,8 @@ import { ConfigService } from '../../../core/ipc/config';
 import type { Project } from '../../../core/ipc/config.models';
 import { SshService } from '../../../core/ipc/ssh';
 import { connectedCounts } from '../../../shared/connection-status';
+import { EnvMarker } from '../../../shared/env-marker/env-marker';
+import { activeEnvironment } from '../../../shared/environment-kind';
 import {
   boardLookups,
   countHosts,
@@ -53,6 +55,7 @@ interface ProjectMenuEntry {
 @Component({
   imports: [
     ContextMenuTarget,
+    EnvMarker,
     HostGroups,
     HostsToolbar,
     RouterLink,
@@ -100,7 +103,9 @@ export class Welcome {
   private readonly projects = computed(() => [...this.config.projects()].sort(byName));
   protected readonly empty = computed(() => this.projects().length === 0 && !this.nodes().length);
 
-  private readonly counts = computed(() => connectedCounts(this.config.hosts(), this.ssh.states()));
+  private readonly counts = computed(() =>
+    connectedCounts(this.config.hosts(), this.ssh.connected()),
+  );
   protected readonly stats = computed(() =>
     statsText({
       ...countNodes(this.nodes()),
@@ -199,6 +204,10 @@ export class Welcome {
   protected exportHome(): void {
     this.menuOpen.set(false);
     void this.transfer.exportData({ kind: 'home' });
+  }
+
+  protected environmentOf(project: Project) {
+    return activeEnvironment(project);
   }
 
   protected importData(): void {

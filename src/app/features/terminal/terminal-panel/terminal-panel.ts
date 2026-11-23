@@ -24,6 +24,7 @@ import type { ConnectionTarget } from '../../../core/ipc/connection';
 import { SshService } from '../../../core/ipc/ssh';
 import { Settings } from '../../../core/settings/settings';
 import { ThemeService } from '../../../core/theme/theme';
+import { DeletedEnvironments } from '../../../shared/deleted-environments/deleted-environments';
 import { OptionLabel } from '../../../shared/option-reason/option-label';
 import { OptionReason } from '../../../shared/option-reason/option-reason';
 import { openContextMenuAt } from '../../../shared/context-menu/context-menu';
@@ -79,6 +80,7 @@ export class TerminalPanel {
   private readonly alerts = inject(TuiNotificationService);
   private readonly transloco = inject(TranslocoService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly deleted = inject(DeletedEnvironments);
 
   readonly tab = input.required<TerminalTab>();
   readonly target = input.required<ConnectionTarget>();
@@ -93,6 +95,10 @@ export class TerminalPanel {
   /** Read when the menu opens: xterm has no signal for its selection. */
   protected readonly hasSelection = signal(false);
   protected readonly ended = computed(() => this.tab().state() === 'ended');
+  /** Reopen would reach another target under this tab's scrollback: the tab stays ended. */
+  protected readonly deletedEnvironment = computed(() =>
+    this.deleted.find(this.target().environmentId),
+  );
   protected readonly lost = computed(
     () =>
       this.tab().reason() === 'connectionLost' ||
@@ -171,6 +177,9 @@ export class TerminalPanel {
 
   protected async reopen(): Promise<void> {
     const target = this.target();
+    if (this.deletedEnvironment()) {
+      return;
+    }
     if (this.ssh.stateOf(target.connectionId) !== 'connected') {
       this.busy.set(true);
       try {

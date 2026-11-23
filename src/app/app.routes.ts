@@ -31,9 +31,13 @@ export const routes: Routes = [
       },
       {
         path: 'variables',
-        loadComponent: variablesPage,
+        loadComponent: () =>
+          import('./features/variables/project-variables/project-variables').then(
+            (m) => m.ProjectVariables,
+          ),
         canDeactivate: [unsavedChangesGuard],
-        data: { embedded: true },
+        // Switching layers only changes `layer`/`add`: the guard must ask about unsaved edits.
+        runGuardsAndResolvers: 'paramsOrQueryParamsChange',
       },
     ],
   },

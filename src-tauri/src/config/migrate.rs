@@ -132,11 +132,7 @@ pub(super) fn from_v2(raw: &[u8], version: u32) -> Result<ConfigFile, serde_json
                     auth: h.auth,
                 })
             }));
-            Project {
-                id: p.id,
-                name: p.name,
-                variables: p.variables,
-            }
+            Project::new(p.id, p.name, p.variables)
         })
         .collect();
     Ok(ConfigFile {

@@ -35,6 +35,13 @@
                   [attr.data-testid]="'var-name-' + i"
                   (input)="revalidateNames()"
                 />
+                @if (row.hint; as hint) {
+                  <tui-icon
+                    icon="@tui.layers"
+                    [tuiTooltip]="hint"
+                    [attr.data-testid]="'var-hint-' + i"
+                  />
+                }
               </tui-textfield>
             </td>
             <td tuiTd>
@@ -146,6 +153,33 @@
   @if (droppedNames().length) {
     <div tuiNotification appearance="warning" size="s" data-testid="vars-rename-warning">
       {{ 'variables.editor.renameWarning' | transloco: { names: droppedNames().join(', ') } }}
+    </div>
+  }
+
+  @if (openGaps(); as gaps) {
+    <div tuiNotification appearance="info" size="s" data-testid="vars-missing">
+      @if (gaps.others.length) {
+        <div>
+          {{ 'variables.missing.others' | transloco: { names: gapNames(gaps.others) } }}
+        </div>
+      }
+      @if (gaps.nowhere.length) {
+        <div>
+          {{ 'variables.missing.nowhere' | transloco: { names: gapNames(gaps.nowhere) } }}
+        </div>
+      }
+      <div>
+        <button
+          tuiButton
+          appearance="secondary"
+          size="xs"
+          type="button"
+          data-testid="vars-missing-add"
+          (click)="addGaps()"
+        >
+          {{ 'variables.missing.add' | transloco }}
+        </button>
+      </div>
     </div>
   }
 

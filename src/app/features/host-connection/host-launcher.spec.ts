@@ -1,7 +1,8 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { host } from '../../core/ipc/config.fixture';
+import { ConfigService } from '../../core/ipc/config';
+import { environment, fakeConfig, host, project } from '../../core/ipc/config.fixture';
 import type { ConnectionState, EndReason } from '../../core/ipc/ssh.models';
 import { SshService } from '../../core/ipc/ssh';
 import type { TerminalTab, TerminalTabState } from '../terminal/terminal-sessions';
@@ -52,6 +53,8 @@ describe('HostLauncher', () => {
   };
   const api = host('h1', 'api');
   const db = host('h2', 'db');
+  const web = host('h3', 'web', 'p1');
+  const config = fakeConfig();
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -59,11 +62,22 @@ describe('HostLauncher', () => {
     endReasons.set({});
     numbers = 0;
     opened.length = 0;
+    config.projects.set([
+      project('p1', 'Shop', {
+        environments: [
+          environment('dev', 'Dev', 'development'),
+          environment('prod', 'Prod', 'production'),
+        ],
+        activeEnvironmentId: 'prod',
+      }),
+    ]);
+    config.nodes.set([api, db, web]);
     await import('../terminal/terminal-sessions');
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: '**', component: Blank }]),
         { provide: SshService, useValue: ssh },
+        { provide: ConfigService, useValue: config },
         { provide: HostConnector, useValue: connector },
         { provide: TerminalSessions, useValue: sessions },
       ],
@@ -84,7 +98,7 @@ describe('HostLauncher', () => {
     expect(connector.connect).toHaveBeenCalledWith(expect.objectContaining({ hostId: 'h1' }));
     expect(sessions.open).toHaveBeenCalledWith('h1');
     const [tab] = workspace.tabs();
-    expect(tab).toMatchObject({ kind: 'terminal', key: 'terminal:h1:1', label: 'Terminal 1' });
+    expect(tab).toMatchObject({ kind: 'terminal', key: 'terminal:h1:none:1', label: 'Terminal 1' });
     expect(router.url).toBe(`/tabs/${tab.id}`);
     expect(tab.status()).toEqual({ kind: 'connected', word: 'Connected' });
   });
@@ -131,9 +145,9 @@ describe('HostLauncher', () => {
     await launcher.newTerminal(db);
     await launcher.newTerminal(api);
     expect(workspace.tabs().map((t) => t.key)).toEqual([
-      'terminal:h1:1',
-      'terminal:h1:3',
-      'terminal:h2:2',
+      'terminal:h1:none:1',
+      'terminal:h1:none:3',
+      'terminal:h2:none:2',
     ]);
   });
 
@@ -153,11 +167,48 @@ describe('HostLauncher', () => {
     expect(connector.connect).not.toHaveBeenCalled();
     const tabs = workspace.tabs();
     expect(tabs).toHaveLength(1);
-    expect(tabs[0]).toMatchObject({ kind: 'files', key: 'files:h1', label: 'Files' });
+    expect(tabs[0]).toMatchObject({ kind: 'files', key: 'files:h1:none', label: 'Files' });
     expect(tabs[0].status().word).toBe('Disconnected');
     endReasons.set({ h1: 'lost' });
     expect(tabs[0].status().kind).toBe('lost');
     expect(router.url).toBe(`/tabs/${tabs[0].id}`);
+  });
+
+  it('connects in the active environment of the project by default', async () => {
+    await launcher.openTerminal(web);
+    expect(connector.connect).toHaveBeenCalledWith(
+      expect.objectContaining({ hostId: 'h3', environmentId: 'prod', connectionId: 'h3:prod' }),
+    );
+    expect(sessions.open).toHaveBeenCalledWith('h3:prod');
+    expect(workspace.tabs()[0]).toMatchObject({
+      key: 'terminal:h3:prod:1',
+      environmentId: 'prod',
+    });
+  });
+
+  it('keeps one terminal and Files tab set per environment of a host', async () => {
+    states.set({ 'h3:prod': 'connected', 'h3:dev': 'connected' });
+    await launcher.openTerminal(web);
+    await launcher.openTerminal(web, 'dev');
+    await launcher.openFiles(web, 'dev');
+    await launcher.openFiles(web);
+    expect(workspace.tabs().map((t) => t.key)).toEqual([
+      'terminal:h3:prod:1',
+      'terminal:h3:dev:2',
+      'files:h3:dev',
+      'files:h3:prod',
+    ]);
+    vi.clearAllMocks();
+    await launcher.openTerminal(web, 'dev');
+    expect(sessions.open).not.toHaveBeenCalled();
+    expect(workspace.active()?.key).toBe('terminal:h3:dev:2');
+  });
+
+  it('never uses an environment at Home', async () => {
+    states.set({ h1: 'connected' });
+    await launcher.newTerminal(api, 'prod');
+    expect(sessions.open).toHaveBeenCalledWith('h1');
+    expect(workspace.tabs()[0].environmentId).toBeNull();
   });
 
   it('closing a terminal tab closes its shell but not the connection', async () => {

@@ -5,11 +5,13 @@ import { provideRouter } from '@angular/router';
 import { provideTaiga, TuiNotificationService } from '@taiga-ui/core';
 import { of } from 'rxjs';
 import { ConfigService } from '../../../core/ipc/config';
+import { environment } from '../../../core/ipc/config.fixture';
 import type { Host, Project, ResolvedHost } from '../../../core/ipc/config.models';
 import { FileSources } from '../../../core/ipc/files';
 import { IpcError } from '../../../core/ipc/ipc-error';
 import { SecretsService } from '../../../core/ipc/secrets';
 import { SshService } from '../../../core/ipc/ssh';
+import { fakeSsh } from '../../../core/ipc/ssh.fixture';
 import type { ConnectionState } from '../../../core/ipc/ssh.models';
 import { HostConnector } from '../../host-connection/host-connector';
 import { ProjectActions } from '../../project-tree/project-actions';
@@ -17,7 +19,13 @@ import { HostLauncher } from '../../host-connection/host-launcher';
 import { Workspace } from '../../workspace/workspace';
 import { HostDetail } from './host-detail';
 
-const PROJECT: Project = { id: 'p1', name: 'Shop', variables: [] };
+const PROJECT: Project = {
+  id: 'p1',
+  name: 'Shop',
+  variables: [],
+  environments: [],
+  activeEnvironmentId: null,
+};
 
 const HOST: Host = {
   kind: 'host',
@@ -89,6 +97,7 @@ describe('HostDetail', () => {
             nodes: hosts,
             variables: signal([]),
             resolveHost,
+            findProject: (id: string) => projects().find((p) => p.id === id) ?? null,
             findHost: (id: string) => {
               const host = hosts().find((h) => h.id === id);
               const project = projects().find((p) => p.id === host?.projectId) ?? null;
@@ -96,7 +105,7 @@ describe('HostDetail', () => {
             },
           },
         },
-        { provide: SshService, useValue: { states } },
+        { provide: SshService, useValue: fakeSsh(states) },
         { provide: HostLauncher, useValue: launcher },
         { provide: SecretsService, useValue: secrets },
         { provide: HostConnector, useValue: connector },
@@ -111,7 +120,7 @@ describe('HostDetail', () => {
     await setup();
     expect(byId('host-detail-title')?.textContent?.trim()).toBe('web-1');
     expect(byId('host-detail-name')?.textContent).toContain('web-1');
-    expect(resolveHost).toHaveBeenCalledWith('h1');
+    expect(resolveHost).toHaveBeenCalledWith('h1', null);
     expect(byId('host-detail-address')?.textContent).toContain('deploy@web1.example.com:2222');
     expect(byId('host-detail-auth')?.textContent).toContain('Private key file');
     expect(byId('host-detail-auth')?.textContent).toContain('~/.ssh/id_ed25519');
@@ -131,11 +140,12 @@ describe('HostDetail', () => {
     hosts.set([{ ...HOST, projectId: null }]);
     await setup();
     expect(byId('host-detail-title')?.textContent?.trim()).toBe('web-1');
-    expect(resolveHost).toHaveBeenCalledWith('h1');
+    expect(resolveHost).toHaveBeenCalledWith('h1', null);
     byId('host-connect')!.click();
     expect(connector.connect).toHaveBeenCalledWith({
       projectId: null,
       hostId: 'h1',
+      environmentId: null,
       connectionId: 'h1',
     });
   });
@@ -146,9 +156,56 @@ describe('HostDetail', () => {
     expect(connector.connect).toHaveBeenCalledWith({
       projectId: 'p1',
       hostId: 'h1',
+      environmentId: null,
       connectionId: 'h1',
     });
     expect(byId('host-disconnect')).toBeNull();
+  });
+
+  describe('in a project with environments', () => {
+    beforeEach(() => {
+      projects.set([
+        {
+          ...PROJECT,
+          environments: [environment('e1', 'Prod', 'production'), environment('e2', 'Dev')],
+          activeEnvironmentId: 'e1',
+        },
+      ]);
+    });
+
+    it('marks the title, resolves and connects in the active environment', async () => {
+      await setup();
+      expect(byId('host-detail-title-env')?.textContent).toContain('Prod');
+      expect(resolveHost).toHaveBeenCalledWith('h1', 'e1');
+      byId('host-connect')!.click();
+      expect(connector.connect).toHaveBeenCalledWith({
+        projectId: 'p1',
+        hostId: 'h1',
+        environmentId: 'e1',
+        connectionId: 'h1:e1',
+      });
+      states.set({ 'h1:e1': 'connected' });
+      await settle();
+      expect(byId('host-disconnect')).not.toBeNull();
+    });
+
+    it('names the environment the variables are missing in', async () => {
+      resolveHost.mockResolvedValue({ ...RESOLVED, missing: ['host'] });
+      await setup();
+      expect(byId('host-detail-address')?.textContent).toContain('Missing in Prod: host');
+    });
+
+    it('forgets the saved secrets of every environment', async () => {
+      await setup();
+      expect(byId('host-forget-secrets')?.textContent).toContain('Forget saved passphrases');
+    });
+
+    it('has no marker without an active environment', async () => {
+      projects.update(([p]) => [{ ...p, activeEnvironmentId: null }]);
+      await setup();
+      expect(byId('host-detail-title-env')).toBeNull();
+      expect(resolveHost).toHaveBeenCalledWith('h1', null);
+    });
   });
 
   it('follows the state of the host connection', async () => {

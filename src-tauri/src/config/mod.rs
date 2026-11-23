@@ -11,8 +11,8 @@ pub use migrate::LegacyEnvironment;
 pub use migrate::{LegacyProject, MigrationPlan};
 pub use model::{
     AnalyticsSettings, Category, CategoryChoice, CategoryChoices, ConfigFile, Consent, EditorMode,
-    ExternalEditor, Host, HostInput, KeyAlgorithm, KeyEntry, KeyOrigin, Node, Project, Variable,
-    VariableKind, VariableScope,
+    Environment, EnvironmentKind, ExternalEditor, Host, HostInput, KeyAlgorithm, KeyEntry,
+    KeyOrigin, Node, Project, Variable, VariableKind, VariableScope,
 };
 #[cfg(test)]
 pub use settings::UpdateSettings;

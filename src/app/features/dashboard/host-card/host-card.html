@@ -69,6 +69,27 @@
     <span aria-hidden="true">·</span>
     <span>{{ authLabel() }}</span>
   </p>
+  @if (others().length) {
+    <p class="also">
+      <span>{{ 'environments.card.alsoOpenIn' | transloco }}</span>
+      @for (other of others(); track other.connectionId) {
+        <button
+          tuiChip
+          size="xs"
+          type="button"
+          [appearance]="chipAppearance(other)"
+          [iconStart]="chipIcon(other)"
+          [attr.data-testid]="'card-also-' + current.name + '-' + other.key"
+          [attr.aria-label]="
+            'environments.card.openIn' | transloco: { name: current.name, env: other.name }
+          "
+          (click)="focusOther(other)"
+        >
+          <span tuiFade>{{ other.name }}</span>
+        </button>
+      }
+    </p>
+  }
   <footer class="actions">
     @if (connected()) {
       <button

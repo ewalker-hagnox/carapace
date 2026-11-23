@@ -19,7 +19,7 @@ import { notifyError } from '../../shared/save-error';
 import { deleteLines } from '../external-editor/edited-view';
 import { Workspace } from '../workspace/workspace';
 import type { ExportDialogData } from './export-dialog/export-dialog';
-import type { ImportDialogData, ImportStart } from './import-dialog/import-dialog';
+import type { ImportDialogData, ImportRoute, ImportStart } from './import-dialog/import-dialog';
 import { exportCountsText, PICKER_BUSY, type Translate } from './import-view';
 
 /** Export and import flows (spec `import-export.md`); every entry point goes through here. */
@@ -111,7 +111,7 @@ export class DataTransferActions {
       },
     };
     const route = await firstValueFrom(
-      this.dialogs.open<readonly string[] | undefined>(new PolymorpheusComponent(ImportDialog), {
+      this.dialogs.open<ImportRoute | undefined>(new PolymorpheusComponent(ImportDialog), {
         label: this.t('dataTransfer.import.title'),
         size: 'm',
         closable: allowClose,
@@ -121,8 +121,10 @@ export class DataTransferActions {
       { defaultValue: undefined },
     );
     await this.leaveMissing(removed);
-    if (route) {
-      await this.router.navigate([...route]);
+    if (route?.queryParams) {
+      await this.router.navigate([...route.commands], { queryParams: route.queryParams });
+    } else if (route) {
+      await this.router.navigate([...route.commands]);
     }
   }
 

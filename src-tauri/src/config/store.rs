@@ -13,6 +13,7 @@ use super::model::{ConfigFile, Host, KeyEntry, KeyOrigin, Node, Project, Variabl
 use super::validate::{self, same_name};
 use crate::text::{Localized, Text};
 
+mod environments;
 mod nodes;
 mod replace;
 mod settings;
@@ -27,7 +28,9 @@ const SETTINGS_NAME: &str = "settings.toml";
 const MAX_BACKUPS: usize = 1000;
 /// Far above 5000 nodes and 200 variables per scope; a larger file is not ours.
 pub(super) const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
-pub(super) const VERSION: u32 = 3;
+pub(super) const VERSION: u32 = 4;
+/// Read only: loads as projects without environments and is written back as `VERSION`.
+const V3: u32 = 3;
 
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -209,15 +212,44 @@ struct ProjectProbe {
     active_environment_id: bool,
 }
 
+/// A version 3 file. Environment fields left by builds before environments were removed have
+/// another shape; they are read by `migrate::drop_environments`, never as environments.
+fn parse_v3(raw: &[u8]) -> Result<ConfigFile, ConfigError> {
+    let mut value: serde_json::Value =
+        serde_json::from_slice(raw).map_err(|_| ConfigError::Corrupt)?;
+    if let Some(projects) = value.get_mut("projects").and_then(|p| p.as_array_mut()) {
+        for p in projects.iter_mut().filter_map(|p| p.as_object_mut()) {
+            p.remove("environments");
+            p.remove("activeEnvironmentId");
+        }
+    }
+    let mut cfg: ConfigFile = serde_json::from_value(value).map_err(|_| ConfigError::Corrupt)?;
+    cfg.version = VERSION;
+    Ok(cfg)
+}
+
+/// A data file of the current version, or a version 3 one (see `parse_v3`).
+fn parse_data(raw: &[u8], version: u32) -> Result<ConfigFile, ConfigError> {
+    match version {
+        VERSION => serde_json::from_slice(raw).map_err(|_| ConfigError::Corrupt),
+        V3 => parse_v3(raw),
+        _ => Err(ConfigError::Corrupt),
+    }
+}
+
 fn present<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     serde::de::IgnoredAny::deserialize(d).map(|_| true)
 }
 
 impl Probe {
-    fn has_environments(&self) -> bool {
-        self.projects
-            .iter()
-            .any(|p| p.environments || p.active_environment_id)
+    /// Environment fields in a version 3 file: left by a build before environments were
+    /// removed. In the current version they are the project's environments.
+    fn has_legacy_environments(&self) -> bool {
+        self.version == V3
+            && self
+                .projects
+                .iter()
+                .any(|p| p.environments || p.active_environment_id)
     }
 }
 
@@ -338,13 +370,10 @@ impl ConfigStore {
 
     fn load_data(&self, raw: &[u8]) -> Result<ConfigFile, ConfigError> {
         let probe: Probe = serde_json::from_slice(raw).map_err(|_| ConfigError::Corrupt)?;
-        if probe.version != VERSION {
-            return Err(ConfigError::Corrupt);
-        }
-        let mut cfg: ConfigFile = serde_json::from_slice(raw).map_err(|_| ConfigError::Corrupt)?;
+        let mut cfg = parse_data(raw, probe.version)?;
         validate::structure(&cfg).map_err(|_| ConfigError::Corrupt)?;
         self.fix_origins(&mut cfg, &probe);
-        if probe.has_environments() {
+        if probe.has_legacy_environments() {
             let Dropped { plan, legacy } = migrate::drop_environments(&mut cfg, raw, false)
                 .map_err(|()| ConfigError::Corrupt)?;
             self.before_save(&plan)?;
@@ -363,9 +392,7 @@ impl ConfigStore {
     fn split_legacy(&self, raw: &[u8]) -> Result<ConfigFile, ConfigError> {
         let probe: Probe = serde_json::from_slice(raw).map_err(|_| ConfigError::Corrupt)?;
         let mut cfg = match probe.version {
-            VERSION => {
-                serde_json::from_slice::<ConfigFile>(raw).map_err(|_| ConfigError::Corrupt)?
-            }
+            V3 => parse_v3(raw)?,
             2 => migrate::from_v2(raw, VERSION).map_err(|_| ConfigError::Corrupt)?,
             1 => {
                 let hosts = legacy_hosts(raw);
@@ -379,7 +406,7 @@ impl ConfigStore {
         };
         validate::structure(&cfg).map_err(|_| ConfigError::Corrupt)?;
         self.fix_origins(&mut cfg, &probe);
-        let Dropped { plan, legacy } = if probe.version == VERSION && !probe.has_environments() {
+        let Dropped { plan, legacy } = if probe.version == V3 && !probe.has_legacy_environments() {
             Dropped::default()
         } else {
             migrate::drop_environments(&mut cfg, raw, probe.version == 2)
@@ -544,11 +571,7 @@ impl ConfigStore {
             if cfg.projects.iter().any(|p| same_name(&p.name, &name)) {
                 return Err(ConfigError::Conflict("project"));
             }
-            let project = Project {
-                id: new_id(),
-                name,
-                variables: Vec::new(),
-            };
+            let project = Project::new(new_id(), name, Vec::new());
             cfg.projects.push(project.clone());
             Ok(project)
         })
@@ -571,8 +594,8 @@ impl ConfigStore {
         })
     }
 
-    /// Removes the project and every node of it. Returns the project and its hosts, so their
-    /// keychain entries can be cleaned up.
+    /// Removes the project and every node of it. Returns the project (with its environments)
+    /// and its hosts, so their keychain entries can be cleaned up.
     pub fn delete_project(&self, project_id: &str) -> Result<(Project, Vec<Host>), ConfigError> {
         self.mutate(|cfg| {
             let i = cfg
@@ -607,6 +630,13 @@ impl ConfigStore {
                 VariableScope::Global => &mut cfg.variables,
                 VariableScope::Project { project_id } => {
                     &mut project_mut(cfg, project_id)?.variables
+                }
+                VariableScope::Environment {
+                    project_id,
+                    environment_id,
+                } => {
+                    &mut environments::env_mut(project_mut(cfg, project_id)?, environment_id)?
+                        .variables
                 }
             };
             let old = std::mem::replace(slot, new.clone());

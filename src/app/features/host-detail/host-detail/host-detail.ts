@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { TuiButton, TuiNotificationService, TuiTitle } from '@taiga-ui/core';
+import { TuiButton, TuiHint, TuiNotificationService, TuiTitle } from '@taiga-ui/core';
 import { TuiButtonLoading, TuiStatus } from '@taiga-ui/kit';
 import { TuiBlockStatus, TuiCardLarge, TuiHeader } from '@taiga-ui/layout';
 import { ConfigService } from '../../../core/ipc/config';
@@ -21,6 +21,8 @@ import { SecretsService } from '../../../core/ipc/secrets';
 import { SshService } from '../../../core/ipc/ssh';
 import { AUTH_LABELS } from '../../../shared/auth-method';
 import { connectionStatus } from '../../../shared/connection-status';
+import { EnvMarker } from '../../../shared/env-marker/env-marker';
+import { findEnvironment } from '../../../shared/environment-kind';
 import { HostConnector } from '../../host-connection/host-connector';
 import { mono, translateParts } from '../../host-test/host-test-view';
 import { ProjectActions } from '../../project-tree/project-actions';
@@ -31,6 +33,7 @@ import { HostTabs } from '../host-tabs/host-tabs';
 
 @Component({
   imports: [
+    EnvMarker,
     RouterLink,
     TuiBlockStatus,
     TuiButton,
@@ -38,6 +41,7 @@ import { HostTabs } from '../host-tabs/host-tabs';
     TuiCardLarge,
     HostTabs,
     TuiHeader,
+    TuiHint,
     TuiStatus,
     TuiTitle,
     TranslocoPipe,
@@ -63,8 +67,18 @@ export class HostDetail {
 
   protected readonly target = computed(() => {
     const located = this.located();
-    return located ? hostTarget(located.host) : null;
+    return located ? hostTarget(located.host, located.project) : null;
   });
+
+  protected readonly environment = computed(() => {
+    const located = this.located();
+    return located ? findEnvironment(located.project, located.project?.activeEnvironmentId) : null;
+  });
+
+  /** Saved secrets are per environment; Forget clears those of every environment of the host. */
+  protected readonly perEnvironment = computed(
+    () => !!this.located()?.project?.environments.length,
+  );
 
   /** Re-resolved whenever the config changes, since any variable may affect the result. */
   private readonly resolved = resource({
@@ -79,7 +93,8 @@ export class HostDetail {
           }
         : undefined;
     },
-    loader: ({ params }) => this.config.resolveHost(params.target.hostId),
+    loader: ({ params }) =>
+      this.config.resolveHost(params.target.hostId, params.target.environmentId),
   });
 
   protected readonly address = computed(() => {
@@ -88,9 +103,13 @@ export class HostDetail {
       return null;
     }
     if (r.missing.length) {
+      const names = mono(r.missing.join(', '));
+      const env = this.environment();
       return {
         ok: false,
-        parts: translateParts('hostDetail.missing', { names: mono(r.missing.join(', ')) }),
+        parts: env
+          ? translateParts('environments.card.missingIn', { names }, { env: env.name })
+          : translateParts('hostDetail.missing', { names }),
       };
     }
     if (r.errors.length) {

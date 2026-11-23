@@ -5,7 +5,13 @@ import { provideTaiga, TuiRoot } from '@taiga-ui/core';
 import { ConfigService } from '../../../core/ipc/config';
 import { EditedFiles } from '../../../core/ipc/edited-files';
 import { editedFile } from '../../../core/ipc/external-edits.fixture';
-import { collection, fakeConfig, host, project } from '../../../core/ipc/config.fixture';
+import {
+  collection,
+  environment,
+  fakeConfig,
+  host,
+  project,
+} from '../../../core/ipc/config.fixture';
 import { MoveLauncher } from '../../project-tree/move-launcher';
 import { ProjectActions } from '../../project-tree/project-actions';
 import { SidebarState } from '../../sidebar/sidebar-state';
@@ -108,6 +114,53 @@ describe('LocationBar', () => {
     byId('tab-menu-close')!.click();
     expect(tabActions.menu).toHaveBeenCalledWith(tab);
     expect(run).toHaveBeenCalled();
+  });
+
+  it('puts the environment of a tab before its label, as a marker', async () => {
+    config.projects.set([
+      project('p1', 'Payments', {
+        environments: [environment('prod', 'Prod', 'production')],
+        activeEnvironmentId: null,
+      }),
+    ]);
+    const tab = TestBed.inject(Workspace).add({
+      key: 'terminal:h1:prod:1',
+      kind: 'terminal',
+      hostId: 'h1',
+      environmentId: 'prod',
+      label: 'Terminal 1',
+      status: signal({ kind: 'connected' as const, word: 'Connected' }),
+    });
+    await go(`/tabs/${tab.id}`);
+    expect(crumbs()).toEqual(['Home', 'Payments', 'Backend', 'api-1', 'Prod', 'Terminal 1']);
+    const env = byId('crumb-env')!;
+    expect(env.querySelector('[data-testid="env-marker"]')?.getAttribute('data-kind')).toBe(
+      'production',
+    );
+    expect(env.closest('a, button')).toBeNull();
+  });
+
+  it('drops the environment crumb once the tab’s environment is deleted', async () => {
+    config.projects.set([
+      project('p1', 'Payments', {
+        environments: [environment('prod', 'Prod', 'production')],
+        activeEnvironmentId: 'prod',
+      }),
+    ]);
+    const tab = TestBed.inject(Workspace).add({
+      key: 'terminal:h1:prod:1',
+      kind: 'terminal',
+      hostId: 'h1',
+      environmentId: 'prod',
+      label: 'Terminal 1',
+      status: signal({ kind: 'ended' as const, word: 'Disconnected' }),
+    });
+    await go(`/tabs/${tab.id}`);
+    config.projects.set([project('p1', 'Payments')]);
+    await settle();
+    expect(crumbs()).toEqual(['Home', 'Payments', 'Backend', 'api-1', 'Terminal 1']);
+    expect(byId('crumb-env')).toBeNull();
+    expect(document.body.querySelector('[data-testid="env-marker"]')).toBeNull();
   });
 
   it('offers Move to and Delete host on a host page', async () => {

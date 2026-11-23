@@ -37,15 +37,15 @@ export function connectionStatus(state: ConnectionState): ConnectionStatus {
   return { label: uiText(`common.connection.${state}`), ...STATUSES[state] };
 }
 
-/** Connected hosts per project id (`null` for Home). */
+/** Open connections per project id (`null` for Home), every environment counted. */
 export function connectedCounts(
   hosts: readonly { readonly id: string; readonly projectId: string | null }[],
-  states: Readonly<Record<string, ConnectionState>>,
+  connected: readonly { readonly hostId: string }[],
 ): Map<string | null, number> {
   const scopeOf = new Map(hosts.map((h) => [h.id, h.projectId]));
   const counts = new Map<string | null, number>();
-  for (const [hostId, state] of Object.entries(states)) {
-    if (state === 'connected' && scopeOf.has(hostId)) {
+  for (const { hostId } of connected) {
+    if (scopeOf.has(hostId)) {
       const scope = scopeOf.get(hostId) ?? null;
       counts.set(scope, (counts.get(scope) ?? 0) + 1);
     }

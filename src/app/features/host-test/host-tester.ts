@@ -17,6 +17,8 @@ export interface HostTestDraft extends HostTestRequest {
   readonly address: string;
   /** Resolved key path (key auth), the subject of the passphrase prompt. */
   readonly keyPath: string;
+  /** Name of the environment tested, for the result line. */
+  readonly environment?: string | null;
 }
 
 /** Where a refused secret came from: typed in the test prompt, a secret variable, or the keychain. */

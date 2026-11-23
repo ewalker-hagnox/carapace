@@ -11,6 +11,8 @@ export interface HostTestRequest {
   readonly projectId: string | null;
   /** Set when editing a saved host, so the backend can use its saved connection secret. */
   readonly hostId: string | null;
+  /** The environment to resolve with; null is none (always none at Home). */
+  readonly environmentId: string | null;
 }
 
 export type SecretSource = 'typed' | 'variable' | 'saved' | 'keyPassphrase';
@@ -50,6 +52,7 @@ export class HostTestService {
       host: request.host,
       projectId: request.projectId,
       hostId: request.hostId,
+      environmentId: request.environmentId,
       testId,
       onEvent,
       credential: credential satisfies Credential | null,

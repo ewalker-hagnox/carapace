@@ -14,6 +14,8 @@ import { TuiItem } from '@taiga-ui/cdk';
 import { TuiButton, TuiDataList, TuiDropdown, TuiHint, TuiIcon, TuiLoader } from '@taiga-ui/core';
 import { TuiBadgeNotification, TuiStatus, TuiTabs, TuiTabsWithMore } from '@taiga-ui/kit';
 import { ConfigService } from '../../../core/ipc/config';
+import { DeletedEnvironments } from '../../../shared/deleted-environments/deleted-environments';
+import { EnvMarker } from '../../../shared/env-marker/env-marker';
 import { isMenuKey, openContextMenuAt } from '../../../shared/context-menu/context-menu';
 import { OpenDialogs } from '../../../shared/open-dialogs';
 import { uiText } from '../../../shared/ui-text';
@@ -31,17 +33,26 @@ export function tabElementId(tab: WorkspaceTab): string {
   return `workspace-tab-${tab.id}`;
 }
 
-/** `{host}-terminal-{n}`, `{host}-files`, `{host}-edit-{name}`: the test id suffix of a tab. */
-export function tabTestSuffix(tab: WorkspaceTab, host: string): string {
+/**
+ * `{host}-terminal-{n}`, `{host}-files`, `{host}-edit-{name}`: the test id suffix of a tab; the
+ * host part reads `{host}@{env}` when the connection has an environment.
+ */
+export function tabTestSuffix(
+  tab: WorkspaceTab,
+  host: string,
+  environment: string | null = null,
+): string {
+  const who = environment ? `${host}@${environment}` : host;
   if (tab.kind === 'terminal') {
-    return `${host}-terminal-${terminalNumber(tab) ?? tab.label.replace('Terminal ', '')}`;
+    return `${who}-terminal-${terminalNumber(tab) ?? tab.label.replace('Terminal ', '')}`;
   }
-  return tab.kind === 'files' ? `${host}-files` : `${host}-edit-${tab.label}`;
+  return tab.kind === 'files' ? `${who}-files` : `${who}-edit-${tab.label}`;
 }
 
 /** Every open tab of every host, on every route; no tab is selected off `/tabs/:id`. */
 @Component({
   imports: [
+    EnvMarker,
     NgTemplateOutlet,
     OptionLabel,
     OptionReason,
@@ -68,6 +79,7 @@ export class TabStrip {
   private readonly launcher = inject(HostLauncher);
   private readonly config = inject(ConfigService);
   private readonly dialogs = inject(OpenDialogs);
+  private readonly deleted = inject(DeletedEnvironments);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   protected readonly strip = viewChild(TuiTabsWithMore);
 
@@ -79,7 +91,13 @@ export class TabStrip {
     return active ? this.tabs().indexOf(active) : -1;
   });
   protected readonly titles = computed(() =>
-    tabTitles(this.tabs(), this.config.hosts(), this.config.projects(), this.config.nodes()),
+    tabTitles(
+      this.tabs(),
+      this.config.hosts(),
+      this.config.projects(),
+      this.config.nodes(),
+      this.deleted.all(),
+    ),
   );
   protected readonly menuTab = signal<WorkspaceTab | null>(null);
   protected readonly menuEntries = computed<TabMenuEntry[]>(() => {
@@ -129,6 +147,8 @@ export class TabStrip {
         path: '',
         host: '',
         label,
+        environment: null,
+        deletedEnvironment: null,
         title: label,
         hint: label,
         aria: label,
@@ -137,7 +157,8 @@ export class TabStrip {
   }
 
   protected suffix(tab: WorkspaceTab): string {
-    return tabTestSuffix(tab, this.title(tab).host);
+    const t = this.title(tab);
+    return tabTestSuffix(tab, t.host, (t.environment ?? t.deletedEnvironment)?.name ?? null);
   }
 
   protected tabId(tab: WorkspaceTab): string {
@@ -165,9 +186,10 @@ export class TabStrip {
   }
 
   protected newTerminal(): void {
-    const host = this.hostOf(this.active());
-    if (host) {
-      void this.launcher.newTerminal(host);
+    const active = this.active();
+    const host = this.hostOf(active);
+    if (host && active) {
+      void this.launcher.newTerminal(host, active.environmentId);
     }
   }
 

@@ -32,6 +32,10 @@
     color: var(--tui-text-negative);
   }
 
+  .in {
+    color: var(--tui-text-secondary);
+  }
+
   tui-icon {
     flex-shrink: 0;
     font-size: 1rem;
@@ -66,4 +70,13 @@
 
 [tuiTitle] {
   overflow-wrap: anywhere;
+}
+
+.other {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0;
+  color: var(--tui-text-secondary);
+  font: var(--tui-typography-body-s);
 }

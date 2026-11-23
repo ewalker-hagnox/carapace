@@ -37,14 +37,8 @@
     "secretLabel": "Valeur secrète"
   },
   "page": {
-    "notFound": {
-      "title": "Projet introuvable",
-      "text": "Il a peut-être été supprimé. Choisissez un autre projet dans la barre latérale.",
-      "back": "Retour au début"
-    },
     "projectWins": "Les champs d’hôte les utilisent sous la forme {example}. Les variables du projet l’emportent sur les variables globales.",
-    "globalOverride": "Les champs d’hôte les utilisent sous la forme {example}. Les projets peuvent les redéfinir.",
-    "projectTitle": "{name} : variables",
+    "globalOverride": "Les champs d’hôte les utilisent sous la forme {example}. Les projets et leurs environnements peuvent les redéfinir.",
     "globalTitle": "Variables globales",
     "projectSection": "Variables du projet",
     "discard": {
@@ -53,5 +47,54 @@
       "yes": "Abandonner",
       "no": "Continuer à modifier"
     }
+  },
+  "layers": {
+    "label": "Niveaux de variables",
+    "overview": "Vue d’ensemble",
+    "project": "Projet",
+    "more": "Plus ({count})",
+    "newEnvironment": "Nouvel environnement",
+    "active": "Actif",
+    "projectTitle": "Variables du projet",
+    "projectSubtitle": "Utilisées par tous les hôtes de {project}. Les environnements peuvent les redéfinir.",
+    "kindActive": "{kind} · actif",
+    "envSubtitle": "Ces valeurs l’emportent sur les variables du projet et les variables globales pour tous les hôtes quand {name} est actif.",
+    "envSection": "Variables de {name}",
+    "makeActive": "Activer",
+    "menu": "Actions pour {name}",
+    "edit": "Modifier…",
+    "duplicate": "Dupliquer…",
+    "delete": "Supprimer…"
+  },
+  "hints": {
+    "overridesProject": "Remplace la valeur du projet",
+    "overridesGlobal": "Remplace la valeur globale",
+    "overriddenIn": "Redéfinie dans {names}"
+  },
+  "missing": {
+    "others": "Définies dans d’autres environnements mais pas ici : {names}.",
+    "nowhere": "Utilisées par des hôtes mais définies nulle part : {names}.",
+    "add": "Les ajouter",
+    "duplicateSecrets": "Les valeurs secrètes n’ont pas été copiées. Saisissez-les ici ou elles vous seront demandées à la connexion."
+  },
+  "overview": {
+    "intro": "Ce que donne chaque environnement. Cliquez sur le titre d’une colonne pour modifier cet environnement.",
+    "table": "Variables par environnement",
+    "name": "Nom",
+    "global": "Global",
+    "project": "Projet",
+    "edit": "Modifier les variables de {name}",
+    "fromProject": "↳ projet",
+    "fromGlobal": "↳ global",
+    "set": "Définie",
+    "notSet": "Non définie",
+    "missing": "Manquante",
+    "add": "Ajouter",
+    "addLabel": "Ajouter {name} à {layer}",
+    "none": "—",
+    "conflict": "Secrète dans {secret}, simple dans {plain}. Un champ de mot de passe ne peut l’utiliser que là où elle est secrète.",
+    "emptyTitle": "Aucune variable pour l’instant",
+    "emptyText": "Ajoutez des variables au projet ou à un environnement.",
+    "emptyAdd": "Ajouter au projet"
   }
 }

@@ -452,7 +452,7 @@ fn resolve_view_uses_project_then_global_variables() {
     )
     .unwrap();
 
-    let r = resolve::view(&w.store, &h.id).unwrap();
+    let r = resolve::view(&w.store, &h.id, None).unwrap();
     assert_eq!(
         r,
         ResolvedView {
@@ -468,18 +468,18 @@ fn resolve_view_uses_project_then_global_variables() {
     assert!(json["keyPath"].is_null());
     assert!(!json.to_string().contains("hunter2"));
 
-    let global_only = resolve::view(&w.store, &home.id).unwrap();
+    let global_only = resolve::view(&w.store, &home.id, None).unwrap();
     assert_eq!(global_only.missing, vec!["host", "pw"]);
     assert_eq!(global_only.port, Some(22));
     assert_eq!(global_only.username.as_deref(), Some("carapace"));
 
     let code = |r: Res<ResolvedView>| r.unwrap_err().code;
-    assert_eq!(code(resolve::view(&w.store, &other.id)), "not_found");
-    assert_eq!(code(resolve::view(&w.store, " ")), "invalid_input");
-    let missing = resolve::view(&w.store, &other.id).unwrap_err();
+    assert_eq!(code(resolve::view(&w.store, &other.id, None)), "not_found");
+    assert_eq!(code(resolve::view(&w.store, " ", None)), "invalid_input");
+    let missing = resolve::view(&w.store, &other.id, None).unwrap_err();
     assert_eq!(missing.key, Some("errors.config.notFound"));
     assert_eq!(missing.params["what"], "host");
-    let required = resolve::view(&w.store, " ").unwrap_err();
+    let required = resolve::view(&w.store, " ", None).unwrap_err();
     assert_eq!(required.key, Some("errors.config.required"));
     assert_eq!(required.params["name"], "hostId");
 }
@@ -491,6 +491,7 @@ fn resolve_view_errors_are_texts() {
     let mut host = w.store.snapshot().unwrap().host(&h.id).unwrap().clone();
     host.hostname = "${host".into();
     let layers = crate::vars::Layers {
+        environment: None,
         global: &[],
         project: None,
     };
@@ -513,8 +514,21 @@ fn views_serialize_as_contract() {
     let json = serde_json::to_value(project_view(&w.secrets, &p)).unwrap();
     assert_eq!(
         json,
-        serde_json::json!({"id": p.id, "name": "p", "variables": []})
+        serde_json::json!({"id": p.id, "name": "p", "variables": [], "environments": [],
+            "activeEnvironmentId": null})
     );
+    let e = w
+        .store
+        .create_environment(&p.id, "Prod", EnvironmentKind::Production)
+        .unwrap();
+    w.store.set_active_environment(&p.id, Some(&e.id)).unwrap();
+    let p = w.store.snapshot().unwrap().projects[0].clone();
+    let json = serde_json::to_value(project_view(&w.secrets, &p)).unwrap();
+    assert_eq!(
+        json["environments"],
+        serde_json::json!([{"id": e.id, "name": "Prod", "kind": "production", "variables": []}])
+    );
+    assert_eq!(json["activeEnvironmentId"], serde_json::json!(e.id));
 }
 
 #[test]
@@ -908,12 +922,12 @@ mod races {
         host: &str,
         during: impl Future<Output = ()>,
     ) -> Result<ConnectionInfo, SshError> {
-        let target = resolve::target(&w.store, host).unwrap();
+        let target = resolve::target(&w.store, host, None).unwrap();
         let (tx, mut rx) = mpsc::unbounded_channel();
         let emit: Arc<dyn Fn(ConnectEvent) + Send + Sync> = Arc::new(move |e| {
             let _ = tx.send(e);
         });
-        let current = || resolve::target(&w.store, host).is_ok_and(|now| now == target);
+        let current = || resolve::target(&w.store, host, None).is_ok_and(|now| now == target);
         let credential: Credential = serde_json::from_value(
             serde_json::json!({"secret": SERVER_PASSWORD, "remember": true}),
         )
@@ -1104,5 +1118,254 @@ mod analytics_events {
                 ("variables_saved", json!({"scope": "project", "count": "0"})),
             ]
         );
+    }
+}
+
+mod environments {
+    use super::*;
+
+    fn env_scope(project: &str, env: &str) -> VariableScope {
+        VariableScope::Environment {
+            project_id: project.into(),
+            environment_id: env.into(),
+        }
+    }
+
+    fn create(w: &World, project: &str, name: &str) -> String {
+        w.store
+            .create_environment(project, name, EnvironmentKind::Other)
+            .unwrap()
+            .id
+    }
+
+    fn save_env_conn(w: &World, host: &str, env: &str) {
+        let key = SavedKey::of(host, Some(env)).unwrap();
+        for kind in SecretKind::ALL {
+            w.secrets
+                .set_saved(&key, kind, "t", &SecretString::from("x"))
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn environment_variables_live_under_their_own_accounts() {
+        let w = world();
+        let t = tree(&w);
+        let e = create(&w, &t.p1, "Prod");
+        let saved = save_variables(
+            &w.store,
+            &w.secrets,
+            &env_scope(&t.p1, &e),
+            vec![
+                secret("pw", Some("prod-value")),
+                plain("host", "prod.example"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            value(&w, &format!("var/env/{e}/pw")).as_deref(),
+            Some("prod-value")
+        );
+        assert!(saved[0].has_value);
+        assert!(
+            !raw_config(&w).contains("prod-value"),
+            "no secret value in the file"
+        );
+
+        let foreign = save_variables(
+            &w.store,
+            &w.secrets,
+            &env_scope(&t.p2, &e),
+            vec![secret("pw", Some("leak"))],
+        )
+        .unwrap_err();
+        assert_eq!(foreign.code, "not_found");
+        assert_eq!(
+            value(&w, &format!("var/env/{e}/pw")).as_deref(),
+            Some("prod-value")
+        );
+    }
+
+    #[test]
+    fn duplicate_returns_secret_names_without_values() {
+        let w = world();
+        let t = tree(&w);
+        let e = create(&w, &t.p1, "Prod");
+        save_variables(
+            &w.store,
+            &w.secrets,
+            &env_scope(&t.p1, &e),
+            vec![secret("pw", Some("prod")), plain("host", "prod.example")],
+        )
+        .unwrap();
+        let copy = w
+            .store
+            .duplicate_environment(&t.p1, &e, "Prod copy", EnvironmentKind::Production)
+            .unwrap();
+        let view = serde_json::to_value(fresh_view(&copy)).unwrap();
+        assert_eq!(
+            view["variables"],
+            serde_json::json!([
+                {"name": "pw", "kind": "secret", "value": null, "hasValue": false},
+                {"name": "host", "kind": "plain", "value": "prod.example", "hasValue": true},
+            ])
+        );
+        assert!(value(&w, &format!("var/env/{}/pw", copy.id)).is_none());
+    }
+
+    #[test]
+    fn delete_environment_cleans_its_accounts_only() {
+        let w = world();
+        let t = tree(&w);
+        let prod = create(&w, &t.p1, "Prod");
+        let dev = create(&w, &t.p1, "Dev");
+        for e in [&prod, &dev] {
+            save_variables(
+                &w.store,
+                &w.secrets,
+                &env_scope(&t.p1, e),
+                vec![secret("pw", Some("x"))],
+            )
+            .unwrap();
+            for h in [&t.h1, &t.h2] {
+                save_env_conn(&w, h, e);
+            }
+        }
+        seed_conns(&w, &t);
+        w.store.set_active_environment(&t.p1, Some(&prod)).unwrap();
+
+        assert_eq!(
+            remove_environment(&w.store, &w.secrets, &t.p1, &prod).unwrap(),
+            prod
+        );
+        let accounts = w.mem.accounts();
+        assert!(accounts.iter().all(|a| !a.contains(&prod)), "{accounts:?}");
+        assert!(value(&w, &format!("var/env/{dev}/pw")).is_some());
+        for h in [&t.h1, &t.h2] {
+            assert_eq!(conn_accounts(&w, h), 4, "none and dev stay");
+        }
+        let p = w.store.snapshot().unwrap().projects[0].clone();
+        assert_eq!(p.active_environment_id, None);
+
+        let code = |r: Res<String>| r.unwrap_err().code;
+        assert_eq!(
+            code(remove_environment(&w.store, &w.secrets, &t.p1, &prod)),
+            "not_found"
+        );
+        assert_eq!(
+            code(remove_environment(&w.store, &w.secrets, &t.p2, &dev)),
+            "not_found"
+        );
+        assert_eq!(
+            code(remove_environment(&w.store, &w.secrets, &t.p1, " ")),
+            "invalid_input"
+        );
+        assert!(value(&w, &format!("var/env/{dev}/pw")).is_some());
+    }
+
+    #[test]
+    fn host_and_project_deletes_cover_every_environment() {
+        let w = world();
+        let t = tree(&w);
+        let e1 = create(&w, &t.p1, "Prod");
+        let e2 = create(&w, &t.p1, "Dev");
+        save_variables(
+            &w.store,
+            &w.secrets,
+            &env_scope(&t.p1, &e1),
+            vec![secret("pw", Some("x"))],
+        )
+        .unwrap();
+        seed_conns(&w, &t);
+        for h in [&t.h1, &t.h2] {
+            save_env_conn(&w, h, &e1);
+            save_env_conn(&w, h, &e2);
+        }
+        remove_host(&w.store, &w.secrets, &t.h1).unwrap();
+        assert_eq!(conn_accounts(&w, &t.h1), 0);
+        assert_eq!(conn_accounts(&w, &t.h2), 6);
+
+        remove_project(&w.store, &w.secrets, &t.p1).unwrap();
+        assert_eq!(conn_accounts(&w, &t.h2), 0);
+        assert!(value(&w, &format!("var/env/{e1}/pw")).is_none());
+        assert_eq!(conn_accounts(&w, &t.h3), 2);
+    }
+
+    #[test]
+    fn a_cross_scope_move_forgets_every_environment_secret() {
+        let w = world();
+        let t = tree(&w);
+        let e = create(&w, &t.p1, "Prod");
+        seed_conns(&w, &t);
+        save_env_conn(&w, &t.h1, &e);
+        save_env_conn(&w, &t.h2, &e);
+        relocate(&w.store, &w.secrets, &t.h1, Some(&t.p2), None).unwrap();
+        assert_eq!(conn_accounts(&w, &t.h1), 0);
+        assert_eq!(conn_accounts(&w, &t.h2), 4);
+        let c = w.store.create_collection(Some(&t.p1), None, "c").unwrap();
+        relocate(&w.store, &w.secrets, &t.h2, Some(&t.p1), Some(&c.id)).unwrap();
+        assert_eq!(
+            conn_accounts(&w, &t.h2),
+            4,
+            "a move within the scope keeps them"
+        );
+    }
+
+    #[test]
+    fn resolution_takes_the_environment_layer() {
+        let w = world();
+        let t = tree(&w);
+        let e = create(&w, &t.p1, "Prod");
+        save_variables(
+            &w.store,
+            &w.secrets,
+            &VariableScope::Project {
+                project_id: t.p1.clone(),
+            },
+            vec![
+                plain("host", "p.example"),
+                plain("port", "22"),
+                plain("user", "u"),
+            ],
+        )
+        .unwrap();
+        save_variables(
+            &w.store,
+            &w.secrets,
+            &env_scope(&t.p1, &e),
+            vec![plain("host", "prod.example"), secret("user", None)],
+        )
+        .unwrap();
+        let none = resolve::view(&w.store, &t.h1, None).unwrap();
+        assert_eq!(none.hostname.as_deref(), Some("p.example"));
+        let prod = resolve::view(&w.store, &t.h1, Some(&e)).unwrap();
+        assert_eq!(prod.hostname.as_deref(), Some("prod.example"));
+        assert_eq!(prod.username, None);
+        let messages: Vec<&str> = prod.errors.iter().map(|t| t.message.as_str()).collect();
+        assert!(
+            messages.contains(&"secret variable user used in a non-secret field"),
+            "{messages:?}"
+        );
+        assert_eq!(
+            resolve::view(&w.store, &t.h3, Some(&e)).unwrap_err().code,
+            "not_found",
+            "an environment of another project"
+        );
+    }
+
+    #[test]
+    fn store_errors_of_environments_map_to_contract_codes() {
+        let w = world();
+        let t = tree(&w);
+        let e = create(&w, &t.p1, "Prod");
+        let err = CommandError::from(w.store.set_active_environment(&t.p2, Some(&e)).unwrap_err());
+        assert_eq!(err.code, "not_found");
+        assert_eq!(err.message, "environment not found");
+        let err = CommandError::from(
+            w.store
+                .create_environment(&t.p1, "prod", EnvironmentKind::Other)
+                .unwrap_err(),
+        );
+        assert_eq!(err.code, "conflict");
     }
 }

@@ -116,6 +116,16 @@
       tuiOption
       type="button"
       role="menuitem"
+      iconStart="@tui.layers"
+      data-testid="project-new-environment"
+      (click)="newEnvironment()"
+    >
+      {{ 'environments.select.new' | transloco }}
+    </button>
+    <button
+      tuiOption
+      type="button"
+      role="menuitem"
       iconStart="@tui.pencil"
       data-testid="project-rename"
       (click)="rename()"

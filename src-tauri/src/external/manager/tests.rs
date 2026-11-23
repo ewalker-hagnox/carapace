@@ -47,6 +47,7 @@ impl Launcher for FakeLauncher {
 }
 
 struct World {
+    connection: &'static str,
     server: TestServer,
     conns: Arc<Conns>,
     edits: ExternalEdits,
@@ -62,8 +63,13 @@ fn remote(name: &str) -> String {
 }
 
 async fn world(seed: u8) -> World {
+    world_on(seed, HOST).await
+}
+
+/// Files are opened through `connection`.
+async fn world_on(seed: u8, connection: &'static str) -> World {
     let server = start_server(seed).await;
-    let ssh = manager_for(&server, HOST);
+    let ssh = manager_for(&server, connection);
     ssh.connect().await.unwrap();
     let conns = Arc::new(Conns {
         ssh,
@@ -71,6 +77,7 @@ async fn world(seed: u8) -> World {
     });
     let home = tempfile::tempdir().unwrap();
     let mut w = World {
+        connection,
         server,
         conns,
         edits: ExternalEdits::with_quiet(
@@ -122,7 +129,7 @@ impl World {
 
     fn req<'a>(&self, path: &'a str) -> OpenRequest<'a> {
         OpenRequest {
-            connection_id: HOST,
+            connection_id: self.connection,
             path,
             size: None,
             confirm_large: false,
@@ -351,7 +358,7 @@ async fn saves_wait_for_the_connection_and_a_reconnect_drains_them() {
     assert_eq!(w.server_has("a.conf").unwrap(), b"one");
 
     w.conns.ssh.connect().await.unwrap();
-    w.edits.host_connected(HOST).await;
+    w.edits.connection_up(HOST).await;
     w.until(&f.id, "drain", |f| {
         f.state == State::Synced && f.last_uploaded_at.is_some()
     })
@@ -682,7 +689,7 @@ async fn recovered_copies_of_deleted_hosts_can_only_be_shown_or_discarded() {
     w.save(&f.id, b"edited");
     w.state(&f.id, State::Waiting).await;
     w.restart();
-    w.edits.retain_known_hosts(|id| id != HOST);
+    w.edits.retain_known_hosts(|id, _| id != HOST);
     let r = w.file(&f.id).unwrap();
     assert_eq!((r.state, r.can_upload), (State::Recovered, false));
     w.conns.ssh.connect().await.unwrap();
@@ -869,4 +876,49 @@ async fn a_server_version_that_is_a_program_is_refused_after_use() {
     assert_eq!(w.file(&f.id).unwrap().state, State::Failed);
     let again = w.edits.open(w.req(&remote("notes.txt"))).await.unwrap_err();
     assert_eq!(again.code(), "blocked_type");
+}
+
+const ENV: &str = "0b9e8d7c-6a5f-4e3d-8c2b-1a0f9e8d7c6b";
+const HOST_IN_ENV: &str =
+    "6a1f0c2e-5b3d-4e8f-9a7c-1d2e3f4a5b6c:0b9e8d7c-6a5f-4e3d-8c2b-1a0f9e8d7c6b";
+
+#[tokio::test]
+async fn a_file_belongs_to_its_connection_and_environment() {
+    assert_eq!(crate::ssh::connection_id(HOST, Some(ENV)), HOST_IN_ENV);
+    let mut w = world_on(94, HOST_IN_ENV).await;
+    let f = w.open("a.conf", b"a").await;
+    assert_eq!(f.host_id, HOST);
+    assert_eq!(f.environment_id.as_deref(), Some(ENV));
+    let manifest = fs::read_to_string(w.copy(&f.id).with_file_name(".carapace-edit.json")).unwrap();
+    assert!(manifest.contains(ENV), "{manifest}");
+
+    w.conns.ssh.manager.disconnect(HOST_IN_ENV).await.unwrap();
+    w.save(&f.id, b"offline");
+    w.state(&f.id, State::Waiting).await;
+    // The same host without an environment is another connection.
+    w.edits.connection_up(HOST).await;
+    assert_eq!(w.file(&f.id).unwrap().state, State::Waiting);
+    w.conns.ssh.connect().await.unwrap();
+    w.edits.connection_up(HOST_IN_ENV).await;
+    w.until(&f.id, "drain", |f| f.state == State::Synced).await;
+    assert_eq!(w.server_has("a.conf").unwrap(), b"offline");
+
+    w.conns.ssh.manager.disconnect(HOST_IN_ENV).await.unwrap();
+    w.save(&f.id, b"unsynced");
+    w.state(&f.id, State::Waiting).await;
+    w.restart();
+    let r = w.file(&f.id).unwrap();
+    assert_eq!(
+        (r.host_id.as_str(), r.environment_id.as_deref()),
+        (HOST, Some(ENV))
+    );
+    w.edits.retain_known_hosts(|_, env| env != Some(ENV));
+    assert!(!w.file(&f.id).unwrap().can_upload);
+
+    w.edits
+        .forget_environment("00000000-0000-4000-8000-000000000000");
+    assert_eq!(w.edits.list().len(), 1);
+    w.edits.forget_environment(ENV);
+    assert!(w.edits.list().is_empty());
+    assert_eq!(w.edit_dirs(), 0);
 }

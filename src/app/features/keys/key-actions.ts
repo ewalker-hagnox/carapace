@@ -167,7 +167,7 @@ export class KeyActions {
       return false;
     }
     const { host } = location;
-    const target = hostTarget(host);
+    const target = hostTarget(host, location.project);
     if (this.ssh.stateOf(target.connectionId) !== 'connected') {
       await this.connector.connect(target);
       if (this.ssh.stateOf(target.connectionId) !== 'connected') {

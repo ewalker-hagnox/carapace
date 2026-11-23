@@ -3,7 +3,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::format::{self, DataFile, FileProject, FileScope};
+use super::format::{self, DataFile, FileEnvironment, FileProject, FileScope};
 use crate::config::model::{AuthMethod, ConfigFile, Host, KeyEntry, Node, VariableKind};
 use crate::config::same_path;
 use crate::vars::{self, Segment};
@@ -19,9 +19,10 @@ pub enum ExportScope {
 #[serde(rename_all = "camelCase")]
 pub struct Counts {
     pub projects: usize,
+    pub environments: usize,
     pub collections: usize,
     pub hosts: usize,
-    /// Plain and secret, every scope.
+    /// Plain and secret, every scope (environments included).
     pub variables: usize,
     pub secret_variables: usize,
     pub keys: usize,
@@ -31,7 +32,12 @@ pub fn counts(file: &DataFile) -> Counts {
     let vars = file
         .variables
         .iter()
-        .chain(file.projects.iter().flat_map(|p| p.variables.iter()));
+        .chain(file.projects.iter().flat_map(|p| p.variables.iter()))
+        .chain(
+            file.projects
+                .iter()
+                .flat_map(|p| p.envs().iter().flat_map(|e| e.variables.iter())),
+        );
     let (mut variables, mut secret_variables) = (0, 0);
     for v in vars {
         variables += 1;
@@ -41,6 +47,7 @@ pub fn counts(file: &DataFile) -> Counts {
     }
     Counts {
         projects: file.projects.len(),
+        environments: file.projects.iter().map(|p| p.envs().len()).sum(),
         collections: file.nodes.iter().filter(|n| n.is_collection()).count(),
         hosts: file.nodes.iter().filter(|n| !n.is_collection()).count(),
         variables,
@@ -160,12 +167,22 @@ pub struct ExportInput<'a> {
 }
 
 /// `None` when the project does not exist. Reads only `data.json` types: nothing here can hold
-/// a secret value.
+/// a secret value. Environments go without their id and the active one is not recorded.
 pub fn build(cfg: &ConfigFile, input: &ExportInput<'_>) -> Option<DataFile> {
     let project = |p: &crate::config::Project| FileProject {
         id: p.id.clone(),
         name: p.name.clone(),
         variables: format::from_variables(&p.variables),
+        environments: p
+            .environments
+            .iter()
+            .map(|e| FileEnvironment {
+                name: e.name.clone(),
+                kind: e.kind,
+                variables: format::from_variables(&e.variables),
+            })
+            .collect::<Vec<_>>()
+            .into(),
     };
     let keys = |list: &mut dyn Iterator<Item = &KeyEntry>| {
         list.map(|k| format::file_key(k, portable_path(&k.path, input.home)))

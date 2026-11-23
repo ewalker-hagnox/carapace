@@ -41,7 +41,7 @@ describe('migration from a v2 config', () => {
     await saveConsentDefaults();
   });
 
-  it('splits the file into data.json (v3, no environments) and settings.toml, keeping a v2 backup', () => {
+  it('splits the file into data.json (v4, no environments) and settings.toml, keeping a v2 backup', () => {
     const backup = homeFile('config.json.v2.bak');
     expect(existsSync(backup)).toBe(true);
     const original = JSON.parse(readFileSync(backup, 'utf8'));
@@ -64,12 +64,13 @@ describe('migration from a v2 config', () => {
       'variables',
       'version',
     ]);
-    expect(migrated.version).toBe(3);
+    expect(migrated.version).toBe(4);
     expect(migrated.nodes.every((n: { kind: string }) => n.kind === 'host')).toBe(true);
     expect(migrated.nodes.length).toBe(6);
     for (const project of migrated.projects) {
-      expect(Object.keys(project)).not.toContain('environments');
-      expect(Object.keys(project)).not.toContain('activeEnvironmentId');
+      // The legacy environments are flattened, never carried over as environments of today.
+      expect(project.environments).toEqual([]);
+      expect(project.activeEnvironmentId).toBeNull();
     }
     const vars = (name: string) =>
       migrated.projects.find((p: { name: string }) => p.name === name).variables;

@@ -5,7 +5,7 @@ use thiserror::Error;
 
 use super::template::{Segment, parse, single_reference};
 use crate::config::model::{
-    AuthMethod, ConfigFile, Host, Project, Template, Variable, VariableKind,
+    AuthMethod, ConfigFile, Environment, Host, Project, Template, Variable, VariableKind,
 };
 use crate::config::validate;
 use crate::text::{Localized, Text};
@@ -14,27 +14,40 @@ use crate::text::{Localized, Text};
 pub enum Level {
     Global,
     Project(String),
+    Environment(String),
 }
 
-/// Variable layers, lowest priority first: global < project. A host outside a project (Home)
-/// has no project layer.
+/// Variable layers, lowest priority first: global < project < environment. A host outside a
+/// project (Home) has neither a project nor an environment layer.
 #[derive(Debug, Clone, Copy)]
 pub struct Layers<'a> {
     pub global: &'a [Variable],
     pub project: Option<(&'a str, &'a [Variable])>,
+    pub environment: Option<(&'a str, &'a [Variable])>,
 }
 
 impl<'a> Layers<'a> {
-    pub fn of(config: &'a ConfigFile, project: Option<&'a Project>) -> Self {
+    /// `env` must be one of `project`'s environments; the caller checks it.
+    pub fn of(
+        config: &'a ConfigFile,
+        project: Option<&'a Project>,
+        env: Option<&'a Environment>,
+    ) -> Self {
         Self {
             global: &config.variables,
             project: project.map(|p| (p.id.as_str(), p.variables.as_slice())),
+            environment: env.map(|e| (e.id.as_str(), e.variables.as_slice())),
         }
     }
 
     /// The winning definition of `name` (case-sensitive) and the layer it comes from.
     pub fn lookup(&self, name: &str) -> Option<(Level, &'a Variable)> {
         let find = |list: &'a [Variable]| list.iter().find(|v| v.name == name);
+        if let Some((id, list)) = self.environment
+            && let Some(v) = find(list)
+        {
+            return Some((Level::Environment(id.into()), v));
+        }
         if let Some((id, list)) = self.project
             && let Some(v) = find(list)
         {
@@ -357,6 +370,7 @@ mod tests {
             Layers {
                 global: &self.global,
                 project: Some(("p", &self.project)),
+                environment: None,
             }
         }
 
@@ -389,6 +403,78 @@ mod tests {
             Level::Project("p".into())
         );
         assert_eq!(w.layers().lookup("user").unwrap().0, Level::Global);
+    }
+
+    #[test]
+    fn environment_beats_project_beats_global() {
+        let w = world();
+        let env = vec![plain("host", "127.0.0.1"), secret("user")];
+        let layers = Layers {
+            environment: Some(("e", &env)),
+            ..w.layers()
+        };
+        assert_eq!(
+            layers.lookup("host").unwrap().0,
+            Level::Environment("e".into())
+        );
+        assert_eq!(layers.lookup("port").unwrap().0, Level::Project("p".into()));
+        assert_eq!(layers.lookup("pw").unwrap().0, Level::Project("p".into()));
+        let r = resolve_host(&host("${host}", "${port}", "u", AuthMethod::Agent), layers);
+        assert_eq!(r.hostname.as_deref(), Some("127.0.0.1"));
+        assert_eq!(r.port, Some(2223));
+    }
+
+    #[test]
+    fn misuse_rule_applies_to_the_environment_winner() {
+        let w = world();
+        // The project's plain `user` is shadowed by a secret of the environment, and the
+        // project's secret `pw` by a plain one.
+        let env = vec![secret("user"), plain("pw", "visible")];
+        let layers = Layers {
+            environment: Some(("e", &env)),
+            ..w.layers()
+        };
+        let r = resolve_host(
+            &host(
+                "h",
+                "22",
+                "${user}",
+                AuthMethod::Password {
+                    password: Some("${pw}".into()),
+                },
+            ),
+            layers,
+        );
+        assert_eq!(r.username, None);
+        assert_eq!(
+            messages(&r),
+            vec![
+                "secret variable user used in a non-secret field",
+                "plain variable pw used in a secret field"
+            ]
+        );
+        assert!(r.complete().is_err());
+
+        let env = vec![secret("pw")];
+        let layers = Layers {
+            environment: Some(("e", &env)),
+            ..w.layers()
+        };
+        let auth = AuthMethod::Password {
+            password: Some("${pw}".into()),
+        };
+        let done = resolve_host(&host("h", "22", "u", auth), layers)
+            .complete()
+            .unwrap();
+        assert_eq!(
+            done.auth,
+            ResolvedAuth::Password {
+                password: Some(SecretRef {
+                    level: Level::Environment("e".into()),
+                    name: "pw".into()
+                })
+            }
+        );
     }
 
     #[test]

@@ -11,10 +11,12 @@ export type TabKind = 'terminal' | 'files' | 'edit';
 export interface WorkspaceTab {
   /** Route id: `/tabs/:id`. */
   readonly id: string;
-  /** `terminal:{hostId}:{n}`, `files:{hostId}` or `edit:{hostId}:{path}`. */
+  /** `terminal:{hostId}:{env}:{n}`, `files:{hostId}:{env}` or `edit:{hostId}:{env}:{path}`, env `none` without one. */
   readonly key: string;
   readonly kind: TabKind;
   readonly hostId: string;
+  /** The environment of the tab's connection, kept for the tab's life; null is none. */
+  readonly environmentId: string | null;
   /** "Terminal 2", "Files" or the file name. */
   readonly label: string;
   /** Remote absolute path of an editor tab. */
@@ -30,6 +32,8 @@ export interface TabSpec {
   readonly key: string;
   readonly kind: TabKind;
   readonly hostId: string;
+  /** Null or left out: no environment. */
+  readonly environmentId?: string | null;
   readonly label: string;
   readonly path?: string | null;
   readonly status: Signal<TabStatus>;
@@ -43,11 +47,27 @@ export interface TabSpec {
 
 const NO = signal(false).asReadonly();
 
-export function tabKey(kind: 'files', hostId: string): string;
-export function tabKey(kind: 'terminal', hostId: string, n: number): string;
-export function tabKey(kind: 'edit', hostId: string, path: string): string;
-export function tabKey(kind: TabKind, hostId: string, extra?: number | string): string {
-  return extra === undefined ? `${kind}:${hostId}` : `${kind}:${hostId}:${extra}`;
+export function tabKey(kind: 'files', hostId: string, environmentId: string | null): string;
+export function tabKey(
+  kind: 'terminal',
+  hostId: string,
+  environmentId: string | null,
+  n: number,
+): string;
+export function tabKey(
+  kind: 'edit',
+  hostId: string,
+  environmentId: string | null,
+  path: string,
+): string;
+export function tabKey(
+  kind: TabKind,
+  hostId: string,
+  environmentId: string | null,
+  extra?: number | string,
+): string {
+  const connection = `${kind}:${hostId}:${environmentId ?? 'none'}`;
+  return extra === undefined ? connection : `${connection}:${extra}`;
 }
 
 function tabRoute(url: string): string | null {
@@ -96,23 +116,35 @@ export class Workspace {
     return this._tabs().find((t) => t.key === key) ?? null;
   }
 
+  /** Tabs of the host in every environment. */
   ofHost(hostId: string): WorkspaceTab[] {
     return this._tabs().filter((t) => t.hostId === hostId);
+  }
+
+  /** Tabs of one connection: the host in one environment, or in none. */
+  ofConnection(hostId: string, environmentId: string | null): WorkspaceTab[] {
+    return this._tabs().filter((t) => t.hostId === hostId && t.environmentId === environmentId);
   }
 
   lastActivated(tab: WorkspaceTab): number {
     return this.stamps().get(tab.id) ?? 0;
   }
 
-  /** The tab of `hostId` and `kind` activated most recently among those `accept` keeps. */
+  /** The tab of the connection and `kind` activated most recently among those `accept` keeps. */
   mostRecent(
     hostId: string,
+    environmentId: string | null,
     kind: TabKind,
     accept: (tab: WorkspaceTab) => boolean = () => true,
   ): WorkspaceTab | null {
     let best: WorkspaceTab | null = null;
     for (const tab of this._tabs()) {
-      if (tab.hostId === hostId && tab.kind === kind && accept(tab)) {
+      if (
+        tab.hostId === hostId &&
+        tab.environmentId === environmentId &&
+        tab.kind === kind &&
+        accept(tab)
+      ) {
         if (!best || this.lastActivated(tab) >= this.lastActivated(best)) {
           best = tab;
         }
@@ -128,6 +160,7 @@ export class Workspace {
       key: spec.key,
       kind: spec.kind,
       hostId: spec.hostId,
+      environmentId: spec.environmentId ?? null,
       label: spec.label,
       path: spec.path ?? null,
       status: spec.status,

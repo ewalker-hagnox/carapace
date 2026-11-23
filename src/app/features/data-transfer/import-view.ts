@@ -1,6 +1,7 @@
 import type { AuthMethod } from '../../core/ipc/config.models';
 import type {
   DataCounts,
+  EnvironmentRow,
   FileScope,
   ImportPlan,
   ImportResult,
@@ -9,6 +10,7 @@ import type {
   PlanChange,
   PlanItem,
   PlanRow,
+  SecretTarget,
   Strategy,
 } from '../../core/ipc/data-transfer';
 
@@ -19,7 +21,14 @@ export const PICKER_BUSY = 'dataTransfer.pickerBusy';
 
 type CountKey = 'added' | 'updated' | 'unchanged' | 'copied' | 'removed' | 'skipped';
 
-const KINDS: readonly ItemKind[] = ['project', 'collection', 'host', 'variable', 'key'];
+const KINDS: readonly ItemKind[] = [
+  'project',
+  'environment',
+  'collection',
+  'host',
+  'variable',
+  'key',
+];
 
 /** Grammatical gender of each noun in French; English ignores it. */
 const FEMININE: ReadonlySet<ItemKind> = new Set<ItemKind>(['collection', 'variable', 'key']);
@@ -36,6 +45,7 @@ export function countOf(t: Translate, kind: ItemKind, count: number): string {
 
 export const KIND_ICONS: Readonly<Record<ItemKind, string>> = {
   project: '@tui.folder-kanban',
+  environment: '@tui.layers',
   collection: '@tui.folder',
   host: '@tui.server',
   variable: '@tui.variable',
@@ -57,9 +67,17 @@ export interface TableCell {
   readonly negative: boolean;
 }
 
+export interface TableRow {
+  readonly testId: string;
+  readonly label: string;
+  /** A project line under the Environments row. */
+  readonly sub: boolean;
+  readonly cells: readonly TableCell[];
+}
+
 export interface TableView {
   readonly columns: readonly string[];
-  readonly rows: readonly { kind: ItemKind; label: string; cells: readonly TableCell[] }[];
+  readonly rows: readonly TableRow[];
 }
 
 function rowOf(rows: readonly PlanRow[], kind: ItemKind): PlanRow | undefined {
@@ -71,23 +89,43 @@ export function nothingToImport(plan: ImportPlan): boolean {
   return plan.rows.every((r) => !r.added && !r.updated && !r.copied && !r.removed);
 }
 
-/** Rows and columns whose counts are all 0 are left out. */
+function environmentCount(row: EnvironmentRow, key: CountKey): number {
+  return key === 'copied' || key === 'skipped' ? 0 : row[key];
+}
+
+/**
+ * Rows and columns whose counts are all 0 are left out. The Environments row is followed by one
+ * line per project when environments of several projects change.
+ */
 export function tableView(t: Translate, plan: ImportPlan, strategy: Strategy): TableView {
   const columns = COLUMNS[strategy];
   const rows = KINDS.map((kind) => rowOf(plan.rows, kind)).filter(
     (row): row is PlanRow => !!row && columns.some((c) => row[c] > 0),
   );
   const shown = columns.filter((c) => rows.some((row) => row[c] > 0));
+  const cells = (count: (c: CountKey) => number): TableCell[] =>
+    shown.map((c) => ({ value: count(c), negative: c === 'removed' && count(c) > 0 }));
+  const projects = plan.environments.filter((env) =>
+    shown.some((c) => environmentCount(env, c) > 0),
+  );
   return {
     columns: shown.map((c) => t(`dataTransfer.columns.${c}`)),
-    rows: rows.map((row) => ({
-      kind: row.kind,
-      label: t(`dataTransfer.kinds.${row.kind}`),
-      cells: shown.map((c) => ({
-        value: row[c],
-        negative: c === 'removed' && row[c] > 0,
-      })),
-    })),
+    rows: rows.flatMap((row): TableRow[] => [
+      {
+        testId: `import-row-${row.kind}`,
+        label: t(`dataTransfer.kinds.${row.kind}`),
+        sub: false,
+        cells: cells((c) => row[c]),
+      },
+      ...(row.kind === 'environment' && projects.length > 1
+        ? projects.map((env) => ({
+            testId: `import-row-environment-${env.project}`,
+            label: env.project,
+            sub: true,
+            cells: cells((c) => environmentCount(env, c)),
+          }))
+        : []),
+    ]),
   };
 }
 
@@ -148,7 +186,13 @@ function joinAnd(t: Translate, parts: readonly string[]): string {
     : t('dataTransfer.and', { head: parts.slice(0, -1).join(', '), last: parts[parts.length - 1] });
 }
 
-const SENTENCE_KINDS: readonly ItemKind[] = ['host', 'collection', 'project', 'variable'];
+const SENTENCE_KINDS: readonly ItemKind[] = [
+  'host',
+  'collection',
+  'project',
+  'environment',
+  'variable',
+];
 
 interface Counted {
   readonly list: string;
@@ -243,26 +287,36 @@ export function deletedSecretsText(
 const SECRETS_SENT_MAX = 10;
 
 /** "api-1 will send db_pw to deploy@10.9.9.9:22 instead of old@host:22", at most 10 + "and N more". */
-export function secretsSentLines(t: Translate, list: ImportPlan['secretsSentTo']): string[] {
-  const entries = list ?? [];
-  const lines = entries.slice(0, SECRETS_SENT_MAX).map((e) =>
-    e.from
+export function secretsSentLines(t: Translate, entries: readonly SecretTarget[]): string[] {
+  const lines = entries.slice(0, SECRETS_SENT_MAX).map((e) => {
+    const host = e.environment
+      ? t('environments.hostIn', { host: e.host, env: e.environment })
+      : e.host;
+    return e.from
       ? t('dataTransfer.secretsSent.lineFrom', {
-          host: e.host,
+          host,
           variable: e.variable,
           to: e.to,
           from: e.from,
         })
-      : t('dataTransfer.secretsSent.line', { host: e.host, variable: e.variable, to: e.to }),
-  );
+      : t('dataTransfer.secretsSent.line', { host, variable: e.variable, to: e.to });
+  });
   if (entries.length > SECRETS_SENT_MAX) {
     lines.push(t('dataTransfer.secretsSent.more', { count: entries.length - SECRETS_SENT_MAX }));
   }
   return lines;
 }
 
+/** "global", "Payments" or "Payments · Prod". */
 export function secretScopeName(t: Translate, entry: NeedsSecret): string {
-  return entry.scope.kind === 'project' ? entry.scope.projectName : t('dataTransfer.global');
+  switch (entry.scope.kind) {
+    case 'global':
+      return t('dataTransfer.global');
+    case 'project':
+      return entry.scope.projectName;
+    case 'environment':
+      return `${entry.scope.projectName} · ${entry.scope.environmentName}`;
+  }
 }
 
 /** "db_pw (Payments) — used by 4 hosts" */
@@ -330,9 +384,12 @@ function authValue(t: Translate, auth: AuthMethod): string {
 
 /**
  * The scope segment of a location is the backend's English "Home" (hosts, collections) or
- * "Global" (variables); project names stay as they are.
+ * "Global" (variables); project names stay as they are. An environment's location is its project.
  */
 function scopeSegment(t: Translate, kind: ItemKind, segment: string): string {
+  if (kind === 'environment') {
+    return segment;
+  }
   if (kind === 'variable') {
     return segment === 'Global' ? t('dataTransfer.detail.global') : segment;
   }
@@ -351,6 +408,9 @@ function changeValue(
 ): string {
   if (typeof value !== 'string') {
     return authValue(t, value);
+  }
+  if (field === 'kind' && kind === 'environment') {
+    return t(`environments.kind.${value}`);
   }
   if (field === 'kind' && (value === 'plain' || value === 'secret')) {
     return t(`variables.editor.kinds.${value}`);
@@ -484,6 +544,7 @@ export function summaryItems(result: ImportResult): PlanItem[] {
 export function exportCountsText(t: Translate, counts: DataCounts): string {
   const list: [ItemKind, number][] = [
     ['project', counts.projects],
+    ['environment', counts.environments],
     ['collection', counts.collections],
     ['host', counts.hosts],
     ['variable', counts.variables],

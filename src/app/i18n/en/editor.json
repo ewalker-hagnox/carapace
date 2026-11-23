@@ -28,6 +28,7 @@
     "reload": "Reload from server",
     "lost": "Connection lost. Your changes are kept; reconnect to save.",
     "ended": "Disconnected. Your changes are kept; reconnect to save.",
+    "environmentDeleted": "Session ended: environment “{name}” was deleted. Your changes cannot be saved here; you can still copy them.",
     "reconnect": "Reconnect",
     "saveAgain": "Save again",
     "linkHint": "Saves write {target}",

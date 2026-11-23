@@ -6,6 +6,7 @@
   "andMore": "{names} y {count} más",
   "count": {
     "project": "{count, plural, one {# proyecto} other {# proyectos}}",
+    "environment": "{count, plural, one {# entorno} other {# entornos}}",
     "collection": "{count, plural, one {# colección} other {# colecciones}}",
     "host": "{count, plural, one {# host} other {# hosts}}",
     "variable": "{count, plural, one {# variable} other {# variables}}",
@@ -15,6 +16,7 @@
   },
   "kinds": {
     "project": "Proyectos",
+    "environment": "Entornos",
     "collection": "Colecciones",
     "host": "Hosts",
     "variable": "Variables",
@@ -69,6 +71,7 @@
     "lostHint": "Restaura tus datos como estaban antes de la importación. Los valores secretos eliminados no se pueden restaurar.",
     "undoError": "No se pudo deshacer la importación. Tus datos anteriores a la importación están en {name}, en la carpeta de Carapace.",
     "openProjectVariables": "Abrir las variables de {name}",
+    "openEnvironmentVariables": "Abrir las variables de {environment} en {project}",
     "openGlobalVariables": "Abrir las variables globales",
     "secretLine": "{name} ({scope}) — {count, plural, one {# host} other {# hosts}}"
   },
@@ -107,7 +110,7 @@
     "auth": "Autenticación: {from} → {to}",
     "kind": "Tipo: {from} → {to}",
     "sameId": "Mismo id",
-    "sameName": "Mismo nombre que {kind, select, project {un proyecto} collection {una colección} host {un host} variable {una variable} other {una clave SSH}} existente aquí",
+    "sameName": "Mismo nombre que {kind, select, project {un proyecto} collection {una colección} host {un host} variable {una variable} environment {un entorno} other {una clave SSH}} existente aquí",
     "keptSecret": "Se mantiene como secreta en este equipo",
     "becomesSecret": "Pasa a ser secreta, sin valor",
     "variableExists": "Omitida: aquí existe una variable con este nombre",
@@ -158,7 +161,7 @@
     "more": "y {count} más",
     "connectionsTitle": "{count, plural, one {# host conectado se ve afectado} other {# hosts conectados se ven afectados}}",
     "tabsTitle": "Hay pestañas abiertas afectadas",
-    "connectionsBody": "{names} {count, plural, one {se elimina o se mueve a otro proyecto. Se desconecta.} other {se eliminan o se mueven a otro proyecto. Se desconectan.}}",
+    "connectionsBody": "{names} {count, plural, one {se elimina, se mueve a otro proyecto o está abierto en un entorno eliminado. Se desconecta.} other {se eliminan, se mueven a otro proyecto o están abiertos en un entorno eliminado. Se desconectan.}}",
     "secretsTitle": "Secretos por definir después de importar",
     "variablesTitle": "Variables por definir",
     "askedWhenConnecting": "Se te pedirán al conectar hasta que los definas en Variables.",

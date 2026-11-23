@@ -1,4 +1,16 @@
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  output,
+  signal,
+  untracked,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import {
   type FormControl,
@@ -19,7 +31,7 @@ import {
   TuiNotificationService,
   TuiTextfield,
 } from '@taiga-ui/core';
-import { TuiButtonLoading, TuiChevron, TuiSelect } from '@taiga-ui/kit';
+import { TuiButtonLoading, TuiChevron, TuiSelect, TuiTooltip } from '@taiga-ui/kit';
 import { ConfigService } from '../../../core/ipc/config';
 import type {
   VariableInput,
@@ -29,6 +41,7 @@ import type {
 } from '../../../core/ipc/config.models';
 import { notifyError } from '../../../shared/save-error';
 import { uiText } from '../../../shared/ui-text';
+import type { EnvironmentGaps, NamedKind } from '../../../shared/variable-overview';
 import { validationMessage } from '../../project-tree/validators';
 import {
   MAX_VARIABLES,
@@ -44,7 +57,14 @@ type Row = FormGroup<{
 }>;
 
 export function scopeKey(scope: VariableScope): string {
-  return scope.kind === 'global' ? 'global' : `project:${scope.projectId}`;
+  switch (scope.kind) {
+    case 'global':
+      return 'global';
+    case 'project':
+      return `project:${scope.projectId}`;
+    case 'environment':
+      return `environment:${scope.projectId}:${scope.environmentId}`;
+  }
 }
 
 @Component({
@@ -61,6 +81,7 @@ export function scopeKey(scope: VariableScope): string {
     TuiSelect,
     TuiTable,
     TuiTextfield,
+    TuiTooltip,
     TranslocoPipe,
   ],
   selector: 'app-variables-editor',
@@ -71,9 +92,18 @@ export class VariablesEditor {
   private readonly config = inject(ConfigService);
   private readonly alerts = inject(TuiNotificationService);
   private readonly fb = inject(NonNullableFormBuilder);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   readonly scope = input.required<VariableScope>();
   readonly variables = input.required<readonly VariableView[]>();
+  /** A translated hint per variable name, shown in the name cell of the row with that name. */
+  readonly hints = input<ReadonlyMap<string, string>>(new Map());
+  /** Names other layers expect here; listed until a row has them. */
+  readonly gaps = input<EnvironmentGaps | null>(null);
+  /** Rows to append once per scope and list (a deep link's `add`), unless a row has the name. */
+  readonly prefill = input<readonly NamedKind[]>([]);
+  readonly saved = output<void>();
 
   protected readonly kinds: readonly VariableKind[] = ['plain', 'secret'];
   protected readonly maxVariables = MAX_VARIABLES;
@@ -106,6 +136,7 @@ export class VariablesEditor {
         kind,
         hasValue,
         dropsValue: storedSecret && kind === 'secret' && name !== origin.name && !value,
+        hint: this.hints().get(name) ?? null,
       };
     });
   });
@@ -137,11 +168,58 @@ export class VariablesEditor {
       .map((row) => this.origins.get(row.group)?.name ?? ''),
   );
 
+  /** Gap names no row holds yet, case-insensitively like the name validator. */
+  protected readonly openGaps = computed(() => {
+    const gaps = this.gaps();
+    if (!gaps) {
+      return null;
+    }
+    const taken = this.rowNames();
+    const others = gaps.others.filter((g) => !taken.has(g.name.toLowerCase()));
+    const nowhere = gaps.nowhere.filter((g) => !taken.has(g.name.toLowerCase()));
+    return others.length || nowhere.length ? { others, nowhere } : null;
+  });
+
+  private readonly rowNames = computed(
+    () => new Set(this.rowViews().map((row) => row.group.controls.name.value.toLowerCase())),
+  );
+  private readonly key = computed(() => scopeKey(this.scope()));
+  private loadedKey: string | null = null;
+  private appliedPrefill = '';
+
   constructor() {
     effect(() => {
-      scopeKey(this.scope());
-      this.reset(untracked(this.variables));
+      const key = this.key();
+      const prefill = this.prefill();
+      untracked(() => {
+        if (key !== this.loadedKey) {
+          this.loadedKey = key;
+          this.appliedPrefill = '';
+          this.reset(this.variables());
+        }
+        const prefillKey = `${key}|${prefill.map((p) => p.name).join(',')}`;
+        if (prefill.length && prefillKey !== this.appliedPrefill) {
+          this.appliedPrefill = prefillKey;
+          this.append(prefill);
+        }
+      });
     });
+  }
+
+  /** Focuses "Add variable", e.g. on a layer that was just created. */
+  focusAdd(): void {
+    afterNextRender(() => this.element('vars-add')?.focus(), { injector: this.injector });
+  }
+
+  protected gapNames(gaps: readonly NamedKind[]): string {
+    return gaps.map((g) => g.name).join(', ');
+  }
+
+  protected addGaps(): void {
+    const gaps = this.openGaps();
+    if (gaps) {
+      this.append([...gaps.others, ...gaps.nowhere]);
+    }
   }
 
   add(): void {
@@ -180,6 +258,7 @@ export class VariablesEditor {
     try {
       const saved = await this.config.setVariables(this.scope(), inputs);
       this.reset(saved);
+      this.saved.emit();
     } catch (err) {
       notifyError(this.alerts, err, uiText('variables.editor.saveFailed'));
       // The config may be stored even when a keychain write failed; show what was saved.
@@ -187,6 +266,30 @@ export class VariablesEditor {
     } finally {
       this.saving.set(false);
     }
+  }
+
+  /** Appends one row per name no row holds yet, then focuses the first new value. */
+  private append(entries: readonly NamedKind[]): void {
+    const first = this.rows.length;
+    const taken = new Set(this.rows.controls.map((r) => r.controls.name.value.toLowerCase()));
+    for (const { name, kind } of entries) {
+      if (this.rows.length >= MAX_VARIABLES || taken.has(name.toLowerCase())) {
+        continue;
+      }
+      taken.add(name.toLowerCase());
+      this.rows.push(this.row({ name, kind, value: null, hasValue: false }, false));
+      this.rows.markAsDirty();
+    }
+    if (this.rows.length > first) {
+      this.revalidateNames();
+      afterNextRender(() => this.element(`var-value-${first}`)?.focus(), {
+        injector: this.injector,
+      });
+    }
+  }
+
+  private element(testId: string): HTMLElement | null {
+    return this.host.nativeElement.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
   }
 
   private toInput(row: Row): VariableInput {

@@ -28,6 +28,7 @@
     "reload": "Vom Server neu laden",
     "lost": "Verbindung verloren. Ihre Änderungen bleiben erhalten; verbinden Sie sich erneut, um zu speichern.",
     "ended": "Getrennt. Ihre Änderungen bleiben erhalten; verbinden Sie sich erneut, um zu speichern.",
+    "environmentDeleted": "Sitzung beendet: Die Umgebung „{name}“ wurde gelöscht. Ihre Änderungen können hier nicht mehr gespeichert werden; Sie können sie noch kopieren.",
     "reconnect": "Erneut verbinden",
     "saveAgain": "Erneut speichern",
     "linkHint": "Speichern schreibt in {target}",

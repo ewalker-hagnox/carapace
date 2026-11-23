@@ -24,7 +24,15 @@ describe('DataTransferIpc', () => {
   it('exports a scope and returns the result, or null when the dialog was cancelled', async () => {
     const result = {
       fileName: 'carapace-all-2026-11-05.json',
-      counts: { projects: 1, collections: 0, hosts: 2, variables: 3, secretVariables: 1, keys: 0 },
+      counts: {
+        projects: 1,
+        environments: 2,
+        collections: 0,
+        hosts: 2,
+        variables: 3,
+        secretVariables: 1,
+        keys: 0,
+      },
     };
     onCall = () => result;
     expect(await ipc.exportData({ kind: 'project', projectId: 'p1' }, true)).toEqual(result);

@@ -104,7 +104,7 @@ impl World {
     }
 
     fn target(&self, host: &str) -> Target {
-        resolve::target(&self.store, host).unwrap()
+        resolve::target(&self.store, host, None).unwrap()
     }
 
     /// Connects and accepts the host key if asked, like a user trusting it on first use.
@@ -218,7 +218,7 @@ async fn hosts_of_two_projects_connect_concurrently() {
 
     let bare = w.project("bare", &[]);
     let hm = w.host(Some(&bare), "ui", key_auth());
-    let missing = resolve::target(&w.store, &hm).unwrap_err();
+    let missing = resolve::target(&w.store, &hm, None).unwrap_err();
     assert_eq!(missing.code, "missing_variables");
 }
 
@@ -298,16 +298,13 @@ impl World {
             let _ = tx.send(e);
         });
         let (project, host) = (project.map(str::to_owned), host.map(str::to_owned));
-        let run = run_test(
-            &self.store,
-            &self.ssh,
-            draft,
-            &project,
-            &host,
-            "e2e-test",
-            emit,
-            None,
-        );
+        let draft = Draft {
+            host: draft,
+            project_id: &project,
+            host_id: &host,
+            environment_id: &None,
+        };
+        let run = run_test(&self.store, &self.ssh, &draft, "e2e-test", emit, None);
         tokio::pin!(run);
         loop {
             tokio::select! {

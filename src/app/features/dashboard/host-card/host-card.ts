@@ -18,7 +18,7 @@ import {
   TuiLoader,
   TuiTitle,
 } from '@taiga-ui/core';
-import { TuiButtonLoading, TuiStatus } from '@taiga-ui/kit';
+import { TuiButtonLoading, TuiChip, TuiFade, TuiStatus } from '@taiga-ui/kit';
 import { TuiCardLarge, TuiHeader } from '@taiga-ui/layout';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { ConfigService } from '../../../core/ipc/config';
@@ -27,6 +27,12 @@ import { hostTarget } from '../../../core/ipc/connection';
 import { SshService } from '../../../core/ipc/ssh';
 import { AUTH_LABELS } from '../../../shared/auth-method';
 import { connectionStatus } from '../../../shared/connection-status';
+import {
+  activeEnvironment,
+  environmentAppearance,
+  environmentIcon,
+} from '../../../shared/environment-kind';
+import { otherConnections, type OtherConnection } from '../../../shared/other-connections';
 import { previewHost, variableLayers } from '../../../shared/template';
 import { mono, translateParts } from '../../host-test/host-test-view';
 import { uiText } from '../../../shared/ui-text';
@@ -52,6 +58,8 @@ let cards = 0;
     TuiButton,
     TuiButtonLoading,
     TuiCardLarge,
+    TuiChip,
+    TuiFade,
     TuiDataList,
     TuiDropdown,
     TuiHeader,
@@ -85,8 +93,21 @@ export class HostCard {
   protected readonly nameId = `host-card-${++cards}`;
   protected readonly menuOpen = signal(false);
 
-  private readonly target = computed(() => hostTarget(this.host()));
+  private readonly project = computed(() => {
+    const projectId = this.host().projectId;
+    return projectId ? this.config.findProject(projectId) : null;
+  });
+  private readonly environment = computed(() => activeEnvironment(this.project()));
+  private readonly target = computed(() => hostTarget(this.host(), this.project()));
   private readonly state = computed(() => this.ssh.states()[this.target().connectionId] ?? 'idle');
+  /** Connections of the host in other environments than the active one. */
+  protected readonly others = computed(() =>
+    otherConnections(
+      this.ssh.connectionsOf(this.host().id),
+      this.project(),
+      this.target().environmentId,
+    ),
+  );
   protected readonly status = computed(() => connectionStatus(this.state()));
   protected readonly connected = computed(() => this.state() === 'connected');
   protected readonly authLabel = computed(() => AUTH_LABELS[this.host().auth.kind]);
@@ -94,14 +115,15 @@ export class HostCard {
   /** Resolved in the UI like the host dialog preview, so a board of cards needs no IPC per host. */
   protected readonly preview = computed(() => {
     const host = this.host();
-    const project = host.projectId ? this.config.findProject(host.projectId) : null;
-    const preview = previewHost(host, variableLayers(this.config.variables(), project));
+    const preview = previewHost(host, variableLayers(this.config.variables(), this.project()));
+    const env = this.environment();
+    const names = mono(preview.missing.join(', '));
     return preview.missing.length
       ? {
           ok: false,
-          parts: translateParts('dashboard.card.missing', {
-            names: mono(preview.missing.join(', ')),
-          }),
+          parts: env
+            ? translateParts('environments.card.missingIn', { names }, { env: env.name })
+            : translateParts('dashboard.card.missing', { names }),
         }
       : { ok: true, parts: [mono(preview.address)] };
   });
@@ -130,6 +152,14 @@ export class HostCard {
         run: () => void this.connector.disconnect(this.target().connectionId),
       });
     }
+    for (const other of this.others()) {
+      entries.push({
+        id: `menu-disconnect-env-${other.key}`,
+        label: uiText('environments.disconnectIn', { env: other.name }),
+        icon: '@tui.unplug',
+        run: () => void this.connector.disconnect(other.connectionId),
+      });
+    }
     entries.push({
       id: 'menu-delete',
       label: uiText('common.delete'),
@@ -154,6 +184,18 @@ export class HostCard {
 
   protected openFiles(): void {
     void this.launcher.openFiles(this.host());
+  }
+
+  protected focusOther(other: OtherConnection): void {
+    void this.launcher.openTerminal(this.host(), other.environmentId);
+  }
+
+  protected chipAppearance(other: OtherConnection): string {
+    return environmentAppearance(other.environment?.kind ?? 'other');
+  }
+
+  protected chipIcon(other: OtherConnection): string {
+    return environmentIcon(other.environment?.kind ?? 'other');
   }
 
   protected run(entry: CardMenuEntry): void {

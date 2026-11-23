@@ -78,7 +78,7 @@ The builds are not code-signed, so each operating system warns on first launch. 
 ## Features
 
 - **Home and projects.** Hosts live at Home or in a project, grouped in nested collections. Move them by drag and drop or with **Move to…**, with undo. Each scope has a dashboard with search and a connected-only filter.
-- **Hosts as templates.** Any host field (hostname, port, username, key path) can use `${var}`. Variables are global or per project; a project variable wins over a global one. Passwords and passphrases come from secret variables or are asked when connecting. See [Variables](docs/variables.md).
+- **Hosts as templates.** Any host field (hostname, port, username, key path) can use `${var}`. Variables are global, per project or per environment of a project (Dev, Staging, Prod...); the active environment wins over the project, which wins over global variables. Passwords and passphrases come from secret variables or are asked when connecting. See [Variables](docs/variables.md).
 - **Test connection** from the host dialog before saving.
 - **Host key verification.** Unknown host keys are shown to you with their fingerprint for an explicit decision. A changed key blocks the connection and is never accepted silently.
 - **Secrets in the OS keychain.** Passwords and key passphrases are stored in the system keychain and never sent back to the interface.

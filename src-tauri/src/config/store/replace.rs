@@ -2,7 +2,7 @@ use sha2::{Digest, Sha256};
 
 use super::super::model::ConfigFile;
 use super::super::validate;
-use super::{ConfigError, ConfigStore, FILE_NAME, Probe, TMP_NAME, VERSION};
+use super::{ConfigError, ConfigStore, FILE_NAME, Probe, TMP_NAME, VERSION, parse_data};
 
 /// Identity of the bytes of `data.json` (SHA-256; an absent file has its own value).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,13 +82,13 @@ impl ConfigStore {
 
     /// Writes `bytes` (an earlier `data.json`) back, only while the file is still at
     /// `expected` (else `Changed`). The bytes must be a valid data file (else `Corrupt`).
-    /// `before_save` gets the current and the restored data before anything is written.
-    /// Returns both.
+    /// `before_save` gets the current and the restored data before anything is written; its
+    /// error writes nothing. Returns both.
     pub fn restore_data(
         &self,
         expected: &Revision,
         bytes: &[u8],
-        before_save: impl FnOnce(&ConfigFile, &ConfigFile),
+        before_save: impl FnOnce(&ConfigFile, &ConfigFile) -> Result<(), ConfigError>,
     ) -> Result<(ConfigFile, ConfigFile), ConfigError> {
         let _guard = self.guard()?;
         let cfg = self.load()?;
@@ -97,13 +97,12 @@ impl ConfigStore {
             return Err(ConfigError::Changed);
         }
         let probe: Probe = serde_json::from_slice(bytes).map_err(|_| ConfigError::Corrupt)?;
-        if probe.version != VERSION || probe.has_environments() {
+        if probe.has_legacy_environments() {
             return Err(ConfigError::Corrupt);
         }
-        let restored: ConfigFile =
-            serde_json::from_slice(bytes).map_err(|_| ConfigError::Corrupt)?;
+        let restored = parse_data(bytes, probe.version)?;
         validate::structure(&restored).map_err(|_| ConfigError::Corrupt)?;
-        before_save(&cfg, &restored);
+        before_save(&cfg, &restored)?;
         self.write_atomic(FILE_NAME, TMP_NAME, bytes)?;
         Ok((cfg, restored))
     }
@@ -172,11 +171,11 @@ mod tests {
                 &rev,
                 |c| {
                     let mut c = c.clone();
-                    c.projects.push(crate::config::Project {
-                        id: "NOT-AN-ID".into(),
-                        name: "x".into(),
-                        variables: Vec::new(),
-                    });
+                    c.projects.push(crate::config::Project::new(
+                        "NOT-AN-ID".into(),
+                        "x".into(),
+                        Vec::new(),
+                    ));
                     Ok((c, ()))
                 },
                 |_, _| Ok(()),
@@ -196,20 +195,24 @@ mod tests {
         let (_, rev) = store.snapshot_revision().unwrap();
 
         assert!(matches!(
-            store.restore_data(&rev, b"{\"version\":2}", |_, _| {}),
+            store.restore_data(&rev, b"{\"version\":2}", |_, _| Ok(())),
             Err(ConfigError::Corrupt)
         ));
+        let failed = store.restore_data(&rev, &old, |_, _| Err(ConfigError::Keychain));
+        assert!(matches!(failed, Err(ConfigError::Keychain)));
+        assert_eq!(store.snapshot_revision().unwrap().1, rev, "nothing written");
         let mut seen = 0;
         let (cur, restored) = store
             .restore_data(&rev, &old, |a, b| {
                 seen = a.nodes.len() * 10 + b.nodes.len();
+                Ok(())
             })
             .unwrap();
         assert_eq!(seen, 21);
         assert_eq!((cur.nodes.len(), restored.nodes.len()), (2, 1));
         assert_eq!(std::fs::read(dir.path().join(FILE_NAME)).unwrap(), old);
         assert!(matches!(
-            store.restore_data(&rev, &old, |_, _| {}),
+            store.restore_data(&rev, &old, |_, _| Ok(())),
             Err(ConfigError::Changed)
         ));
     }

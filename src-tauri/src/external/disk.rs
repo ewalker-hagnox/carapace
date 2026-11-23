@@ -30,6 +30,9 @@ const CHUNK: usize = 64 * 1024;
 pub struct Manifest {
     pub version: u32,
     pub host_id: String,
+    /// The environment of the connection the file was opened from; absent without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment_id: Option<String>,
     pub remote_path: String,
     pub file_name: String,
     /// Version token of the server file at the last sync.
@@ -68,6 +71,10 @@ impl Manifest {
             && self.file_name == super::rules::local_name(sftp::file_name(&self.remote_path))
             && Version::parse(&self.token).is_some()
             && crate::config::validate::is_canonical_id(&self.host_id)
+            && self
+                .environment_id
+                .as_deref()
+                .is_none_or(crate::config::validate::is_canonical_id)
             && !self.host_key.is_empty()
             && !self.endpoint.is_empty()
     }

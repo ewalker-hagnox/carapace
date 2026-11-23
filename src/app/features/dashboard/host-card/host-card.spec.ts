@@ -4,9 +4,10 @@ import { provideRouter } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 import { provideTaiga, TuiRoot } from '@taiga-ui/core';
 import { ConfigService } from '../../../core/ipc/config';
-import { fakeConfig, host, project } from '../../../core/ipc/config.fixture';
+import { environment, fakeConfig, host, project } from '../../../core/ipc/config.fixture';
 import type { Host } from '../../../core/ipc/config.models';
 import { SshService } from '../../../core/ipc/ssh';
+import { fakeSsh } from '../../../core/ipc/ssh.fixture';
 import type { ConnectionState } from '../../../core/ipc/ssh.models';
 import { HostConnector } from '../../host-connection/host-connector';
 import { HostLauncher } from '../../host-connection/host-launcher';
@@ -62,7 +63,7 @@ describe('HostCard', () => {
         provideTaiga(),
         provideRouter([]),
         { provide: ConfigService, useValue: config },
-        { provide: SshService, useValue: { states } },
+        { provide: SshService, useValue: fakeSsh(states) },
         { provide: HostConnector, useValue: connector },
         { provide: HostLauncher, useValue: launcher },
         { provide: ProjectActions, useValue: actions },
@@ -99,6 +100,50 @@ describe('HostCard', () => {
     expect(byId('card-address-api')?.classList).toContain('_missing');
     const mono = byId('card-address-api')?.querySelectorAll('.mono');
     expect([...(mono ?? [])].map((el) => el.textContent)).toEqual(['db_host, db_port']);
+  });
+
+  describe('with environments', () => {
+    beforeEach(async () => {
+      config.projects.set([
+        project('p1', 'Payments', {
+          variables: [{ name: 'db_host', kind: 'plain', value: 'db', hasValue: true }],
+          environments: [
+            environment('dev', 'Dev', 'development'),
+            environment('prod', 'Prod', 'production'),
+            environment('stg', 'Staging', 'staging'),
+          ],
+          activeEnvironmentId: 'prod',
+        }),
+      ]);
+      await settle();
+    });
+
+    it('names the active environment the variables are missing in', async () => {
+      card.set({ ...host('h1', 'api', 'p1'), hostname: '${db_host}', port: '${db_port}' });
+      await settle();
+      expect(byId('card-address-api')?.textContent).toBe('Missing in Prod: db_port');
+    });
+
+    it('shows the active environment connection and the others as chips', async () => {
+      states.set({ 'h1:prod': 'connected', 'h1:dev': 'connected', 'h1:stg': 'connecting' });
+      await settle();
+      expect(byId('card-status-api')?.textContent?.trim()).toBe('Connected');
+      expect(byId('card-also-api-Dev')?.getAttribute('aria-label')).toBe('Open api in Dev');
+      expect(byId('card-also-api-Staging')).toBeNull();
+      byId('card-also-api-Dev')!.click();
+      expect(launcher.openTerminal).toHaveBeenCalledWith(card(), 'dev');
+      await openMenu();
+      byId('menu-disconnect-env-Dev')!.click();
+      expect(connector.disconnect).toHaveBeenCalledWith('h1:dev');
+    });
+
+    it('connects in the active environment', async () => {
+      byId('card-connect-api')!.click();
+      expect(connector.connect).toHaveBeenCalledWith(
+        expect.objectContaining({ hostId: 'h1', environmentId: 'prod', connectionId: 'h1:prod' }),
+      );
+      expect(document.body.querySelector('[data-testid^="card-also-"]')).toBeNull();
+    });
   });
 
   it('offers Connect while disconnected, then Terminal and Files', async () => {

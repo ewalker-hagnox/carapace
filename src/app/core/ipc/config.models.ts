@@ -21,7 +21,10 @@ export interface VariableInput {
   secretValue?: string | null;
 }
 
-export type VariableScope = { kind: 'global' } | { kind: 'project'; projectId: string };
+export type VariableScope =
+  | { kind: 'global' }
+  | { kind: 'project'; projectId: string }
+  | { kind: 'environment'; projectId: string; environmentId: string };
 
 /** Secret fields are null (saved connection secret or prompt) or a single `${name}` reference. */
 export type AuthMethod =
@@ -67,10 +70,24 @@ export interface MoveResult {
   scopeChanged: boolean;
 }
 
+export type EnvironmentKind = 'production' | 'staging' | 'development' | 'other';
+
+/** A named set of variable values of one project; secret values stay in the keychain. */
+export interface EnvironmentView {
+  id: string;
+  name: string;
+  kind: EnvironmentKind;
+  variables: VariableView[];
+}
+
 export interface Project {
   id: string;
   name: string;
   variables: VariableView[];
+  /** Any order: the frontend sorts them (`sortEnvironments`). */
+  environments: EnvironmentView[];
+  /** Null is "No environment". */
+  activeEnvironmentId: string | null;
 }
 
 export interface ConfigView {

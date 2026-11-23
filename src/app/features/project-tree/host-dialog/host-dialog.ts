@@ -53,13 +53,14 @@ import { KeyFilePicker } from '../../../core/ipc/key-file-picker';
 import { KeyStore } from '../../../core/ipc/key-store';
 import type { KeyView } from '../../../core/ipc/keys';
 import { AUTH_LABELS } from '../../../shared/auth-method';
+import { EnvMarker } from '../../../shared/env-marker/env-marker';
+import { findEnvironment, sortEnvironments } from '../../../shared/environment-kind';
 import { escapeHtml, pathHtml } from '../../../shared/path-breaks';
 import {
   hasReferences,
   parseTemplate,
   previewHost,
   resolveTemplate,
-  secretVariableNames,
   variableLayers,
 } from '../../../shared/template';
 import { HostTester, type HostTestDraft, type HostTestRun } from '../../host-test/host-tester';
@@ -81,6 +82,7 @@ import {
 } from '../validators';
 import { ErrorLink } from '../../../shared/error-link';
 import { uiText } from '../../../shared/ui-text';
+import { secretVariableLocations } from '../../../shared/variable-overview';
 import { monoParts } from '../text-parts';
 
 export interface HostDialogData {
@@ -113,6 +115,7 @@ function reference(value: string | null): string | null {
 
 @Component({
   imports: [
+    EnvMarker,
     ErrorLink,
     NgTemplateOutlet,
     TuiActiveZone,
@@ -203,11 +206,13 @@ export class HostDialog {
   protected readonly askLabel: TuiStringHandler<string | null> = (value) =>
     value || uiText('projectTree.hostDialog.ask');
 
-  /** Secret variables of both levels, plus the current references so a stale one stays visible. */
+  private readonly secretLocations = computed(() =>
+    secretVariableLocations(this.config.variables(), this.project()),
+  );
+
+  /** Secret variables of every level, plus the current references so a stale one stays visible. */
   protected readonly secretReferences = computed(() => {
-    const project = this.project();
-    const names = secretVariableNames(this.config.variables(), project);
-    const refs = names.map((name) => `\${${name}}`);
+    const refs = this.secretLocations().map((location) => `\${${location.name}}`);
     const { password, passphrase } = this.value();
     for (const current of [password, passphrase]) {
       if (current && !refs.includes(current)) {
@@ -215,6 +220,23 @@ export class HostDialog {
       }
     }
     return refs;
+  });
+
+  /** "Global, Dev, Prod": where each offered secret is defined; nothing at Home (global only). */
+  protected readonly secretWhere = computed(() => {
+    const where = new Map<string, string>();
+    if (!this.project()) {
+      return where;
+    }
+    for (const location of this.secretLocations()) {
+      const levels = [
+        ...(location.global ? [uiText('variables.overview.global')] : []),
+        ...(location.project ? [uiText('variables.overview.project')] : []),
+        ...location.environments.map((e) => e.name),
+      ];
+      where.set(`\${${location.name}}`, levels.join(', '));
+    }
+    return where;
   });
 
   protected readonly showRegister = computed(() => {
@@ -225,7 +247,57 @@ export class HostDialog {
     return !this.keys().some((k) => sameKeyPath(k.path, path));
   });
 
-  private readonly layers = computed(() => variableLayers(this.config.variables(), this.project()));
+  protected readonly environments = computed(() =>
+    sortEnvironments(this.project()?.environments ?? []),
+  );
+  /** The environment the preview and Test connection use; the dialog forgets it on close. */
+  protected readonly previewEnvironmentId = signal<string | null>(
+    untracked(() => this.project()?.activeEnvironmentId ?? null),
+  );
+  protected readonly previewEnvironment = computed(() =>
+    findEnvironment(this.project(), this.previewEnvironmentId()),
+  );
+  protected readonly envMenuOpen = signal(false);
+
+  private readonly layers = computed(() =>
+    variableLayers(this.config.variables(), this.project(), this.previewEnvironment()?.id ?? null),
+  );
+
+  /** "Missing in Staging, Prod": the other environments the form does not resolve in. */
+  protected readonly otherMissing = computed(() => {
+    this.value();
+    const project = this.project();
+    const shown = this.previewEnvironment()?.id ?? null;
+    if (!project) {
+      return null;
+    }
+    const input = this.toHostInput();
+    const lines = this.environments()
+      .filter((env) => env.id !== shown)
+      .map((env) => ({
+        env,
+        missing: previewHost(input, variableLayers(this.config.variables(), project, env.id))
+          .missing,
+      }))
+      .filter((line) => line.missing.length);
+    if (!lines.length) {
+      return null;
+    }
+    return {
+      text: uiText('environments.preview.otherMissing', {
+        envs: lines.map((l) => l.env.name).join(', '),
+      }),
+      hint: [
+        ...lines.map((l) =>
+          uiText('environments.preview.otherLine', {
+            env: l.env.name,
+            names: l.missing.join(', '),
+          }),
+        ),
+        uiText('environments.preview.fixHint'),
+      ],
+    };
+  });
 
   protected readonly preview = computed(() => {
     this.value();
@@ -269,7 +341,7 @@ export class HostDialog {
   private testedKey: string | null = null;
   private readonly draftKey = computed(() => {
     this.value();
-    return JSON.stringify([this.toHostInput(), this.preview()]);
+    return JSON.stringify([this.toHostInput(), this.preview(), this.previewEnvironmentId()]);
   });
 
   constructor() {
@@ -299,6 +371,11 @@ export class HostDialog {
     destroyRef.onDestroy(() => this.run?.abort());
   }
 
+  protected previewIn(environmentId: string | null): void {
+    this.envMenuOpen.set(false);
+    this.previewEnvironmentId.set(environmentId);
+  }
+
   protected toggleTest(): void {
     if (this.testing()) {
       this.run?.abort();
@@ -315,6 +392,8 @@ export class HostDialog {
       host,
       projectId: this.context.data.projectId,
       hostId: this.context.data.hostId ?? null,
+      environmentId: this.previewEnvironment()?.id ?? null,
+      environment: this.previewEnvironment()?.name ?? null,
       address: preview.address,
       keyPath:
         host.auth.kind === 'key' ? resolveTemplate(host.auth.keyPath, this.layers()).value : '',

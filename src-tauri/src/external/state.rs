@@ -149,6 +149,8 @@ impl ErrorView {
 pub struct EditedFile {
     pub id: String,
     pub host_id: String,
+    /// The environment of the connection the file belongs to; null without one.
+    pub environment_id: Option<String>,
     pub remote_path: String,
     /// The remote file name.
     pub name: String,

@@ -1,7 +1,7 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { collection, host, project } from '../../core/ipc/config.fixture';
+import { collection, environment, host, project } from '../../core/ipc/config.fixture';
 import type { TabStatus } from './tab-status';
 import { tabTitles, unsavedNames } from './tab-titles';
 import { type TabSpec, tabKey, Workspace } from './workspace';
@@ -35,10 +35,22 @@ describe('Workspace', () => {
     router = TestBed.inject(Router);
   });
 
-  it('builds the tab keys', () => {
-    expect(tabKey('files', 'h1')).toBe('files:h1');
-    expect(tabKey('terminal', 'h1', 2)).toBe('terminal:h1:2');
-    expect(tabKey('edit', 'h1', '/etc/hosts')).toBe('edit:h1:/etc/hosts');
+  it('builds the tab keys, one set per connection', () => {
+    expect(tabKey('files', 'h1', null)).toBe('files:h1:none');
+    expect(tabKey('terminal', 'h1', null, 2)).toBe('terminal:h1:none:2');
+    expect(tabKey('edit', 'h1', null, '/etc/hosts')).toBe('edit:h1:none:/etc/hosts');
+    expect(tabKey('files', 'h1', 'e1')).toBe('files:h1:e1');
+    expect(tabKey('terminal', 'h1', 'e1', 2)).toBe('terminal:h1:e1:2');
+  });
+
+  it('keeps the environment of a tab, none when left out', () => {
+    const plain = workspace.add(spec('a', 'terminal'));
+    const prod = workspace.add(spec('a', 'terminal', { environmentId: 'e1' }));
+    expect(plain.environmentId).toBeNull();
+    expect(prod.environmentId).toBe('e1');
+    expect(workspace.ofConnection('a', 'e1')).toEqual([prod]);
+    expect(workspace.ofConnection('a', null)).toEqual([plain]);
+    expect(workspace.ofHost('a')).toEqual([plain, prod]);
   });
 
   it('inserts a tab after the last tab of its host, else at the end', () => {
@@ -67,9 +79,19 @@ describe('Workspace', () => {
     const t2 = workspace.add(spec('a', 'terminal'));
     await workspace.activate(t2);
     await workspace.activate(t1);
-    expect(workspace.mostRecent('a', 'terminal')).toBe(t1);
-    expect(workspace.mostRecent('a', 'terminal', (t) => t !== t1)).toBe(t2);
-    expect(workspace.mostRecent('a', 'files')).toBeNull();
+    expect(workspace.mostRecent('a', null, 'terminal')).toBe(t1);
+    expect(workspace.mostRecent('a', null, 'terminal', (t) => t !== t1)).toBe(t2);
+    expect(workspace.mostRecent('a', null, 'files')).toBeNull();
+  });
+
+  it('looks for the most recent tab in the connection of one environment only', async () => {
+    const dev = workspace.add(spec('a', 'terminal', { environmentId: 'dev' }));
+    const prod = workspace.add(spec('a', 'terminal', { environmentId: 'prod' }));
+    await workspace.activate(prod);
+    await workspace.activate(dev);
+    expect(workspace.mostRecent('a', 'prod', 'terminal')).toBe(prod);
+    expect(workspace.mostRecent('a', 'dev', 'terminal')).toBe(dev);
+    expect(workspace.mostRecent('a', null, 'terminal')).toBeNull();
   });
 
   it('activates the right neighbour, else the left one, then the host page', async () => {
@@ -109,12 +131,14 @@ describe('tabTitles', () => {
     kind: 'terminal' | 'edit',
     label: string,
     path?: string,
+    environmentId: string | null = null,
   ) =>
     ({
       id,
       key: id,
       kind,
       hostId,
+      environmentId,
       label,
       path: path ?? null,
       status: signal(UP),
@@ -148,6 +172,29 @@ describe('tabTitles', () => {
     expect(titles.get('t2')?.aria).toBe(
       'Home / vps · nginx/app.conf — Connected, vps:/etc/nginx/app.conf, modified',
     );
+  });
+
+  it('names the environment of a tab, and says when a project tab has none', () => {
+    const api = host('h3', 'api', 'p2');
+    const payments = {
+      ...project('p2', 'Shop'),
+      environments: [environment('e1', 'Prod', 'production')],
+    };
+    const titles = tabTitles(
+      [
+        tab('t1', 'h3', 'terminal', 'Terminal 1', undefined, 'e1'),
+        tab('t2', 'h3', 'terminal', 'Terminal 2'),
+      ],
+      [api],
+      [payments],
+      [api],
+    );
+    expect(titles.get('t1')?.environment?.name).toBe('Prod');
+    expect(titles.get('t1')?.hint).toBe(
+      'Shop / api · Terminal 1 — Prod, production environment — Connected',
+    );
+    expect(titles.get('t2')?.environment).toBeNull();
+    expect(titles.get('t2')?.hint).toBe('Shop / api · Terminal 2 — No environment — Connected');
   });
 
   it('lists unsaved files, five at most', () => {

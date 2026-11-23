@@ -1,0 +1,47 @@
+<form tuiForm="m" [formGroup]="form" (ngSubmit)="submit()">
+  <tui-textfield>
+    <label tuiLabel>{{ 'environments.dialog.name' | transloco }}</label>
+    <input
+      tuiAutoFocus
+      tuiInput
+      formControlName="name"
+      autocomplete="off"
+      data-testid="env-name"
+      [placeholder]="'environments.dialog.placeholder' | transloco"
+    />
+  </tui-textfield>
+  <tui-error appErrorLink formControlName="name" />
+
+  <fieldset class="kind">
+    <legend>{{ 'environments.dialog.kind' | transloco }}</legend>
+    <tui-segmented size="s" data-testid="env-kind">
+      @for (kind of kinds; track kind) {
+        <label [attr.data-testid]="'env-kind-' + kind">
+          <input type="radio" formControlName="kind" [value]="kind" (change)="pickKind()" />
+          {{ label(kind) }}
+        </label>
+      }
+    </tui-segmented>
+  </fieldset>
+
+  @if (production()) {
+    <div tuiNotification appearance="neutral" size="s" icon="@tui.shield-alert">
+      {{ 'environments.dialog.productionNote' | transloco }}
+    </div>
+  }
+
+  <footer>
+    <button
+      tuiButton
+      appearance="secondary"
+      type="button"
+      data-testid="dialog-cancel"
+      (click)="context.completeWith(null)"
+    >
+      {{ 'common.cancel' | transloco }}
+    </button>
+    <button tuiButton type="submit" data-testid="dialog-save" [loading]="saving()">
+      {{ submitLabel() | transloco }}
+    </button>
+  </footer>
+</form>

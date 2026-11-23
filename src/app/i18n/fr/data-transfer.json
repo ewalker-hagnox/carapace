@@ -6,6 +6,7 @@
   "andMore": "{names} et {count} de plus",
   "count": {
     "project": "{count, plural, one {# projet} other {# projets}}",
+    "environment": "{count, plural, one {# environnement} other {# environnements}}",
     "collection": "{count, plural, one {# collection} other {# collections}}",
     "host": "{count, plural, one {# hôte} other {# hôtes}}",
     "variable": "{count, plural, one {# variable} other {# variables}}",
@@ -15,6 +16,7 @@
   },
   "kinds": {
     "project": "Projets",
+    "environment": "Environnements",
     "collection": "Collections",
     "host": "Hôtes",
     "variable": "Variables",
@@ -69,6 +71,7 @@
     "lostHint": "Rétablit vos données telles qu’avant l’importation. Les valeurs secrètes supprimées ne peuvent pas être restaurées.",
     "undoError": "Impossible d’annuler l’importation. Vos données d’avant l’importation sont dans {name}, dans le dossier Carapace.",
     "openProjectVariables": "Ouvrir les variables de {name}",
+    "openEnvironmentVariables": "Ouvrir les variables de {environment} dans {project}",
     "openGlobalVariables": "Ouvrir les variables globales",
     "secretLine": "{name} ({scope}) — {count, plural, one {# hôte} other {# hôtes}}"
   },
@@ -107,7 +110,7 @@
     "auth": "Authentification : {from} → {to}",
     "kind": "Type : {from} → {to}",
     "sameId": "Même identifiant",
-    "sameName": "{kind, select, project {Un projet} collection {Une collection} host {Un hôte} variable {Une variable} other {Une clé SSH}} porte déjà ce nom ici",
+    "sameName": "{kind, select, project {Un projet} collection {Une collection} host {Un hôte} variable {Une variable} environment {Un environnement} other {Une clé SSH}} porte déjà ce nom ici",
     "keptSecret": "Reste secrète sur cet ordinateur",
     "becomesSecret": "Devient secrète, sans valeur",
     "variableExists": "Ignorée : une variable de ce nom existe ici",
@@ -158,7 +161,7 @@
     "more": "et {count} de plus",
     "connectionsTitle": "{count, plural, one {# hôte connecté est concerné} other {# hôtes connectés sont concernés}}",
     "tabsTitle": "Des onglets ouverts sont concernés",
-    "connectionsBody": "{names} {count, plural, one {est supprimé ou déplacé vers un autre projet. Il est déconnecté.} other {sont supprimés ou déplacés vers un autre projet. Ils sont déconnectés.}}",
+    "connectionsBody": "{names} {count, plural, one {est supprimé, déplacé vers un autre projet ou ouvert dans un environnement supprimé. Il est déconnecté.} other {sont supprimés, déplacés vers un autre projet ou ouverts dans un environnement supprimé. Ils sont déconnectés.}}",
     "secretsTitle": "Secrets à définir après l’importation",
     "variablesTitle": "Variables à définir",
     "askedWhenConnecting": "Ils vous seront demandés à la connexion tant que vous ne les aurez pas définis dans Variables.",

@@ -1,0 +1,12 @@
+:host {
+  display: inline-flex;
+  min-inline-size: 0;
+}
+
+[tuiBadge] {
+  max-inline-size: 12rem;
+
+  &._compact {
+    max-inline-size: 8rem;
+  }
+}

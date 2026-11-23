@@ -10,41 +10,64 @@
         <ng-container [ngTemplateOutlet]="actions" />
       </div>
     </header>
-    @for (tab of tabs(); track tab.id) {
-      @let status = tab.status();
-      <a
-        tuiCell="s"
-        class="tab"
-        [routerLink]="['/tabs', tab.id]"
-        [attr.aria-label]="aria(tab)"
-        [attr.data-testid]="'host-tab-' + suffix(tab)"
-        (click)="activate($event, tab)"
-      >
-        @switch (status.kind) {
-          @case ('connecting') {
-            <tui-loader size="xs" />
+    @for (group of groups(); track group.environmentId) {
+      @for (tab of group.tabs; track tab.id) {
+        @let status = tab.status();
+        <a
+          tuiCell="s"
+          class="tab"
+          [routerLink]="['/tabs', tab.id]"
+          [attr.aria-label]="aria(tab)"
+          [attr.data-testid]="'host-tab-' + suffix(tab, group)"
+          (click)="activate($event, tab)"
+        >
+          @if (group.environment; as env) {
+            <app-env-marker [environment]="env" [compact]="true" />
+          } @else if (group.deletedEnvironment; as env) {
+            <app-env-marker [environment]="env" [compact]="true" [deleted]="true" />
           }
-          @case ('lost') {
-            <tui-icon icon="@tui.triangle-alert" class="lost" />
+          @switch (status.kind) {
+            @case ('connecting') {
+              <tui-loader size="xs" />
+            }
+            @case ('lost') {
+              <tui-icon icon="@tui.triangle-alert" class="lost" />
+            }
+            @default {
+              <span
+                [tuiStatus]="
+                  status.kind === 'connected'
+                    ? 'var(--tui-status-positive)'
+                    : 'var(--tui-status-neutral)'
+                "
+              ></span>
+            }
           }
-          @default {
-            <span
-              [tuiStatus]="
-                status.kind === 'connected'
-                  ? 'var(--tui-status-positive)'
-                  : 'var(--tui-status-neutral)'
-              "
-            ></span>
+          <span tuiTitle [class._ended]="status.kind === 'ended'">{{ label(tab) }}</span>
+          @if (tab.readOnly()) {
+            <tui-icon icon="@tui.lock" class="secondary" />
           }
-        }
-        <span tuiTitle [class._ended]="status.kind === 'ended'">{{ label(tab) }}</span>
-        @if (tab.readOnly()) {
-          <tui-icon icon="@tui.lock" class="secondary" />
-        }
-        @if (tab.modified()) {
-          <span class="secondary">{{ 'hostDetail.tabs.modified' | transloco }}</span>
-        }
-      </a>
+          @if (tab.modified()) {
+            <span class="secondary">{{ 'hostDetail.tabs.modified' | transloco }}</span>
+          }
+        </a>
+      }
+      @if (group.disconnect; as other) {
+        <button
+          tuiIconButton
+          appearance="flat-grayscale"
+          size="xs"
+          iconStart="@tui.unplug"
+          type="button"
+          class="disconnect"
+          [attr.data-testid]="'host-tabs-disconnect-' + (group.environment?.name ?? 'none')"
+          [tuiHint]="other.label"
+          [attr.aria-label]="other.label"
+          (click)="disconnect(other.connectionId)"
+        >
+          {{ other.label }}
+        </button>
+      }
     }
   } @else {
     <tui-block-status size="m" data-testid="host-tabs-empty">

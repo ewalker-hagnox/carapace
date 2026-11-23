@@ -3,7 +3,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { provideTaiga, TuiRoot } from '@taiga-ui/core';
 import { ConfigService } from '../../../core/ipc/config';
-import { fakeConfig, host } from '../../../core/ipc/config.fixture';
+import { environment, fakeConfig, host, project } from '../../../core/ipc/config.fixture';
 import { HostLauncher } from '../../host-connection/host-launcher';
 import type { TabStatus } from '../tab-status';
 import { type TabSpec, Workspace, type WorkspaceTab } from '../workspace';
@@ -11,6 +11,7 @@ import { WorkspaceActions } from '../workspace-actions';
 import { TabStrip } from './tab-strip';
 import { TranslocoService } from '@jsverse/transloco';
 import { trackLanguage } from '../../../shared/ui-text';
+import { DeletedEnvironments } from '../../../shared/deleted-environments/deleted-environments';
 
 @Component({ template: '' })
 class Blank {}
@@ -50,11 +51,13 @@ describe('TabStrip', () => {
     label: string,
     status: TabStatus = { kind: 'connected', word: 'Connected' },
     modified: WritableSignal<boolean> = signal(false),
+    environmentId: string | null = null,
   ): WorkspaceTab {
     return workspace.add({
-      key: `${kind}:${hostId}:${label}`,
+      key: `${kind}:${hostId}:${environmentId}:${label}`,
       kind,
       hostId,
+      environmentId,
       label,
       path: kind === 'edit' ? `/etc/${label}` : null,
       status: signal(status),
@@ -65,7 +68,16 @@ describe('TabStrip', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     const config = fakeConfig();
-    config.nodes.set([host('h1', 'vps'), host('h2', 'db')]);
+    config.nodes.set([host('h1', 'vps'), host('h2', 'db'), host('h3', 'api', 'p1')]);
+    config.projects.set([
+      project('p1', 'Shop', {
+        environments: [
+          environment('dev', 'Dev', 'development'),
+          environment('prod', 'Prod', 'production'),
+        ],
+        activeEnvironmentId: 'prod',
+      }),
+    ]);
     TestBed.configureTestingModule({
       imports: [Host],
       providers: [
@@ -83,6 +95,66 @@ describe('TabStrip', () => {
   });
 
   afterEach(() => fixture.destroy());
+
+  it('marks the tabs of a connection with an environment, and opens terminals in it', async () => {
+    const connected: TabStatus = { kind: 'connected', word: 'Connected' };
+    const dev = add('h3', 'terminal', 'Terminal 1', connected, signal(false), 'dev');
+    add('h3', 'terminal', 'Terminal 2', connected, signal(false), 'prod');
+    add('h3', 'files', 'Files', connected, signal(false), null);
+    await settle();
+    const devTab = byId('tab-api@Dev-terminal-1')!;
+    expect(devTab.querySelector('[data-testid="env-marker"]')?.getAttribute('data-kind')).toBe(
+      'development',
+    );
+    expect(devTab.getAttribute('aria-label')).toContain('Dev, development environment');
+    expect(byId('tab-api@Prod-terminal-2')).not.toBeNull();
+    const none = byId('tab-api-files')!;
+    expect(none.querySelector('[data-testid="env-marker"]')).toBeNull();
+    expect(none.getAttribute('aria-label')).toContain('No environment');
+    await workspace.activate(dev);
+    await settle();
+    byId('tabs-new')!.click();
+    expect(launcher.newTerminal).toHaveBeenCalledWith(expect.objectContaining({ id: 'h3' }), 'dev');
+  });
+
+  it('drops the marker of a deleted environment and keeps its ended tabs', async () => {
+    const ended: TabStatus = { kind: 'ended', word: 'Disconnected' };
+    add('h3', 'terminal', 'Terminal 1', ended, signal(false), 'dev');
+    add('h3', 'edit', 'app.env', ended, signal(true), 'dev');
+    const config = TestBed.inject(ConfigService) as unknown as ReturnType<typeof fakeConfig>;
+    config.projects.set([
+      project('p1', 'Shop', {
+        environments: [environment('prod', 'Prod', 'production')],
+        activeEnvironmentId: null,
+      }),
+    ]);
+    await settle();
+    const terminal = byId('tab-api-terminal-1')!;
+    expect(terminal.querySelector('[data-testid="env-marker"]')).toBeNull();
+    const aria = terminal.getAttribute('aria-label')!;
+    expect(aria).toContain('Disconnected');
+    expect(aria).not.toContain('Dev');
+    expect(aria).not.toContain('No environment');
+    expect(byId('tab-api-edit-app.env')).not.toBeNull();
+    expect(el().querySelectorAll('[data-testid="env-marker"]').length).toBe(0);
+  });
+
+  it('keeps naming an environment deleted from the app with a neutral marker', async () => {
+    const ended: TabStatus = { kind: 'ended', word: 'Disconnected' };
+    add('h3', 'terminal', 'Terminal 1', ended, signal(false), 'dev');
+    const config = TestBed.inject(ConfigService) as unknown as ReturnType<typeof fakeConfig>;
+    config.projects.set([project('p1', 'Shop', { environments: [], activeEnvironmentId: null })]);
+    TestBed.inject(DeletedEnvironments).add('dev', { name: 'Dev', kind: 'development' });
+    await settle();
+    const terminal = byId('tab-api@Dev-terminal-1')!;
+    const marker = terminal.querySelector<HTMLElement>('[data-testid="env-marker"]')!;
+    expect(marker.textContent?.trim()).toBe('Dev');
+    expect(marker.dataset['deleted']).toBe('true');
+    expect(marker.getAttribute('data-appearance')).toBe('neutral');
+    expect(terminal.getAttribute('aria-label')).toContain(
+      '— Dev, deleted environment — Disconnected',
+    );
+  });
 
   it('renders nothing without tabs', () => {
     expect(byId('workspace-tabs')).toBeNull();
@@ -215,7 +287,7 @@ describe('TabStrip', () => {
     byId('tabs-new')!.click();
     press({ key: 'T', ctrlKey: true, shiftKey: true });
     expect(launcher.newTerminal).toHaveBeenCalledTimes(2);
-    expect(launcher.newTerminal).toHaveBeenCalledWith(expect.objectContaining({ id: 'h1' }));
+    expect(launcher.newTerminal).toHaveBeenCalledWith(expect.objectContaining({ id: 'h1' }), null);
   });
 
   it('follows a switch to French', async () => {

@@ -4,10 +4,12 @@
     size="s"
     class="ended"
     data-testid="terminal-ended"
-    [appearance]="lost() ? 'warning' : 'neutral'"
+    [appearance]="lost() && !deletedEnvironment() ? 'warning' : 'neutral'"
   >
     <span>
-      @if (lost()) {
+      @if (deletedEnvironment(); as env) {
+        {{ 'terminal.panel.environmentDeleted' | transloco: { name: env.name } }}
+      } @else if (lost()) {
         {{ 'terminal.panel.lost' | transloco }}
       } @else if (endedReason(); as reason) {
         {{ 'terminal.panel.endedWith' | transloco: { reason: reason | transloco } }}
@@ -15,18 +17,20 @@
         {{ 'terminal.panel.ended' | transloco }}
       }
     </span>
-    <button
-      tuiButton
-      appearance="secondary"
-      size="xs"
-      iconStart="@tui.rotate-ccw"
-      type="button"
-      data-testid="terminal-reopen"
-      [loading]="busy()"
-      (click)="reopen()"
-    >
-      {{ 'terminal.panel.reopen' | transloco }}
-    </button>
+    @if (!deletedEnvironment()) {
+      <button
+        tuiButton
+        appearance="secondary"
+        size="xs"
+        iconStart="@tui.rotate-ccw"
+        type="button"
+        data-testid="terminal-reopen"
+        [loading]="busy()"
+        (click)="reopen()"
+      >
+        {{ 'terminal.panel.reopen' | transloco }}
+      </button>
+    }
   </div>
 }
 <div

@@ -5,6 +5,8 @@
 .anchor {
   display: flex;
   min-inline-size: 0;
+  // Not wider than the button: Taiga's segment flex-grow would open a gap before the env selector.
+  max-inline-size: max-content;
 }
 
 .label {

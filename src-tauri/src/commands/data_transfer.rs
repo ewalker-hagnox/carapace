@@ -9,14 +9,15 @@ use tauri::{AppHandle, State};
 
 use super::error::CommandError;
 use super::resolve::required;
-use super::secrets::forget_saved;
-use super::ssh::close_hosts;
-use crate::config::{ConfigError, ConfigFile, ConfigStore, Node};
+use super::secrets::environment_ids;
+use super::ssh::{close_environment, close_hosts};
+use crate::config::{ConfigError, ConfigFile, ConfigStore, Node, Variable, VariableKind};
 use crate::data_transfer::export::{self, Counts, ExportInput, ExportScope};
 use crate::data_transfer::format::{self, DataFile, FileScope, ParseError};
 use crate::data_transfer::pending::{AppliedState, Pending, PendingImports};
 use crate::data_transfer::plan::{
-    ImportPlan, KeyProbe, KeychainWork, NeedsSecret, PlanItem, Renamed, Row, Strategy, VarAccount,
+    Connections, ImportPlan, KeyProbe, KeychainWork, NeedsSecret, PlanItem, Renamed, Row, Strategy,
+    VarAccount,
 };
 use crate::data_transfer::{self as data, ApplyError, Inputs, Stamp, backup};
 use crate::external::ExternalEdits;
@@ -288,9 +289,10 @@ pub(super) fn read_import(path: PathBuf) -> Res<(String, DataFile)> {
 }
 
 fn var_key(a: &VarAccount) -> Option<VarKey> {
-    match &a.project_id {
-        None => VarKey::global(&a.name),
-        Some(p) => VarKey::project(p, &a.name),
+    match (&a.project_id, &a.environment_id) {
+        (_, Some(e)) => VarKey::environment(e, &a.name),
+        (None, None) => VarKey::global(&a.name),
+        (Some(p), None) => VarKey::project(p, &a.name),
     }
     .ok()
 }
@@ -313,15 +315,25 @@ fn has_value(secrets: &SecretStore) -> impl Fn(&VarAccount) -> bool + '_ {
     }
 }
 
+/// The environment ids each host may have saved connection secrets under.
+fn host_environments(cfg: &ConfigFile) -> HashMap<String, Vec<String>> {
+    cfg.nodes
+        .iter()
+        .filter_map(Node::as_host)
+        .map(|h| (h.id.clone(), environment_ids(cfg, h.project_id.as_deref())))
+        .collect()
+}
+
 /// Every delete must succeed, else nothing is written; `removed` counts the values already
 /// deleted when a later one fails. Logged by id or count only.
 fn delete_keychain(
     secrets: &SecretStore,
     work: &KeychainWork,
+    environments: &HashMap<String, Vec<String>>,
     removed: &std::cell::Cell<usize>,
 ) -> Result<(), ConfigError> {
     let fail = || {
-        log::warn!("a keychain delete failed while importing; nothing was imported");
+        log::warn!("a keychain delete failed; the data file was not written");
         ConfigError::Keychain
     };
     for a in &work.variables {
@@ -332,24 +344,43 @@ fn delete_keychain(
             removed.set(removed.get() + 1);
         }
     }
+    let mut saved: Vec<(&str, SavedKey)> = Vec::new();
     for host in &work.saved_hosts {
-        let key = SavedKey::new(host).map_err(|_| fail())?;
-        for kind in SecretKind::ALL {
-            let had = secrets.has_saved(&key, kind).map_err(|_| fail())?;
-            secrets.delete_saved(&key, kind).map_err(|_| {
-                log::warn!("could not delete the saved secrets of host {host} while importing");
-                ConfigError::Keychain
-            })?;
-            if had {
-                removed.set(removed.get() + 1);
-            }
+        let envs = environments
+            .get(host)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        for env in std::iter::once(None).chain(envs.iter().map(|e| Some(e.as_str()))) {
+            saved.push((host, SavedKey::of(host, env).map_err(|_| fail())?));
+        }
+    }
+    for (host, env) in &work.saved_environments {
+        saved.push((host, SavedKey::of(host, Some(env)).map_err(|_| fail())?));
+    }
+    for (host, key, kind) in saved
+        .iter()
+        .flat_map(|(h, k)| SecretKind::ALL.into_iter().map(move |kind| (*h, k, kind)))
+    {
+        let had = secrets.has_saved(key, kind).map_err(|_| fail())?;
+        secrets.delete_saved(key, kind).map_err(|_| {
+            log::warn!(
+                "could not delete the saved secrets of host {host}; the data file was not written"
+            );
+            ConfigError::Keychain
+        })?;
+        if had {
+            removed.set(removed.get() + 1);
         }
     }
     Ok(())
 }
 
-async fn connected(ssh: &SshManager) -> HashSet<String> {
-    ssh.list().await.into_iter().map(|c| c.host_id).collect()
+async fn connected(ssh: &SshManager) -> Connections {
+    ssh.list()
+        .await
+        .into_iter()
+        .map(|c| (c.host_id, c.environment_id))
+        .collect()
 }
 
 fn facts(file: &DataFile) -> FileFacts {
@@ -377,7 +408,7 @@ fn plans(
     secrets: &SecretStore,
     file: &DataFile,
     keys: &[KeyProbe],
-    connected: &HashSet<String>,
+    connected: &Connections,
 ) -> Plans {
     let lookup = has_value(secrets);
     let inputs = Inputs {
@@ -402,7 +433,7 @@ pub(super) fn start_preview(
     file_name: String,
     file: DataFile,
     keys: &[KeyProbe],
-    connected: &HashSet<String>,
+    connected: &Connections,
 ) -> Res<ImportPreview> {
     let (local, revision) = store.snapshot_revision()?;
     let plans = plans(&local, secrets, &file, keys, connected);
@@ -434,7 +465,7 @@ pub(super) fn refresh_preview(
     pending: &PendingImports,
     import_id: &str,
     keys: &[KeyProbe],
-    connected: &HashSet<String>,
+    connected: &Connections,
 ) -> Res<ImportPreview> {
     let p = waiting(pending, import_id)?;
     let (local, revision) = store.snapshot_revision()?;
@@ -459,7 +490,7 @@ pub(super) fn apply_pending(
     import_id: &str,
     strategy: Strategy,
     keys: &[KeyProbe],
-    connected: &HashSet<String>,
+    connected: &Connections,
 ) -> Res<(ImportResult, ImportPlan)> {
     let p = waiting(pending, import_id)?;
     let lookup = has_value(secrets);
@@ -472,13 +503,15 @@ pub(super) fn apply_pending(
     let removed = std::cell::Cell::new(0);
     let applied = {
         let _lifecycle = secrets.lifecycle();
+        // Read under the lifecycle lock, which every store operation of the app takes too.
+        let environments = host_environments(&store.snapshot()?);
         data::apply(
             store,
             &inputs,
             &p.revision,
             strategy,
             SystemTime::now(),
-            |work| delete_keychain(secrets, work, &removed),
+            |work| delete_keychain(secrets, work, &environments, &removed),
         )
     }
     .map_err(|e| match e {
@@ -536,39 +569,141 @@ fn hosts_of(cfg: &ConfigFile) -> HashMap<&str, Option<&str>> {
         .collect()
 }
 
-/// Hosts the restore removes, and hosts it moves to another scope.
-fn restore_changes(before: &ConfigFile, after: &ConfigFile) -> (Vec<String>, Vec<String>) {
-    let after = hosts_of(after);
-    let (mut removed, mut moved) = (Vec::new(), Vec::new());
+/// What a restore changes.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Restored {
+    /// Hosts it removes.
+    pub removed: Vec<String>,
+    /// Hosts it moves to another scope.
+    pub moved: Vec<String>,
+    /// Environments no project of the restored data has.
+    pub removed_environments: Vec<String>,
+}
+
+fn restore_changes(before: &ConfigFile, after: &ConfigFile) -> Restored {
+    let hosts = hosts_of(after);
+    let mut changes = Restored::default();
     for (id, scope) in hosts_of(before) {
-        match after.get(id) {
-            None => removed.push(id.to_owned()),
-            Some(s) if *s != scope => moved.push(id.to_owned()),
+        match hosts.get(id) {
+            None => changes.removed.push(id.to_owned()),
+            Some(s) if *s != scope => changes.moved.push(id.to_owned()),
             Some(_) => {}
         }
     }
-    (removed, moved)
+    let kept: HashSet<&str> = after
+        .projects
+        .iter()
+        .flat_map(|p| &p.environments)
+        .map(|e| e.id.as_str())
+        .collect();
+    changes.removed_environments = before
+        .projects
+        .iter()
+        .flat_map(|p| &p.environments)
+        .filter(|e| !kept.contains(e.id.as_str()))
+        .map(|e| e.id.clone())
+        .collect();
+    changes
 }
 
-/// Restores the backup when `data.json` is still the file the import wrote. Returns the hosts
-/// removed and moved by the restore.
+fn secret_names(vars: &[Variable]) -> impl Iterator<Item = &str> {
+    vars.iter()
+        .filter(|v| v.kind == VariableKind::Secret)
+        .map(|v| v.name.as_str())
+}
+
+/// Every secret variable account `cfg` declares.
+fn secret_accounts(cfg: &ConfigFile) -> Vec<VarAccount> {
+    let account = |p: Option<&str>, e: Option<&str>, name: &str| VarAccount {
+        project_id: p.map(str::to_owned),
+        environment_id: e.map(str::to_owned),
+        name: name.to_owned(),
+    };
+    let mut out: Vec<VarAccount> = secret_names(&cfg.variables)
+        .map(|n| account(None, None, n))
+        .collect();
+    for p in &cfg.projects {
+        out.extend(secret_names(&p.variables).map(|n| account(Some(&p.id), None, n)));
+        for e in &p.environments {
+            out.extend(secret_names(&e.variables).map(|n| account(Some(&p.id), Some(&e.id), n)));
+        }
+    }
+    out
+}
+
+/// The keychain deletes a restore makes before writing, as an import does: secret accounts the
+/// restored data no longer declares as secret, saved secrets of hosts it removes or moves, and
+/// those of the remaining hosts of a project under each environment it removes. Values set
+/// after the import do not change `data.json`, so they are found here and nowhere else.
+fn restore_keychain_work(
+    before: &ConfigFile,
+    after: &ConfigFile,
+    changes: &Restored,
+) -> KeychainWork {
+    // Environment accounts carry no project segment, and keychains such as the Windows
+    // Credential Manager compare names case-insensitively: deleting `X` would delete a kept `x`.
+    let slot = |a: &VarAccount| {
+        let project = a
+            .environment_id
+            .is_none()
+            .then(|| a.project_id.clone())
+            .flatten();
+        (project, a.environment_id.clone(), a.name.to_lowercase())
+    };
+    let kept: HashSet<_> = secret_accounts(after).iter().map(slot).collect();
+    let variables = secret_accounts(before)
+        .into_iter()
+        .filter(|a| !kept.contains(&slot(a)))
+        .collect();
+    let saved_hosts: Vec<String> = changes
+        .removed
+        .iter()
+        .chain(&changes.moved)
+        .cloned()
+        .collect();
+    let mut saved_environments = Vec::new();
+    for p in &before.projects {
+        for e in p
+            .environments
+            .iter()
+            .filter(|e| changes.removed_environments.contains(&e.id))
+        {
+            saved_environments.extend(
+                before
+                    .nodes
+                    .iter()
+                    .filter_map(Node::as_host)
+                    .filter(|h| h.project_id.as_deref() == Some(p.id.as_str()))
+                    .filter(|h| !saved_hosts.contains(&h.id))
+                    .map(|h| (h.id.clone(), e.id.clone())),
+            );
+        }
+    }
+    KeychainWork {
+        variables,
+        saved_hosts,
+        saved_environments,
+    }
+}
+
+/// Restores the backup when `data.json` is still the file the import wrote. Keychain deletes
+/// come first and any failure writes nothing.
 pub(super) fn undo_pending(
     store: &ConfigStore,
     secrets: &SecretStore,
     pending: &PendingImports,
     import_id: &str,
     bytes: &[u8],
-) -> Res<(Vec<String>, Vec<String>)> {
+) -> Res<Restored> {
     required("importId", import_id)?;
     let p = pending.get(import_id).ok_or_else(expired)?;
     let applied = p.applied.ok_or_else(nothing_imported)?;
     let (before, after) = {
         let _lifecycle = secrets.lifecycle();
         store.restore_data(&applied.revision, bytes, |cur, restored| {
-            let (removed, moved) = restore_changes(cur, restored);
-            for h in removed.iter().chain(&moved) {
-                forget_saved(secrets, h);
-            }
+            let work = restore_keychain_work(cur, restored, &restore_changes(cur, restored));
+            let removed = std::cell::Cell::new(0);
+            delete_keychain(secrets, &work, &host_environments(cur), &removed)
         })
     }
     .map_err(|e| match e {
@@ -584,6 +719,22 @@ pub(super) fn undo_pending(
     pending.cancel(import_id);
     log::info!("data import undone");
     Ok(restore_changes(&before, &after))
+}
+
+/// Closes and forgets what an undo removed, once the locks are released (as `apply_import`).
+pub(super) async fn release_undone(ssh: &SshManager, edits: &ExternalEdits, undone: &Restored) {
+    let closing: Vec<String> = undone
+        .removed
+        .iter()
+        .chain(&undone.moved)
+        .cloned()
+        .collect();
+    close_hosts(ssh, &closing).await;
+    edits.forget_hosts(&undone.removed);
+    for env in &undone.removed_environments {
+        close_environment(ssh, env).await;
+        edits.forget_environment(env);
+    }
 }
 
 pub(super) fn backup_bytes(pending: &PendingImports, import_id: &str) -> Res<PathBuf> {
@@ -799,6 +950,10 @@ pub async fn apply_import(
     closing.extend(plan.moved_host_ids.iter().cloned());
     close_hosts(&ssh, &closing).await;
     edits.forget_hosts(&plan.removed_host_ids);
+    for env in &plan.removed_environment_ids {
+        close_environment(&ssh, env).await;
+        edits.forget_environment(env);
+    }
     Ok(result)
 }
 
@@ -831,10 +986,8 @@ pub async fn undo_import(
         })
     })
     .await?;
-    let (removed, moved) = undo_pending(&store, &secrets, &pending, &import_id, &bytes)?;
-    let closing: Vec<String> = removed.iter().chain(&moved).cloned().collect();
-    close_hosts(&ssh, &closing).await;
-    edits.forget_hosts(&removed);
+    let undone = undo_pending(&store, &secrets, &pending, &import_id, &bytes)?;
+    release_undone(&ssh, &edits, &undone).await;
     Ok(())
 }
 

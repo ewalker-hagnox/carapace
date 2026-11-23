@@ -4,9 +4,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::config::model::{
-    ConfigFile, HostInput, KeyAlgorithm, Node, Project, Variable, VariableKind,
+    ConfigFile, EnvironmentKind, HostInput, KeyAlgorithm, Node, Project, Variable, VariableKind,
 };
-use crate::config::validate::{self, MAX_DEPTH, MAX_NODES, MAX_VARIABLES, same_name};
+use crate::config::validate::{
+    self, MAX_DEPTH, MAX_ENVIRONMENTS, MAX_NODES, MAX_VARIABLES, same_name,
+};
 use crate::config::{ConfigError, KeyEntry};
 use crate::text::{Localized, Text};
 
@@ -46,6 +48,17 @@ pub struct FileVariable {
     pub value: Option<String>,
 }
 
+/// No id: environments are matched by name and always get a local id, so a file can never
+/// point at another environment's keychain accounts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEnvironment {
+    pub name: String,
+    pub kind: EnvironmentKind,
+    #[serde(default)]
+    pub variables: Vec<FileVariable>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileProject {
@@ -53,6 +66,16 @@ pub struct FileProject {
     pub name: String,
     #[serde(default)]
     pub variables: Vec<FileVariable>,
+    /// `None` in a file written before environments existed: the import then leaves a matched
+    /// project's environments alone, Replace included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environments: Option<Vec<FileEnvironment>>,
+}
+
+impl FileProject {
+    pub fn envs(&self) -> &[FileEnvironment] {
+        self.environments.as_deref().unwrap_or_default()
+    }
 }
 
 /// Public facts only: no key material, fingerprint, comment or origin. The id is never reused
@@ -269,13 +292,19 @@ fn label(kind: &'static str, name: Option<&str>) -> Text {
 
 /// Walks the raw document so a value is refused whatever else is wrong with the file.
 fn secret_values(doc: &Value) -> Result<(), ParseError> {
-    let lists = std::iter::once(doc.get("variables")).chain(
-        doc.get("projects")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .map(|p| p.get("variables")),
-    );
+    let projects = doc
+        .get("projects")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    let environments = projects
+        .clone()
+        .filter_map(|p| p.get("environments").and_then(Value::as_array))
+        .flatten()
+        .map(|e| e.get("variables"));
+    let lists = std::iter::once(doc.get("variables"))
+        .chain(projects.map(|p| p.get("variables")))
+        .chain(environments);
     for list in lists.flatten().filter_map(Value::as_array) {
         for v in list {
             let secret = v.get("kind").and_then(Value::as_str) == Some("secret");
@@ -338,11 +367,7 @@ pub(super) fn as_config(file: &DataFile) -> ConfigFile {
         projects: file
             .projects
             .iter()
-            .map(|p| Project {
-                id: p.id.clone(),
-                name: p.name.clone(),
-                variables: to_variables(&p.variables),
-            })
+            .map(|p| Project::new(p.id.clone(), p.name.clone(), to_variables(&p.variables)))
             .collect(),
         nodes: file.nodes.clone(),
         ..ConfigFile::default()
@@ -391,7 +416,25 @@ fn check_sizes(file: &DataFile) -> Vec<Text> {
             max = MAX_KEYS
         ));
     }
-    let scopes = std::iter::once(&file.variables).chain(file.projects.iter().map(|p| &p.variables));
+    if file
+        .projects
+        .iter()
+        .any(|p| p.envs().len() > MAX_ENVIRONMENTS)
+    {
+        out.push(crate::text!(
+            "errors.config.tooManyEnvironments",
+            "a project holds at most {max} environments",
+            max = MAX_ENVIRONMENTS
+        ));
+        return out;
+    }
+    let scopes = std::iter::once(&file.variables)
+        .chain(file.projects.iter().map(|p| &p.variables))
+        .chain(
+            file.projects
+                .iter()
+                .flat_map(|p| p.envs().iter().map(|e| &e.variables)),
+        );
     if scopes.clone().any(|v| v.len() > MAX_VARIABLES) {
         out.push(crate::text!(
             "errors.dataTransfer.fileTooManyVariables",
@@ -508,6 +551,28 @@ fn check_projects(file: &DataFile, out: &mut Messages) {
             out.push(invalid_id(&who));
         }
         if let Err(e) = validate::variables(&to_variables(&p.variables)) {
+            out.push(item_error(&who, e));
+        }
+        check_environments(p, out);
+    }
+}
+
+/// Names as the app stores them (trimmed, 1..=100, unique case-insensitively in the project).
+fn check_environments(p: &FileProject, out: &mut Messages) {
+    let mut names: Vec<&str> = Vec::new();
+    for e in p.envs() {
+        let who = label("environment", Some(&e.name));
+        if validate::name(&e.name).map_or(true, |n| n != e.name) {
+            out.push(invalid_name(&who));
+        } else if names.iter().any(|n| same_name(n, &e.name)) {
+            out.push(crate::text!(
+                "errors.dataTransfer.inFileTwice",
+                "{who} is in the file twice.",
+                who = &who
+            ));
+        }
+        names.push(&e.name);
+        if let Err(e) = validate::variables(&to_variables(&e.variables)) {
             out.push(item_error(&who, e));
         }
     }

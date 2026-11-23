@@ -22,6 +22,9 @@ export function plan(extra: Partial<ImportPlan> = {}): ImportPlan {
     savedSecretHosts: 0,
     needsSecret: [],
     undefinedVariables: [],
+    environments: [],
+    removedEnvironmentIds: [],
+    secretsSentTo: [],
     blocking: [],
     ...extra,
   };
@@ -36,7 +39,15 @@ export function preview(extra: Partial<ImportPreview> = {}): ImportPreview {
       scope: { kind: 'project', projectName: 'Payments' },
       exportedAt: '2026-11-05T10:12:00Z',
       appVersion: '0.2.0',
-      counts: { projects: 1, collections: 2, hosts: 5, variables: 2, secretVariables: 1, keys: 0 },
+      counts: {
+        projects: 1,
+        environments: 0,
+        collections: 2,
+        hosts: 5,
+        variables: 2,
+        secretVariables: 1,
+        keys: 0,
+      },
     },
     plans: {
       merge: plan({

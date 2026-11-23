@@ -10,11 +10,12 @@ import { connectedCounts } from '../../../shared/connection-status';
 import { CurrentScope } from '../../../shared/current-scope';
 import { uiText } from '../../../shared/ui-text';
 import { byName } from '../../project-tree/node-tree';
+import { EnvSelect } from '../env-select/env-select';
 import { ProjectActions } from '../../project-tree/project-actions';
 
 /** Header selector: where the user is (Home or a project), and the way to go elsewhere. */
 @Component({
-  imports: [TranslocoPipe, TuiButton, TuiChevron, TuiDataList, TuiDropdown, TuiStatus],
+  imports: [EnvSelect, TranslocoPipe, TuiButton, TuiChevron, TuiDataList, TuiDropdown, TuiStatus],
   selector: 'app-project-select',
   templateUrl: './project-select.html',
   styleUrl: './project-select.scss',
@@ -30,7 +31,9 @@ export class ProjectSelect {
   protected readonly current = this.scope.project;
   protected readonly label = computed(() => this.current()?.name ?? uiText('common.home'));
   protected readonly projects = computed(() => [...this.config.projects()].sort(byName));
-  private readonly counts = computed(() => connectedCounts(this.config.hosts(), this.ssh.states()));
+  private readonly counts = computed(() =>
+    connectedCounts(this.config.hosts(), this.ssh.connected()),
+  );
 
   protected connections(project: Project): number {
     return this.counts().get(project.id) ?? 0;

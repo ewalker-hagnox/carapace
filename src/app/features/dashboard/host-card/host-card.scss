@@ -49,3 +49,17 @@ article {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+
+.also {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  font: var(--tui-typography-body-s);
+  color: var(--tui-text-secondary);
+
+  [tuiChip] {
+    max-inline-size: 8rem;
+  }
+}

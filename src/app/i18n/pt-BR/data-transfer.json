@@ -6,6 +6,7 @@
   "andMore": "{names} e mais {count}",
   "count": {
     "project": "{count, plural, one {# projeto} other {# projetos}}",
+    "environment": "{count, plural, one {# ambiente} other {# ambientes}}",
     "collection": "{count, plural, one {# coleção} other {# coleções}}",
     "host": "{count, plural, one {# host} other {# hosts}}",
     "variable": "{count, plural, one {# variável} other {# variáveis}}",
@@ -15,6 +16,7 @@
   },
   "kinds": {
     "project": "Projetos",
+    "environment": "Ambientes",
     "collection": "Coleções",
     "host": "Hosts",
     "variable": "Variáveis",
@@ -69,6 +71,7 @@
     "lostHint": "Restaura seus dados como estavam antes da importação. Valores secretos excluídos não podem ser restaurados.",
     "undoError": "Não foi possível desfazer a importação. Seus dados anteriores à importação estão em {name}, na pasta do Carapace.",
     "openProjectVariables": "Abrir variáveis de {name}",
+    "openEnvironmentVariables": "Abrir variáveis de {environment} em {project}",
     "openGlobalVariables": "Abrir variáveis globais",
     "secretLine": "{name} ({scope}) — {count, plural, one {# host} other {# hosts}}"
   },
@@ -107,7 +110,7 @@
     "auth": "Autenticação: {from} → {to}",
     "kind": "Tipo: {from} → {to}",
     "sameId": "Mesmo ID",
-    "sameName": "Mesmo nome de {kind, select, project {um projeto} collection {uma coleção} host {um host} variable {uma variável} other {uma chave SSH}} daqui",
+    "sameName": "Mesmo nome de {kind, select, project {um projeto} collection {uma coleção} host {um host} variable {uma variável} environment {um ambiente} other {uma chave SSH}} daqui",
     "keptSecret": "Continua secreta neste computador",
     "becomesSecret": "Passa a ser secreta, sem valor",
     "variableExists": "Ignorada: já existe uma variável com este nome aqui",
@@ -158,7 +161,7 @@
     "more": "e mais {count}",
     "connectionsTitle": "{count, plural, one {# host conectado é afetado} other {# hosts conectados são afetados}}",
     "tabsTitle": "Abas abertas são afetadas",
-    "connectionsBody": "{names} {count, plural, one {é excluído ou movido para outro projeto. Ele é desconectado.} other {são excluídos ou movidos para outro projeto. Eles são desconectados.}}",
+    "connectionsBody": "{names} {count, plural, one {é excluído, movido para outro projeto ou está aberto em um ambiente excluído. Ele é desconectado.} other {são excluídos, movidos para outro projeto ou estão abertos em um ambiente excluído. Eles são desconectados.}}",
     "secretsTitle": "Segredos a definir após a importação",
     "variablesTitle": "Variáveis a definir",
     "askedWhenConnecting": "Eles serão solicitados ao conectar até que você os defina em Variáveis.",

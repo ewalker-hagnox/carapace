@@ -85,14 +85,14 @@ export class FilesPanel {
   protected edit(entry: FileEntry): void {
     const host = this.config.findHost(this.target().hostId)?.host;
     if (host) {
-      void this.launcher.openFile(host, entry.path, entry.size);
+      void this.launcher.openFile(host, entry.path, entry.size, this.target().environmentId);
     }
   }
 
   protected openExternal(entry: FileEntry): void {
     const host = this.config.findHost(this.target().hostId)?.host;
     if (host) {
-      void this.launcher.openExternal(host, entry.path, entry.size);
+      void this.launcher.openExternal(host, entry.path, entry.size, this.target().environmentId);
     }
   }
 

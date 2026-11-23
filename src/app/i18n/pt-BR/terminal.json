@@ -3,6 +3,7 @@
     "lost": "Conexão perdida.",
     "ended": "Sessão encerrada.",
     "endedWith": "Sessão encerrada. {reason}",
+    "environmentDeleted": "Sessão encerrada: o ambiente “{name}” foi excluído.",
     "reasons": {
       "exited": "O shell foi encerrado.",
       "closed": "O terminal foi fechado.",

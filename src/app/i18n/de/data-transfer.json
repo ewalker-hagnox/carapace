@@ -6,6 +6,7 @@
   "andMore": "{names} und {count} weitere",
   "count": {
     "project": "{count, plural, one {# Projekt} other {# Projekte}}",
+    "environment": "{count, plural, one {# Umgebung} other {# Umgebungen}}",
     "collection": "{count, plural, one {# Sammlung} other {# Sammlungen}}",
     "host": "{count, plural, one {# Host} other {# Hosts}}",
     "variable": "{count, plural, one {# Variable} other {# Variablen}}",
@@ -15,6 +16,7 @@
   },
   "kinds": {
     "project": "Projekte",
+    "environment": "Umgebungen",
     "collection": "Sammlungen",
     "host": "Hosts",
     "variable": "Variablen",
@@ -69,6 +71,7 @@
     "lostHint": "Stellt Ihre Daten wie vor dem Import wieder her. Gelöschte geheime Werte können nicht wiederhergestellt werden.",
     "undoError": "Der Import konnte nicht rückgängig gemacht werden. Ihre Daten von vor dem Import befinden sich in {name} im Carapace-Ordner.",
     "openProjectVariables": "Variablen von {name} öffnen",
+    "openEnvironmentVariables": "Variablen von {environment} in {project} öffnen",
     "openGlobalVariables": "Globale Variablen öffnen",
     "secretLine": "{name} ({scope}) – {count, plural, one {# Host} other {# Hosts}}"
   },
@@ -107,7 +110,7 @@
     "auth": "Authentifizierung: {from} → {to}",
     "kind": "Art: {from} → {to}",
     "sameId": "Gleiche ID",
-    "sameName": "Gleicher Name wie {kind, select, project {ein Projekt} collection {eine Sammlung} host {ein Host} variable {eine Variable} other {ein SSH-Schlüssel}} hier",
+    "sameName": "Gleicher Name wie {kind, select, project {ein Projekt} collection {eine Sammlung} host {ein Host} variable {eine Variable} environment {eine Umgebung} other {ein SSH-Schlüssel}} hier",
     "keptSecret": "Bleibt auf diesem Computer geheim",
     "becomesSecret": "Wird geheim, ohne Wert",
     "variableExists": "Übersprungen: Eine Variable mit diesem Namen existiert hier",
@@ -158,7 +161,7 @@
     "more": "und {count} weitere",
     "connectionsTitle": "{count, plural, one {# verbundener Host ist betroffen} other {# verbundene Hosts sind betroffen}}",
     "tabsTitle": "Offene Tabs sind betroffen",
-    "connectionsBody": "{names} {count, plural, one {wird gelöscht oder in ein anderes Projekt verschoben. Die Verbindung wird getrennt.} other {werden gelöscht oder in ein anderes Projekt verschoben. Ihre Verbindungen werden getrennt.}}",
+    "connectionsBody": "{names} {count, plural, one {wird gelöscht, in ein anderes Projekt verschoben oder ist in einer gelöschten Umgebung geöffnet. Die Verbindung wird getrennt.} other {werden gelöscht, in ein anderes Projekt verschoben oder sind in einer gelöschten Umgebung geöffnet. Ihre Verbindungen werden getrennt.}}",
     "secretsTitle": "Nach dem Import festzulegende Secrets",
     "variablesTitle": "Zu definierende Variablen",
     "askedWhenConnecting": "Sie werden beim Verbinden danach gefragt, bis Sie sie unter „Variablen“ festlegen.",

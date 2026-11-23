@@ -1,0 +1,269 @@
+@if (!loaded()) {
+  <div class="layers" aria-hidden="true">
+    <tui-tabs size="m">
+      <button tuiTab type="button" [tuiSkeleton]="true">
+        {{ 'variables.layers.overview' | transloco }}
+      </button>
+      <button tuiTab type="button" [tuiSkeleton]="true">
+        {{ 'variables.layers.project' | transloco }}
+      </button>
+    </tui-tabs>
+  </div>
+  <table tuiTable size="s" class="skeleton" aria-hidden="true">
+    <tbody tuiTbody>
+      @for (row of [1, 2, 3]; track row) {
+        <tr>
+          <td tuiTd><span [tuiSkeleton]="true">placeholder</span></td>
+          <td tuiTd><span [tuiSkeleton]="true">placeholder</span></td>
+          <td tuiTd><span [tuiSkeleton]="true">placeholder value</span></td>
+        </tr>
+      }
+    </tbody>
+  </table>
+} @else if (project(); as project) {
+  @if (!environments().length) {
+    <p tuiSubtitle class="description">
+      @for (part of description(); track $index) {
+        <span [class.mono]="part.mono">{{ part.text }}</span>
+      }
+    </p>
+  }
+
+  <div class="layers">
+    <div
+      class="tabs"
+      tuiDropdownContext
+      tuiDropdownRole="menu"
+      appContextMenuTarget="rows"
+      #target="appContextMenuTarget"
+      [tuiDropdown]="contextMenu"
+      [tuiDropdownAlign]="target.align()"
+      (contextTarget)="onContextTarget($event)"
+    >
+      <tui-tabs-with-more
+        size="m"
+        [attr.aria-label]="'variables.layers.label' | transloco"
+        [activeItemIndex]="activeIndex()"
+        [moreContent]="more"
+        (activeItemIndexChange)="select($event)"
+      >
+        @for (layer of layers(); track layer.id) {
+          @switch (layer.kind) {
+            @case ('overview') {
+              <button *tuiItem tuiTab type="button" data-testid="vars-layer-overview">
+                {{ 'variables.layers.overview' | transloco }}
+              </button>
+            }
+            @case ('project') {
+              <button *tuiItem tuiTab type="button" data-testid="vars-scope-project">
+                {{ 'variables.layers.project' | transloco }}
+              </button>
+            }
+            @case ('environment') {
+              <button
+                *tuiItem
+                tuiTab
+                type="button"
+                class="env-tab"
+                data-menu-row
+                aria-keyshortcuts="F2 Delete Shift+F10"
+                [attr.data-env]="layer.env.id"
+                [attr.data-testid]="'vars-scope-env-' + layer.env.name"
+                (keydown)="onTabKeydown($event, layer.env)"
+              >
+                <app-env-marker [environment]="layer.env" [compact]="true" />
+                @if (layer.env.id === project.activeEnvironmentId) {
+                  <tui-icon
+                    icon="@tui.check"
+                    role="img"
+                    class="active"
+                    [attr.aria-label]="'variables.layers.active' | transloco"
+                    [tuiHint]="'variables.layers.active' | transloco"
+                  />
+                }
+              </button>
+            }
+          }
+        }
+      </tui-tabs-with-more>
+    </div>
+    <button
+      tuiIconButton
+      appearance="flat-grayscale"
+      size="xs"
+      iconStart="@tui.plus"
+      type="button"
+      data-testid="vars-env-add"
+      [tuiHint]="'variables.layers.newEnvironment' | transloco"
+      [attr.aria-label]="'variables.layers.newEnvironment' | transloco"
+      (click)="newEnvironment()"
+    >
+      {{ 'variables.layers.newEnvironment' | transloco }}
+    </button>
+  </div>
+
+  @let shown = current();
+  @switch (shown.kind) {
+    @case ('overview') {
+      @if (overview(); as overview) {
+        <app-variables-overview
+          [overview]="overview"
+          [activeEnvironmentId]="project.activeEnvironmentId"
+          (openLayer)="open($event)"
+          (add)="onOverviewAdd($event)"
+        />
+      }
+    }
+    @case ('project') {
+      @if (environments().length) {
+        <header tuiHeader="body-l" class="layer-header">
+          <hgroup tuiTitle>
+            <h2>{{ 'variables.layers.projectTitle' | transloco }}</h2>
+            <p tuiSubtitle>
+              {{ 'variables.layers.projectSubtitle' | transloco: { project: project.name } }}
+            </p>
+          </hgroup>
+        </header>
+      }
+    }
+    @case ('environment') {
+      @let env = shown.env;
+      @let active = env.id === project.activeEnvironmentId;
+      <header tuiHeader="body-l" class="layer-header">
+        <hgroup tuiTitle>
+          <h2><app-env-marker size="l" [environment]="env" /></h2>
+          <p tuiSubtitle>
+            @if (active) {
+              {{ 'variables.layers.kindActive' | transloco: { kind: kindWord(env) } }}
+            } @else {
+              {{ kindWord(env) }}
+            }
+          </p>
+        </hgroup>
+        <aside tuiAccessories>
+          @if (!active) {
+            <button
+              tuiButton
+              appearance="secondary"
+              size="s"
+              type="button"
+              data-testid="vars-env-make-active"
+              (click)="makeActive(env)"
+            >
+              {{ 'variables.layers.makeActive' | transloco }}
+            </button>
+          }
+          <button
+            tuiIconButton
+            appearance="flat-grayscale"
+            size="s"
+            iconStart="@tui.ellipsis"
+            type="button"
+            tuiDropdownAlign="end"
+            data-testid="vars-env-menu"
+            [attr.aria-label]="'variables.layers.menu' | transloco: { name: env.name }"
+            [attr.aria-expanded]="headerMenuOpen()"
+            [tuiDropdown]="headerMenu"
+            [tuiDropdownOpen]="headerMenuOpen()"
+            (tuiDropdownOpenChange)="headerMenuOpen.set($event)"
+          >
+            {{ 'variables.layers.menu' | transloco: { name: env.name } }}
+          </button>
+        </aside>
+      </header>
+      <p tuiDescription class="layer-description">
+        {{ 'variables.layers.envSubtitle' | transloco: { name: env.name } }}
+      </p>
+      @if (showDuplicateNotice()) {
+        <div tuiNotification appearance="info" size="s" data-testid="vars-dup-secrets">
+          {{ 'variables.missing.duplicateSecrets' | transloco }}
+        </div>
+      }
+    }
+  }
+
+  @if (scope(); as scope) {
+    <section
+      [attr.aria-label]="
+        environment()
+          ? ('variables.layers.envSection' | transloco: { name: environment()?.name })
+          : ('variables.page.projectSection' | transloco)
+      "
+    >
+      <app-variables-editor
+        [scope]="scope"
+        [variables]="variables()"
+        [hints]="hints()"
+        [gaps]="gaps()"
+        [prefill]="prefill()"
+        (saved)="onSaved()"
+      />
+    </section>
+  }
+}
+
+<ng-template #more>
+  <span data-testid="vars-layers-more">{{
+    'variables.layers.more' | transloco: { count: hiddenCount() }
+  }}</span>
+</ng-template>
+
+<ng-template #headerMenu>
+  @if (environment(); as env) {
+    <ng-container
+      [ngTemplateOutlet]="entries"
+      [ngTemplateOutletContext]="{ $implicit: env, surface: null, close: noop }"
+    />
+  }
+</ng-template>
+
+<ng-template #contextMenu let-close>
+  @if (menuEnvironment(); as env) {
+    <ng-container
+      [ngTemplateOutlet]="entries"
+      [ngTemplateOutletContext]="{ $implicit: env, surface: 'env-tab', close }"
+    />
+  }
+</ng-template>
+
+<ng-template #entries let-env let-surface="surface" let-close="close">
+  <tui-data-list
+    size="s"
+    role="menu"
+    [attr.aria-label]="'variables.layers.menu' | transloco: { name: env.name }"
+    [attr.data-testid]="surface ? 'context-menu' : null"
+    [attr.data-surface]="surface"
+  >
+    <button
+      tuiOption
+      type="button"
+      role="menuitem"
+      iconStart="@tui.pencil"
+      data-testid="vars-env-edit"
+      (click)="close(); edit(env)"
+    >
+      {{ 'variables.layers.edit' | transloco }}
+    </button>
+    <button
+      tuiOption
+      type="button"
+      role="menuitem"
+      iconStart="@tui.copy"
+      data-testid="vars-env-duplicate"
+      (click)="close(); duplicate(env)"
+    >
+      {{ 'variables.layers.duplicate' | transloco }}
+    </button>
+    <hr />
+    <button
+      tuiOption
+      type="button"
+      role="menuitem"
+      iconStart="@tui.trash"
+      data-testid="vars-env-delete"
+      (click)="close(); remove(env)"
+    >
+      {{ 'variables.layers.delete' | transloco }}
+    </button>
+  </tui-data-list>
+</ng-template>

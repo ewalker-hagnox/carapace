@@ -258,6 +258,54 @@ fn delete_targets_list_the_hosts_they_remove() {
 }
 
 #[test]
+fn affected_files_by_environment_are_those_opened_under_it() {
+    const HOST: &str = "6a1f0c2e-5b3d-4e8f-9a7c-1d2e3f4a5b6c";
+    const OTHER: &str = "7b2a1d3f-6c4e-4f9a-8b8d-2e3f4a5b6c7d";
+    const ENV: &str = "0b9e8d7c-6a5f-4e3d-8c2b-1a0f9e8d7c6b";
+    const PROD: &str = "1c0f9e8d-7b6a-4f5e-9d3c-2b1a0f9e8d7c";
+    let home = tempfile::tempdir().unwrap();
+    let store = ConfigStore::new(home.path().join("home"));
+    let edits = ExternalEdits::with_recovered(
+        home.path(),
+        &[
+            (HOST, Some(ENV)),
+            (HOST, None),
+            (HOST, Some(PROD)),
+            (OTHER, Some(ENV)),
+        ],
+    );
+    let of = |json: &str| -> Vec<(String, Option<String>)> {
+        let target: DeleteTarget = serde_json::from_str(json).unwrap();
+        let mut files: Vec<_> = affected_by(&store, &edits, &target)
+            .unwrap()
+            .into_iter()
+            .map(|f| (f.host_id, f.environment_id))
+            .collect();
+        files.sort();
+        files
+    };
+    assert_eq!(
+        of(&format!(r#"{{"kind":"environment","id":"{ENV}"}}"#)),
+        [
+            (HOST.to_string(), Some(ENV.to_string())),
+            (OTHER.to_string(), Some(ENV.to_string()))
+        ]
+    );
+    assert_eq!(
+        of(&format!(r#"{{"kind":"host","id":"{HOST}"}}"#)).len(),
+        3,
+        "a host delete still lists its files under every environment"
+    );
+    assert!(of(r#"{"kind":"environment","id":"unknown"}"#).is_empty());
+    let blank: DeleteTarget = serde_json::from_str(r#"{"kind":"environment","id":" "}"#).unwrap();
+    assert_eq!(
+        affected_by(&store, &edits, &blank).unwrap_err().code,
+        "invalid_input"
+    );
+    assert!(hosts_of(&ConfigFile::default(), &blank).is_empty());
+}
+
+#[test]
 fn ipc_shapes() {
     assert_eq!(
         serde_json::from_str::<Choice>(r#""overwrite""#).unwrap(),

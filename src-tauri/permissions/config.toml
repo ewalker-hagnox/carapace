@@ -62,3 +62,28 @@ commands.allow = ["delete_collection"]
 identifier = "allow-move-node"
 description = "Allows the move_node command."
 commands.allow = ["move_node"]
+
+[[permission]]
+identifier = "allow-create-environment"
+description = "Allows the create_environment command."
+commands.allow = ["create_environment"]
+
+[[permission]]
+identifier = "allow-update-environment"
+description = "Allows the update_environment command."
+commands.allow = ["update_environment"]
+
+[[permission]]
+identifier = "allow-duplicate-environment"
+description = "Allows the duplicate_environment command."
+commands.allow = ["duplicate_environment"]
+
+[[permission]]
+identifier = "allow-delete-environment"
+description = "Allows the delete_environment command."
+commands.allow = ["delete_environment"]
+
+[[permission]]
+identifier = "allow-set-active-environment"
+description = "Allows the set_active_environment command."
+commands.allow = ["set_active_environment"]

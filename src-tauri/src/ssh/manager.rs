@@ -78,7 +78,17 @@ pub enum ConnectEvent {
 pub struct ConnectionInfo {
     pub connection_id: String,
     pub host_id: String,
+    pub environment_id: Option<String>,
     pub state: ConnectState,
+}
+
+/// The id of the connection to `host_id` under `environment_id`: the host id itself without an
+/// environment, so connections made before environments keep their id. Opaque to the frontend.
+pub fn connection_id(host_id: &str, environment_id: Option<&str>) -> String {
+    match environment_id {
+        None => host_id.to_owned(),
+        Some(env) => format!("{host_id}:{env}"),
+    }
 }
 
 /// Where a password or passphrase comes from when none is typed: the secret variable the host
@@ -106,15 +116,25 @@ pub struct RegisteredKey {
     pub passphrase: KeyPassKey,
 }
 
-/// A resolved host: what a connection is made from. `connection_id` is the host id.
-/// `project_id` is the host's scope (None: Home); it is part of the comparison done by
-/// `still_current`, so a host moved to another scope during a connect is stale.
+/// The host and environment of a connection id made by `connection_id`.
+pub fn split_connection_id(connection_id: &str) -> (&str, Option<&str>) {
+    match connection_id.split_once(':') {
+        Some((host, env)) => (host, Some(env)),
+        None => (connection_id, None),
+    }
+}
+
+/// A resolved host: what a connection is made from. `connection_id` comes from `connection_id`
+/// (host, environment). `project_id` is the host's scope (None: Home) and `environment_id` the
+/// environment it was resolved with; both are part of the comparison done by `still_current`,
+/// so a host moved to another scope, or an environment deleted, during a connect is stale.
 /// `saved` is `None` for an unsaved draft: no saved connection secret is a candidate then.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
     pub connection_id: String,
     pub host_id: String,
     pub project_id: Option<String>,
+    pub environment_id: Option<String>,
     pub saved: Option<SavedKey>,
     pub hostname: String,
     pub port: u16,
@@ -136,6 +156,7 @@ impl Target {
         ConnectionInfo {
             connection_id: self.connection_id.clone(),
             host_id: self.host_id.clone(),
+            environment_id: self.environment_id.clone(),
             state: ConnectState::Connected,
         }
     }

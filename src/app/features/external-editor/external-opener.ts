@@ -6,7 +6,7 @@ import { PolymorpheusComponent } from '@taiga-ui/polymorpheus';
 import { firstValueFrom } from 'rxjs';
 import { LanguageService } from '../../core/i18n/language';
 import type { Host } from '../../core/ipc/config.models';
-import { hostTarget } from '../../core/ipc/connection';
+import type { ConnectionTarget } from '../../core/ipc/connection';
 import { EditedFiles } from '../../core/ipc/edited-files';
 import { ExternalEditsIpc, MAX_EXTERNAL_BYTES } from '../../core/ipc/external-edits';
 import { IpcError } from '../../core/ipc/ipc-error';
@@ -72,13 +72,18 @@ export class ExternalOpener {
   }
 
   /** Resolves true when the editor was launched; `size` comes from the listing. */
-  async open(host: Host, path: string, size: number | null): Promise<boolean> {
+  async open(
+    target: ConnectionTarget,
+    host: Host,
+    path: string,
+    size: number | null,
+  ): Promise<boolean> {
     const name = baseName(path);
     if (size !== null && size > MAX_EXTERNAL_BYTES) {
       this.fail(this.t('tooLargeSize', { name, size: this.size(size) }));
       return false;
     }
-    if (this.workspace.byKey(tabKey('edit', host.id, path))?.modified()) {
+    if (this.workspace.byKey(tabKey('edit', host.id, target.environmentId, path))?.modified()) {
       this.fail(this.t('saveFirst', { name }));
       return false;
     }
@@ -90,7 +95,7 @@ export class ExternalOpener {
     for (;;) {
       try {
         const file = await this.ipc.open({
-          connectionId: hostTarget(host).connectionId,
+          connectionId: target.connectionId,
           path,
           size,
           confirmLarge,

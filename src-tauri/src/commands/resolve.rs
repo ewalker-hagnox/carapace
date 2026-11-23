@@ -1,7 +1,7 @@
 use serde::Serialize;
 
 use super::error::CommandError;
-use crate::config::{ConfigFile, ConfigStore, Host, HostInput, Project};
+use crate::config::{ConfigFile, ConfigStore, Environment, Host, HostInput, Project};
 use crate::secrets::{KeyPassKey, SavedKey, SecretError, VarKey};
 use crate::ssh::{RegisteredKey, Target, TargetAuth};
 use crate::text::Text;
@@ -19,7 +19,7 @@ pub(super) fn required(name: &str, value: &str) -> Res<()> {
     Ok(())
 }
 
-/// `what` is a code: "host" or "project".
+/// `what` is a code: "host", "project" or "environment".
 fn not_found(what: &'static str) -> CommandError {
     crate::config::ConfigError::NotFound(what).into()
 }
@@ -27,26 +27,62 @@ fn not_found(what: &'static str) -> CommandError {
 pub(super) struct Located<'a> {
     pub config: &'a ConfigFile,
     pub project: Option<&'a Project>,
+    pub environment: Option<&'a Environment>,
     pub host: &'a Host,
 }
 
 impl Located<'_> {
     pub fn resolution(&self) -> Resolution {
-        resolve_host(self.host, Layers::of(self.config, self.project))
+        resolve_host(
+            self.host,
+            Layers::of(self.config, self.project, self.environment),
+        )
     }
 }
 
-/// Finds the host by id and derives its scope from the host itself.
-pub(super) fn locate<'a>(config: &'a ConfigFile, host_id: &str) -> Res<Located<'a>> {
+/// The environment `environment_id` of `project` only: an id of another project's environment
+/// is `not_found`, never resolved there. Home (`project` None) has no environments.
+pub(super) fn environment_in<'a>(
+    project: Option<&'a Project>,
+    environment_id: Option<&str>,
+) -> Res<Option<&'a Environment>> {
+    let Some(id) = environment_id else {
+        return Ok(None);
+    };
+    required("environmentId", id)?;
+    let Some(project) = project else {
+        return Err(CommandError::new(
+            "invalid_input",
+            crate::text!(
+                "errors.config.environmentInHome",
+                "hosts in Home have no environments"
+            ),
+        ));
+    };
+    project
+        .environment(id)
+        .map(Some)
+        .ok_or_else(|| not_found("environment"))
+}
+
+/// Finds the host by id and derives its scope from the host itself; `environment_id` must be
+/// an environment of that scope.
+pub(super) fn locate<'a>(
+    config: &'a ConfigFile,
+    host_id: &str,
+    environment_id: Option<&str>,
+) -> Res<Located<'a>> {
     required("hostId", host_id)?;
     let host = config.host(host_id).ok_or_else(|| not_found("host"))?;
     let project = match host.project_id.as_deref() {
         Some(id) => Some(config.project(id).ok_or_else(|| not_found("project"))?),
         None => None,
     };
+    let environment = environment_in(project, environment_id)?;
     Ok(Located {
         config,
         project,
+        environment,
         host,
     })
 }
@@ -55,6 +91,7 @@ pub(super) fn var_key(level: &Level, name: &str) -> Result<VarKey, SecretError> 
     match level {
         Level::Global => VarKey::global(name),
         Level::Project(id) => VarKey::project(id, name),
+        Level::Environment(id) => VarKey::environment(id, name),
     }
 }
 
@@ -79,29 +116,46 @@ pub(super) fn registered_keys(config: &ConfigFile) -> Vec<RegisteredKey> {
         .collect()
 }
 
-/// Resolves the host into a connect target. Fails with `missing_variables` or `invalid_input`
-/// before any network call.
-pub(super) fn target(store: &ConfigStore, host_id: &str) -> Res<Target> {
+/// Where a target was resolved.
+struct Scope<'a> {
+    host_id: &'a str,
+    project_id: Option<String>,
+    environment_id: Option<&'a str>,
+}
+
+/// Resolves the host under `environment_id` into a connect target. Fails with
+/// `missing_variables` or `invalid_input` before any network call.
+pub(super) fn target(
+    store: &ConfigStore,
+    host_id: &str,
+    environment_id: Option<&str>,
+) -> Res<Target> {
     let config = store.snapshot()?;
-    let at = locate(&config, host_id)?;
+    let at = locate(&config, host_id, environment_id)?;
     let resolved = at.resolution().complete()?;
+    let env = at.environment.map(|e| e.id.as_str());
     build(
         &config,
         resolved,
-        &at.host.id,
-        at.host.project_id.clone(),
-        Some(SavedKey::new(&at.host.id)?),
+        Scope {
+            host_id: &at.host.id,
+            project_id: at.host.project_id.clone(),
+            environment_id: env,
+        },
+        Some(SavedKey::of(&at.host.id, env)?),
     )
 }
 
-/// Resolves an unsaved host form in the scope `project_id` (None: Home), with the same rules
-/// as a saved host. Only with `host_id` (a host of that same scope) is its saved connection
-/// secret a candidate.
+/// Resolves an unsaved host form in the scope `project_id` (None: Home) under `environment_id`
+/// (an environment of that project), with the same rules as a saved host. Only with `host_id`
+/// (a host of that same scope) is its saved connection secret for that environment a
+/// candidate.
 pub(super) fn draft_target(
     store: &ConfigStore,
     draft: &HostInput,
     project_id: Option<&str>,
     host_id: Option<&str>,
+    environment_id: Option<&str>,
 ) -> Res<Target> {
     let valid = crate::config::validate::host(draft)?;
     let config = store.snapshot()?;
@@ -109,6 +163,8 @@ pub(super) fn draft_target(
         Some(id) => Some(config.project(id).ok_or_else(|| not_found("project"))?),
         None => None,
     };
+    let environment = environment_in(project, environment_id)?;
+    let env = environment.map(|e| e.id.as_str());
     let saved = match host_id {
         Some(id) => {
             let host = config.host(id).ok_or_else(|| not_found("host"))?;
@@ -126,7 +182,7 @@ pub(super) fn draft_target(
                 };
                 return Err(CommandError::new("invalid_input", message));
             }
-            Some(SavedKey::new(id)?)
+            Some(SavedKey::of(id, env)?)
         }
         None => None,
     };
@@ -140,15 +196,23 @@ pub(super) fn draft_target(
         username: valid.username,
         auth: valid.auth,
     };
-    let resolved = resolve_host(&host, Layers::of(&config, project)).complete()?;
-    build(&config, resolved, &host.id, host.project_id.clone(), saved)
+    let resolved = resolve_host(&host, Layers::of(&config, project, environment)).complete()?;
+    build(
+        &config,
+        resolved,
+        Scope {
+            host_id: &host.id,
+            project_id: host.project_id.clone(),
+            environment_id: env,
+        },
+        saved,
+    )
 }
 
 fn build(
     config: &ConfigFile,
     resolved: ResolvedHost,
-    host_id: &str,
-    project_id: Option<String>,
+    scope: Scope<'_>,
     saved: Option<SavedKey>,
 ) -> Res<Target> {
     let auth = match resolved.auth {
@@ -166,9 +230,10 @@ fn build(
         },
     };
     Ok(Target {
-        connection_id: host_id.to_owned(),
-        host_id: host_id.to_owned(),
-        project_id,
+        connection_id: crate::ssh::connection_id(scope.host_id, scope.environment_id),
+        host_id: scope.host_id.to_owned(),
+        project_id: scope.project_id,
+        environment_id: scope.environment_id.map(str::to_owned),
         saved,
         hostname: resolved.hostname,
         port: resolved.port,
@@ -202,7 +267,13 @@ impl From<Resolution> for ResolvedView {
     }
 }
 
-pub(super) fn view(store: &ConfigStore, host_id: &str) -> Res<ResolvedView> {
+pub(super) fn view(
+    store: &ConfigStore,
+    host_id: &str,
+    environment_id: Option<&str>,
+) -> Res<ResolvedView> {
     let config = store.snapshot()?;
-    Ok(locate(&config, host_id)?.resolution().into())
+    Ok(locate(&config, host_id, environment_id)?
+        .resolution()
+        .into())
 }

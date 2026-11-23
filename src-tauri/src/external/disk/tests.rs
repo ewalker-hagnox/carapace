@@ -6,6 +6,7 @@ fn manifest(slot: &Slot, hash: &str) -> Manifest {
     Manifest {
         version: 1,
         host_id: HOST.into(),
+        environment_id: None,
         remote_path: "/etc/a.conf".into(),
         file_name: slot.name.clone(),
         token: format!("v2:1:-:{}:{}", "a".repeat(64), "b".repeat(64)),

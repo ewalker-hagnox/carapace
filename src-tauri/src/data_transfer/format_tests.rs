@@ -420,3 +420,70 @@ fn counts_are_capped_before_any_per_item_check() {
         vec!["A scope of the file holds more than 200 variables.".to_string()]
     );
 }
+
+fn with_environments(envs: Value) -> Value {
+    edit(|v| v["projects"][0]["environments"] = envs)
+}
+
+#[test]
+fn environments_parse_without_ids_and_older_files_have_none() {
+    let old = parse_value(&base()).unwrap();
+    assert!(old.projects[0].environments.is_none());
+    let out = String::from_utf8(to_bytes(&old)).unwrap();
+    assert!(!out.contains("environments"));
+
+    let v = with_environments(json!([
+        {"id": id(9), "name": "Prod", "kind": "production",
+         "variables": [{"name": "db_host", "kind": "plain", "value": "10.9.9.9"},
+                       {"name": "db_pw", "kind": "secret"}]},
+        {"name": "Dev", "kind": "development"}
+    ]));
+    let file = parse_value(&v).unwrap();
+    let envs = file.projects[0].envs();
+    assert_eq!(envs.len(), 2);
+    assert_eq!(envs[0].kind, EnvironmentKind::Production);
+    assert_eq!(envs[0].variables[1].value, None);
+    let out = String::from_utf8(to_bytes(&file)).unwrap();
+    assert!(!out.contains(&id(9)), "an environment id is never written");
+}
+
+#[test]
+fn environment_secret_values_are_refused() {
+    let v = with_environments(json!([
+        {"name": "Prod", "kind": "production",
+         "variables": [{"name": "db_pw", "kind": "secret", "value": "hunter2"}]}
+    ]));
+    let e = err(&v);
+    assert_eq!(e.code(), "import_secret_value");
+    assert!(!e.text().message.contains("hunter2"));
+}
+
+#[test]
+fn environment_rules_apply() {
+    let twice = with_environments(json!([
+        {"name": "Prod", "kind": "production"},
+        {"name": "prod", "kind": "staging"}
+    ]));
+    assert_eq!(
+        invalid_messages(&twice),
+        vec!["environment “prod” is in the file twice.".to_string()]
+    );
+    let untrimmed = with_environments(json!([{"name": " Prod", "kind": "production"}]));
+    assert_eq!(invalid_messages(&untrimmed).len(), 1);
+    let kind = with_environments(json!([{"name": "Prod", "kind": "live"}]));
+    assert_eq!(err(&kind).code(), "import_invalid");
+    let vars = with_environments(json!([
+        {"name": "Prod", "kind": "production",
+         "variables": [{"name": "a", "kind": "plain"}, {"name": "A", "kind": "plain"}]}
+    ]));
+    assert!(invalid_messages(&vars)[0].starts_with("environment “Prod”: "));
+    let many: Vec<Value> = (0..=MAX_ENVIRONMENTS)
+        .map(|i| json!({"name": format!("e{i}"), "kind": "other"}))
+        .collect();
+    assert_eq!(
+        invalid_messages(&with_environments(Value::Array(many))),
+        vec![format!(
+            "a project holds at most {MAX_ENVIRONMENTS} environments"
+        )]
+    );
+}

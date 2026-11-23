@@ -61,11 +61,7 @@ pub(crate) fn secret(name: &str) -> Variable {
 }
 
 pub(crate) fn project(n: u32, name: &str, vars: Vec<Variable>) -> Project {
-    Project {
-        id: id(n),
-        name: name.into(),
-        variables: vars,
-    }
+    Project::new(id(n), name.into(), vars)
 }
 
 fn fproject(p: &Project) -> FileProject {
@@ -73,6 +69,16 @@ fn fproject(p: &Project) -> FileProject {
         id: p.id.clone(),
         name: p.name.clone(),
         variables: format::from_variables(&p.variables),
+        environments: p
+            .environments
+            .iter()
+            .map(|e| format::FileEnvironment {
+                name: e.name.clone(),
+                kind: e.kind,
+                variables: format::from_variables(&e.variables),
+            })
+            .collect::<Vec<_>>()
+            .into(),
     }
 }
 
@@ -107,7 +113,7 @@ fn run_with(
     has_value: bool,
     strategy: Strategy,
 ) -> Outcome {
-    let connected: HashSet<String> = connected.iter().map(|n| id(*n)).collect();
+    let connected: Connections = connected.iter().map(|n| (id(*n), None)).collect();
     let lookup = move |_: &VarAccount| has_value;
     let ctx = Context {
         local,
@@ -345,6 +351,7 @@ fn replace_with_a_project_file_touches_only_that_project_and_keeps_globals() {
         out.keychain.variables,
         vec![VarAccount {
             project_id: Some(id(10)),
+            environment_id: None,
             name: "s".into()
         }]
     );
@@ -380,6 +387,7 @@ fn replace_with_an_all_file_deletes_missing_projects_and_their_secrets() {
     assert_eq!(out.keychain.saved_hosts, vec![id(1)]);
     assert!(out.keychain.variables.contains(&VarAccount {
         project_id: Some(id(10)),
+        environment_id: None,
         name: "pw".into()
     }));
 }
@@ -1005,6 +1013,9 @@ fn plans_serialize_with_the_contract_names() {
         "savedSecretHosts",
         "needsSecret",
         "undefinedVariables",
+        "environments",
+        "removedEnvironmentIds",
+        "secretsSentTo",
         "blocking",
     ] {
         assert!(json.get(key).is_some(), "{key}");
@@ -1016,7 +1027,7 @@ fn plans_serialize_with_the_contract_names() {
             "changes":[{"field":"address","from":"u@h:22","to":"u@b:22"}]})
     );
     assert_eq!(
-        json["rows"][2],
+        json["rows"][3],
         serde_json::json!({"kind":"host","added":0,"updated":1,"unchanged":0,"copied":0,"removed":0,"skipped":0})
     );
     let scope = serde_json::to_value(SecretScope::Project {
@@ -1269,3 +1280,6 @@ fn auth_changes_show_references_only() {
     assert_eq!(reference(&some("x${pw}")), None);
     assert_eq!(reference(&None), None);
 }
+
+#[path = "plan_env_tests.rs"]
+mod environments;

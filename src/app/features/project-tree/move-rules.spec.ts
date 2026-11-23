@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { TranslocoService } from '@jsverse/transloco';
-import { collection, host, project } from '../../core/ipc/config.fixture';
+import { collection, environment, host, project } from '../../core/ipc/config.fixture';
 import type { VariableView } from '../../core/ipc/config.models';
 import { crossScopeWarning, moveDestination, moveTargets } from './move-rules';
 
@@ -60,6 +60,22 @@ describe('move-rules', () => {
     expect(toHome?.question).toBe('Move out of the project?');
     expect(toHome?.body).toContain('The 1 host in Backend will use global variables only');
     expect(toHome?.missing).toBe('Not defined in Home: db_host.');
+  });
+
+  it('resolves with the target project active environment, and names it', () => {
+    const shop = project('p2', 'Shop', {
+      environments: [
+        environment('dev', 'Dev', 'development', [plain('db_host')]),
+        environment('prod', 'Prod', 'production'),
+      ],
+      activeEnvironmentId: 'prod',
+    });
+    const target = { projectId: 'p2', parentId: null };
+    expect(crossScopeWarning(NODES, [shop, PROJECTS[1]], GLOBALS, api, target)?.missing).toBe(
+      'Not defined in Shop (Prod): db_host.',
+    );
+    const onDev = { ...shop, activeEnvironmentId: 'dev' };
+    expect(crossScopeWarning(NODES, [onDev, PROJECTS[1]], GLOBALS, api, target)?.missing).toBe('');
   });
 
   it('labels a move into a project from Home', () => {

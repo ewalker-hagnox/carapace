@@ -9,6 +9,7 @@ import { SshService } from '../../../core/ipc/ssh';
 import { connectedCounts } from '../../../shared/connection-status';
 import { statsText } from '../../dashboard/board';
 import { DataTransferActions } from '../../data-transfer/data-transfer-actions';
+import { EnvironmentActions } from '../../environments/environment-actions';
 import { countNodes } from '../../project-tree/node-tree';
 import { ProjectActions } from '../../project-tree/project-actions';
 import { errorText } from '../../../shared/save-error';
@@ -39,6 +40,7 @@ export class ProjectHome {
   private readonly ssh = inject(SshService);
   private readonly actions = inject(ProjectActions);
   private readonly transfer = inject(DataTransferActions);
+  private readonly environments = inject(EnvironmentActions);
 
   readonly projectId = input.required<string>();
 
@@ -58,7 +60,7 @@ export class ProjectHome {
   protected readonly stats = computed(() => {
     const counts = countNodes(this.nodes());
     const connected =
-      connectedCounts(this.config.hosts(), this.ssh.states()).get(this.projectId()) ?? 0;
+      connectedCounts(this.config.hosts(), this.ssh.connected()).get(this.projectId()) ?? 0;
     return statsText({ ...counts, connected });
   });
 
@@ -69,6 +71,14 @@ export class ProjectHome {
   protected newCollection(): void {
     this.menuOpen.set(false);
     this.actions.addCollection({ projectId: this.projectId(), parentId: null });
+  }
+
+  protected newEnvironment(): void {
+    this.menuOpen.set(false);
+    const project = this.project();
+    if (project) {
+      void this.environments.create(project);
+    }
   }
 
   protected rename(): void {

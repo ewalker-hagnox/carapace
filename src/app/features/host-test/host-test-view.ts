@@ -86,7 +86,11 @@ export function outcomeView(outcome: HostTestOutcome, draft: HostTestDraft): Hos
         state: 'success',
         code: null,
         title: translateParts('hostTest.connectedAs', { address: mono(outcome.result.address) }),
-        detail: [...authParts(outcome.result, draft), text(` · ${duration(outcome.durationMs)}`)],
+        detail: [
+          ...authParts(outcome.result, draft),
+          text(` · ${duration(outcome.durationMs)}`),
+          ...(draft.environment ? [text(` · ${draft.environment}`)] : []),
+        ],
       };
     case 'failure':
       return failureView(outcome.error, outcome.origin, draft);

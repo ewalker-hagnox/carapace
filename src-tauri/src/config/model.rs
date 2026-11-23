@@ -151,6 +151,47 @@ pub struct Project {
     pub name: String,
     #[serde(default)]
     pub variables: Vec<Variable>,
+    #[serde(default)]
+    pub environments: Vec<Environment>,
+    /// One of `environments`, or `None` for "no environment".
+    #[serde(default)]
+    pub active_environment_id: Option<String>,
+}
+
+impl Project {
+    pub fn new(id: String, name: String, variables: Vec<Variable>) -> Self {
+        Self {
+            id,
+            name,
+            variables,
+            environments: Vec::new(),
+            active_environment_id: None,
+        }
+    }
+
+    pub fn environment(&self, id: &str) -> Option<&Environment> {
+        self.environments.iter().find(|e| e.id == id)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EnvironmentKind {
+    Production,
+    Staging,
+    Development,
+    Other,
+}
+
+/// A named set of values over the project's variables; it wins over the project layer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Environment {
+    pub id: String,
+    pub name: String,
+    pub kind: EnvironmentKind,
+    #[serde(default)]
+    pub variables: Vec<Variable>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -389,5 +430,11 @@ impl Default for ConfigFile {
 )]
 pub enum VariableScope {
     Global,
-    Project { project_id: String },
+    Project {
+        project_id: String,
+    },
+    Environment {
+        project_id: String,
+        environment_id: String,
+    },
 }

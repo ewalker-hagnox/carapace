@@ -1,0 +1,77 @@
+{
+  "none": "Nenhum ambiente",
+  "hostIn": "{host} ({env})",
+  "scopeIn": "{scope} ({env})",
+  "disconnectIn": "Desconectar em {env}",
+  "alsoOpen": "Também aberto em {envs}",
+  "kind": {
+    "production": "Produção",
+    "staging": "Homologação",
+    "development": "Desenvolvimento",
+    "other": "Outro"
+  },
+  "marker": {
+    "label": "{name}, ambiente de {kind, select, production {produção} staging {homologação} development {desenvolvimento} other {outro tipo}}",
+    "deleted": "{name}, ambiente excluído"
+  },
+  "select": {
+    "label": "Ambiente: {name}, {kind, select, production {produção} staging {homologação} development {desenvolvimento} other {outro}}",
+    "labelNone": "Ambiente: nenhum",
+    "menu": "Ambiente",
+    "new": "Novo ambiente…",
+    "manage": "Gerenciar ambientes…",
+    "announce": "Ambiente: {name}",
+    "announceNone": "Ambiente: nenhum",
+    "notChanged": "Ambiente não alterado"
+  },
+  "dialog": {
+    "name": "Nome",
+    "placeholder": "Homologação",
+    "kind": "Tipo",
+    "productionNote": "Produção: exibido em vermelho com um escudo nas abas e no seletor.",
+    "nameTaken": "Já existe um ambiente com este nome em {project}.",
+    "copyName": "{name} cópia",
+    "title": {
+      "create": "Novo ambiente",
+      "edit": "Editar ambiente",
+      "duplicate": "Duplicar {name}"
+    },
+    "submit": {
+      "create": "Criar",
+      "edit": "Salvar",
+      "duplicate": "Duplicar"
+    }
+  },
+  "delete": {
+    "label": "Excluir o ambiente?",
+    "content": "“{name}” e {count, plural, one {sua # variável serão excluídos} other {suas # variáveis serão excluídos}}, com seus valores secretos e as senhas salvas para ele.",
+    "connections": "{count, plural, one {1 conexão aberta o usa: ela é fechada.} other {# conexões abertas o usam: elas são fechadas.}}",
+    "failed": "Ambiente não excluído"
+  },
+  "card": {
+    "missingIn": "Faltando em {env}: {names}",
+    "alsoOpenIn": "Também aberto em",
+    "openIn": "Abrir {name} em {env}"
+  },
+  "hostPage": {
+    "forget": {
+      "password": "Esquecer as senhas salvas",
+      "passphrase": "Esquecer as frases secretas salvas"
+    },
+    "forgetHint": "Para cada ambiente deste host"
+  },
+  "preview": {
+    "in": "em",
+    "label": "Ambiente da prévia: {name}",
+    "labelNone": "Ambiente da prévia: nenhum",
+    "otherMissing": "Faltando em {envs}",
+    "otherLine": "{env}: {names}",
+    "fixHint": "Corrija as variáveis na aba Variáveis do projeto."
+  },
+  "missing": {
+    "titleIn": "Variáveis faltando em {env}",
+    "bodyIn": "{names} não {count, plural, one {está definida} other {estão definidas}} em {env}, no projeto nem nas variáveis globais.",
+    "openIn": "Abrir as variáveis de {env}",
+    "openProject": "Abrir as variáveis do projeto"
+  }
+}

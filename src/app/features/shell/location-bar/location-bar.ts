@@ -6,8 +6,14 @@ import { TuiButton, TuiDataList, TuiDropdown, TuiHint, TuiLink } from '@taiga-ui
 import { TuiBreadcrumbs, TuiFade } from '@taiga-ui/kit';
 import { ConfigService } from '../../../core/ipc/config';
 import { EditedFiles } from '../../../core/ipc/edited-files';
-import type { Collection, Host, Project } from '../../../core/ipc/config.models';
+import type { Collection, EnvironmentView, Host, Project } from '../../../core/ipc/config.models';
 import { CurrentScope } from '../../../shared/current-scope';
+import { EnvMarker } from '../../../shared/env-marker/env-marker';
+import {
+  type DeletedEnvironment,
+  DeletedEnvironments,
+} from '../../../shared/deleted-environments/deleted-environments';
+import { findEnvironment } from '../../../shared/environment-kind';
 import { uiText } from '../../../shared/ui-text';
 import { OptionLabel } from '../../../shared/option-reason/option-label';
 import { OptionReason } from '../../../shared/option-reason/option-reason';
@@ -30,6 +36,10 @@ interface Crumb {
   readonly text: string;
   readonly link: readonly string[] | null;
   readonly collection: Collection | null;
+  /** The tab's environment: a marker, not a link. */
+  readonly environment?: DeletedEnvironment;
+  /** The tab's environment was deleted while it was open. */
+  readonly deleted?: boolean;
 }
 
 interface PageMenuEntry {
@@ -55,11 +65,14 @@ interface Location {
   readonly host: Host | null;
   /** On a tab route, the host crumb links to its page. */
   readonly hostCrumb: Host | null;
+  readonly environment: EnvironmentView | null;
+  readonly deletedEnvironment: DeletedEnvironment | null;
 }
 
 /** Breadcrumbs of the current route in the main subheader, with the page menu at its end. */
 @Component({
   imports: [
+    EnvMarker,
     OptionLabel,
     OptionReason,
     RouterLink,
@@ -85,6 +98,7 @@ export class LocationBar {
   private readonly sidebar = inject(SidebarState);
   private readonly workspace = inject(WorkspaceActions);
   private readonly edited = inject(EditedFiles);
+  private readonly deleted = inject(DeletedEnvironments);
   private readonly injector = inject(Injector);
 
   protected readonly menuOpen = signal(false);
@@ -97,6 +111,8 @@ export class LocationBar {
       current: null,
       host: null,
       hostCrumb: null,
+      environment: null,
+      deletedEnvironment: null,
     };
     switch (route.kind) {
       case 'home':
@@ -135,11 +151,14 @@ export class LocationBar {
         if (!tab || !found) {
           return none;
         }
+        const environment = findEnvironment(found.project, tab.environmentId);
         return {
           ...none,
           project: found.project,
           collections: ancestors(this.config.nodes(), found.host.id),
           hostCrumb: found.host,
+          environment,
+          deletedEnvironment: environment ? null : this.deleted.find(tab.environmentId),
           current: tabLabel(tab),
         };
       }
@@ -152,7 +171,8 @@ export class LocationBar {
 
   /** Home, the project, the collections, then the current page (the last one is not a link). */
   protected readonly crumbs = computed<Crumb[]>(() => {
-    const { project, collections, current, hostCrumb } = this.location();
+    const { project, collections, current, hostCrumb, environment, deletedEnvironment } =
+      this.location();
     const list: Crumb[] = [
       {
         id: 'crumb-home',
@@ -183,6 +203,24 @@ export class LocationBar {
         text: hostCrumb.name,
         link: ['/hosts', hostCrumb.id],
         collection: null,
+      });
+    }
+    if (environment) {
+      list.push({
+        id: 'crumb-env',
+        text: environment.name,
+        link: null,
+        collection: null,
+        environment,
+      });
+    } else if (deletedEnvironment) {
+      list.push({
+        id: 'crumb-env',
+        text: deletedEnvironment.name,
+        link: null,
+        collection: null,
+        environment: deletedEnvironment,
+        deleted: true,
       });
     }
     if (current) {

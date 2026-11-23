@@ -6,6 +6,7 @@
   "andMore": "{names} 等另外 {count} 项",
   "count": {
     "project": "{count, plural, other {# 个项目}}",
+    "environment": "{count, plural, other {# 个环境}}",
     "collection": "{count, plural, other {# 个集合}}",
     "host": "{count, plural, other {# 个主机}}",
     "variable": "{count, plural, other {# 个变量}}",
@@ -15,6 +16,7 @@
   },
   "kinds": {
     "project": "项目",
+    "environment": "环境",
     "collection": "集合",
     "host": "主机",
     "variable": "变量",
@@ -69,6 +71,7 @@
     "lostHint": "将您的数据恢复到导入之前的状态。已删除的机密值无法恢复。",
     "undoError": "无法撤销导入。导入之前的数据保存在 Carapace 文件夹中的 {name} 里。",
     "openProjectVariables": "打开 {name} 的变量",
+    "openEnvironmentVariables": "打开 {project} 中 {environment} 的变量",
     "openGlobalVariables": "打开全局变量",
     "secretLine": "{name}（{scope}）— {count, plural, other {# 个主机}}"
   },
@@ -107,7 +110,7 @@
     "auth": "认证：{from} → {to}",
     "kind": "类型：{from} → {to}",
     "sameId": "ID 相同",
-    "sameName": "与此处的{kind, select, project {某个项目} collection {某个集合} host {某个主机} variable {某个变量} other {某个 SSH 密钥}}同名",
+    "sameName": "与此处的{kind, select, project {某个项目} collection {某个集合} host {某个主机} variable {某个变量} environment {某个环境} other {某个 SSH 密钥}}同名",
     "keptSecret": "在此电脑上保留为机密",
     "becomesSecret": "变为机密，无值",
     "variableExists": "已跳过：此处已存在同名变量",
@@ -158,7 +161,7 @@
     "more": "以及另外 {count} 项",
     "connectionsTitle": "{count, plural, other {# 个已连接的主机受到影响}}",
     "tabsTitle": "打开的标签页受到影响",
-    "connectionsBody": "{names} {count, plural, other {将被删除或移动到其他项目，并会断开连接。}}",
+    "connectionsBody": "{names} {count, plural, other {将被删除、移动到其他项目或在已删除的环境中打开，并会断开连接。}}",
     "secretsTitle": "导入后需要设置的机密",
     "variablesTitle": "需要定义的变量",
     "askedWhenConnecting": "在“变量”中设置之前，每次连接时都会询问。",

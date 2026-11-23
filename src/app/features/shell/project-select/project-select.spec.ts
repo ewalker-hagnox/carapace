@@ -5,6 +5,8 @@ import { provideTaiga, TuiRoot } from '@taiga-ui/core';
 import { ConfigService } from '../../../core/ipc/config';
 import { fakeConfig, host, project } from '../../../core/ipc/config.fixture';
 import { SshService } from '../../../core/ipc/ssh';
+import type { ConnectionState } from '../../../core/ipc/ssh.models';
+import { fakeSsh } from '../../../core/ipc/ssh.fixture';
 import { ProjectActions } from '../../project-tree/project-actions';
 import { ProjectSelect } from './project-select';
 import { TranslocoService } from '@jsverse/transloco';
@@ -41,7 +43,10 @@ describe('ProjectSelect', () => {
         provideTaiga(),
         provideRouter([{ path: '**', component: Blank }]),
         { provide: ConfigService, useValue: config },
-        { provide: SshService, useValue: { states: signal({ h1: 'connected' }) } },
+        {
+          provide: SshService,
+          useValue: fakeSsh(signal<Record<string, ConnectionState>>({ h1: 'connected' })),
+        },
         { provide: ProjectActions, useValue: actions },
       ],
     }).compileComponents();

@@ -17,25 +17,39 @@ use crate::ssh::{
 
 type Res<T> = Result<T, CommandError>;
 
-/// Connects `hostId` resolved with the global and project variables; the connection id is the
-/// host id.
+/// Connects `hostId` resolved with the global, project and `environmentId` variables (null:
+/// no environment). The connection is (host, environment) and keeps that environment for its
+/// life; its id is the host id without an environment.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn connect_host(
     store: State<'_, ConfigStore>,
     ssh: State<'_, SshManager>,
     analytics: State<'_, Analytics>,
     edits: State<'_, ExternalEdits>,
     host_id: String,
+    environment_id: Option<String>,
     on_event: Channel<ConnectEvent>,
     credential: Option<Credential>,
 ) -> Res<ConnectionInfo> {
     let emit: Emit = Arc::new(move |event| {
         let _ = on_event.send(event);
     });
-    let info = connect_in(&store, &ssh, &analytics, &host_id, credential, emit).await?;
-    // Edited files waiting for this host upload now; the connect does not wait for them.
+    let environment_id = optional("environmentId", &environment_id)?;
+    let info = connect_in(
+        &store,
+        &ssh,
+        &analytics,
+        &host_id,
+        environment_id,
+        credential,
+        emit,
+    )
+    .await?;
+    // Edited files waiting for this connection upload now; the connect does not wait for them.
     let edits = edits.inner().clone();
-    tauri::async_runtime::spawn(async move { edits.host_connected(&host_id).await });
+    let connection = info.connection_id.clone();
+    tauri::async_runtime::spawn(async move { edits.connection_up(&connection).await });
     Ok(info)
 }
 
@@ -57,20 +71,27 @@ pub(super) async fn connect_in(
     ssh: &SshManager,
     analytics: &Analytics,
     host_id: &str,
+    environment_id: Option<&str>,
     credential: Option<Credential>,
     emit: Emit,
 ) -> Res<ConnectionInfo> {
+    // Only a host and environment that exist key an attempt: the webview cannot grow the map
+    // with made-up ids.
     let observed = analytics
         .collecting(Category::Connections)
         .then(|| store.snapshot().ok())
         .flatten()
-        .and_then(|cfg| cfg.host(host_id).map(|h| auth_of(&h.auth)));
-    let attempt = Attempt::Connect(host_id.to_owned());
+        .and_then(|cfg| {
+            resolve::locate(&cfg, host_id, environment_id)
+                .ok()
+                .map(|at| auth_of(&at.host.auth))
+        });
+    let attempt = Attempt::Connect(crate::ssh::connection_id(host_id, environment_id));
     let typed = credential.is_some();
     if observed.is_some() {
         analytics.attempt_started(&attempt, typed);
     }
-    let result = connect_with(store, ssh, host_id, credential, emit).await;
+    let result = connect_with(store, ssh, host_id, environment_id, credential, emit).await;
     let Some(auth) = observed else {
         return result.map(|c| c.info);
     };
@@ -107,14 +128,15 @@ async fn connect_with(
     store: &ConfigStore,
     ssh: &SshManager,
     host_id: &str,
+    environment_id: Option<&str>,
     credential: Option<Credential>,
     emit: Emit,
 ) -> Res<Connected> {
     if let Some(c) = &credential {
         check_secret(&c.secret)?;
     }
-    let target = resolve::target(store, host_id)?;
-    let current = || resolve::target(store, host_id).is_ok_and(|now| now == target);
+    let target = resolve::target(store, host_id, environment_id)?;
+    let current = || resolve::target(store, host_id, environment_id).is_ok_and(|now| now == target);
     Ok(ssh
         .connect_timed(&target, credential, &current, emit)
         .await?)
@@ -144,9 +166,10 @@ fn optional<'a>(name: &str, value: &'a Option<String>) -> Res<Option<&'a str>> {
     }
 }
 
-/// Tests the host form as typed (`host`, in the scope `projectId`), not the saved host:
-/// handshake, host key check, authentication, then disconnect. `hostId` (the host being
-/// edited) makes its saved connection secret a candidate. A typed credential is never stored.
+/// Tests the host form as typed (`host`, in the scope `projectId`, under `environmentId` of
+/// that project or none), not the saved host: handshake, host key check, authentication,
+/// then disconnect. `hostId` (the host being edited) makes its saved connection secret for
+/// that environment a candidate. A typed credential is never stored.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn test_host(
@@ -156,6 +179,7 @@ pub async fn test_host(
     host: HostInput,
     project_id: Option<String>,
     host_id: Option<String>,
+    environment_id: Option<String>,
     test_id: String,
     on_event: Channel<ConnectEvent>,
     credential: Option<Credential>,
@@ -167,14 +191,25 @@ pub async fn test_host(
         &store,
         &ssh,
         &analytics,
-        &host,
-        &project_id,
-        &host_id,
+        &Draft {
+            host: &host,
+            project_id: &project_id,
+            host_id: &host_id,
+            environment_id: &environment_id,
+        },
         &test_id,
         emit,
         credential,
     )
     .await
+}
+
+/// The host form a test runs on and where it is resolved.
+pub(super) struct Draft<'a> {
+    pub host: &'a HostInput,
+    pub project_id: &'a Option<String>,
+    pub host_id: &'a Option<String>,
+    pub environment_id: &'a Option<String>,
 }
 
 fn test_attempt(store: &ConfigStore, host_id: &Option<String>) -> Option<Attempt> {
@@ -191,30 +226,27 @@ fn test_attempt(store: &ConfigStore, host_id: &Option<String>) -> Option<Attempt
 
 /// One run of the host dialog's test may span several calls (typed secret retries); it is
 /// keyed by the edited host, or by the draft when the host is new.
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn test_observed(
     store: &ConfigStore,
     ssh: &SshManager,
     analytics: &Analytics,
-    host: &HostInput,
-    project_id: &Option<String>,
-    host_id: &Option<String>,
+    draft: &Draft<'_>,
     test_id: &str,
     emit: Emit,
     credential: Option<Credential>,
 ) -> Res<HostTestResult> {
+    let host = draft.host;
     let collecting = analytics.collecting(Category::Connections);
     // Held only under an id that names a saved host: the webview cannot grow the map with
     // made-up keys.
-    let attempt = collecting.then(|| test_attempt(store, host_id)).flatten();
+    let attempt = collecting
+        .then(|| test_attempt(store, draft.host_id))
+        .flatten();
     let typed = credential.is_some();
     if let Some(a) = &attempt {
         analytics.attempt_started(a, typed);
     }
-    let result = run_test(
-        store, ssh, host, project_id, host_id, test_id, emit, credential,
-    )
-    .await;
+    let result = run_test(store, ssh, draft, test_id, emit, credential).await;
     if !collecting {
         return result;
     }
@@ -238,13 +270,10 @@ pub(super) async fn test_observed(
     result
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn run_test(
     store: &ConfigStore,
     ssh: &SshManager,
-    host: &HostInput,
-    project_id: &Option<String>,
-    host_id: &Option<String>,
+    draft: &Draft<'_>,
     test_id: &str,
     emit: Emit,
     credential: Option<Credential>,
@@ -252,29 +281,24 @@ async fn run_test(
     check_test_id(test_id)?;
     // Registered first, so a cancel sent while the draft is resolved is not lost.
     let ticket = ssh.start_test(test_id)?;
-    test_with(
-        ticket, store, ssh, host, project_id, host_id, emit, credential,
-    )
-    .await
+    test_with(ticket, store, ssh, draft, emit, credential).await
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn test_with(
     ticket: TestTicket<'_>,
     store: &ConfigStore,
     ssh: &SshManager,
-    host: &HostInput,
-    project_id: &Option<String>,
-    host_id: &Option<String>,
+    draft: &Draft<'_>,
     emit: Emit,
     credential: Option<Credential>,
 ) -> Res<HostTestResult> {
     if let Some(c) = &credential {
         check_secret(&c.secret)?;
     }
-    let project_id = optional("projectId", project_id)?;
-    let host_id = optional("hostId", host_id)?;
-    let target = resolve::draft_target(store, host, project_id, host_id)?;
+    let project_id = optional("projectId", draft.project_id)?;
+    let host_id = optional("hostId", draft.host_id)?;
+    let environment_id = optional("environmentId", draft.environment_id)?;
+    let target = resolve::draft_target(store, draft.host, project_id, host_id, environment_id)?;
     Ok(ssh.probe(ticket, &target, credential, emit).await?)
 }
 
@@ -311,14 +335,23 @@ pub async fn disconnect_host(ssh: State<'_, SshManager>, connection_id: String) 
     Ok(ssh.disconnect(&connection_id).await?)
 }
 
-/// Closes the open connections of these hosts. Closing a connection ends its terminals, SFTP
-/// channel and transfers. Failures are logged by connection id only.
+/// Closes the open connections of these hosts, under every environment. Closing a connection
+/// ends its terminals, SFTP channel and transfers. Failures are logged by connection id only.
 pub(super) async fn close_hosts(ssh: &SshManager, host_ids: &[String]) {
     if host_ids.is_empty() {
         return;
     }
+    close_where(ssh, |c| host_ids.contains(&c.host_id)).await;
+}
+
+/// Closes every open connection made under this environment.
+pub(super) async fn close_environment(ssh: &SshManager, environment_id: &str) {
+    close_where(ssh, |c| c.environment_id.as_deref() == Some(environment_id)).await;
+}
+
+async fn close_where(ssh: &SshManager, pick: impl Fn(&ConnectionInfo) -> bool) {
     for c in ssh.list().await {
-        if host_ids.contains(&c.host_id) && ssh.disconnect(&c.connection_id).await.is_err() {
+        if pick(&c) && ssh.disconnect(&c.connection_id).await.is_err() {
             log::warn!("could not close connection {}", c.connection_id);
         }
     }
@@ -330,7 +363,8 @@ pub fn is_current(app: tauri::AppHandle) -> IsCurrent {
     Arc::new(move |target: &Target| {
         use tauri::Manager;
         app.try_state::<ConfigStore>().is_some_and(|store| {
-            resolve::target(&store, &target.host_id).is_ok_and(|now| &now == target)
+            resolve::target(&store, &target.host_id, target.environment_id.as_deref())
+                .is_ok_and(|now| &now == target)
         })
     })
 }

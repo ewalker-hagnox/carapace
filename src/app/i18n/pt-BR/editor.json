@@ -28,6 +28,7 @@
     "reload": "Recarregar do servidor",
     "lost": "Conexão perdida. Suas alterações foram mantidas; reconecte para salvar.",
     "ended": "Desconectado. Suas alterações foram mantidas; reconecte para salvar.",
+    "environmentDeleted": "Sessão encerrada: o ambiente “{name}” foi excluído. Suas alterações não podem mais ser salvas aqui; você ainda pode copiá-las.",
     "reconnect": "Reconectar",
     "saveAgain": "Salvar novamente",
     "linkHint": "Os salvamentos gravam em {target}",

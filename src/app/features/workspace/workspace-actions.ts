@@ -3,9 +3,10 @@ import { Router } from '@angular/router';
 import { TuiDialogService } from '@taiga-ui/core';
 import { ConfigService } from '../../core/ipc/config';
 import type { Host } from '../../core/ipc/config.models';
-import { hostTarget } from '../../core/ipc/connection';
+import { hostTarget, type ConnectionTarget } from '../../core/ipc/connection';
 import { SshService } from '../../core/ipc/ssh';
 import { confirmDestructive } from '../../shared/destructive-confirm/confirm-destructive';
+import { findEnvironment } from '../../shared/environment-kind';
 import { uiText } from '../../shared/ui-text';
 import { askEditorChoice } from '../editor/editor-choice';
 import { HostConnector } from '../host-connection/host-connector';
@@ -39,6 +40,10 @@ export class WorkspaceActions {
 
   /** Resolves true when the tab was closed; a modified editor asks Save / Don't save / Cancel. */
   async close(tab: WorkspaceTab): Promise<boolean> {
+    if (tab.doc && tab.modified() && tab.doc.environmentDeleted()) {
+      // Its buffer cannot be saved any more: only discard or keep it.
+      return this.closeMany([tab]);
+    }
     if (tab.doc && tab.modified()) {
       const choice = await askEditorChoice(this.dialogs, {
         kind: 'unsaved',
@@ -59,6 +64,11 @@ export class WorkspaceActions {
 
   closeHost(hostId: string): Promise<boolean> {
     return this.closeMany(this.workspace.ofHost(hostId));
+  }
+
+  /** The tabs of the host in one environment (or in none). */
+  closeConnection(hostId: string, environmentId: string | null): Promise<boolean> {
+    return this.closeMany(this.workspace.ofConnection(hostId, environmentId));
   }
 
   /** One question for all the modified editors among `tabs`. */
@@ -105,9 +115,11 @@ export class WorkspaceActions {
     return true;
   }
 
+  /** Every entry acts on the tab's own connection, whatever the active environment is now. */
   menu(tab: WorkspaceTab): TabMenuEntry[] {
-    const host = this.config.findHost(tab.hostId)?.host;
-    if (!host) {
+    const located = this.config.findHost(tab.hostId);
+    const host = located?.host;
+    if (!located || !host) {
       return [
         {
           id: 'tab-menu-close',
@@ -117,19 +129,25 @@ export class WorkspaceActions {
         },
       ];
     }
-    const connected = this.ssh.stateOf(hostTarget(host).connectionId) === 'connected';
+    const env = tab.environmentId;
+    const target = hostTarget(host, located.project, env);
+    const environment = findEnvironment(located.project, env);
+    const who = environment
+      ? uiText('environments.hostIn', { host: host.name, env: environment.name })
+      : host.name;
+    const connected = this.ssh.stateOf(target.connectionId) === 'connected';
     return [
       {
         id: 'tab-menu-new-terminal',
         label: uiText('workspace.menu.newTerminal'),
         icon: '@tui.square-terminal',
-        run: () => void this.launcher.newTerminal(host),
+        run: () => void this.launcher.newTerminal(host, env),
       },
       {
         id: 'tab-menu-files',
         label: uiText('workspace.menu.openFiles'),
         icon: '@tui.folder-open',
-        run: () => void this.launcher.openFiles(host),
+        run: () => void this.launcher.openFiles(host, env),
       },
       ...this.externalEntry(tab, host),
       {
@@ -147,11 +165,11 @@ export class WorkspaceActions {
       },
       {
         id: 'tab-menu-close-host',
-        label: uiText('workspace.menu.closeHost', { host: host.name }),
+        label: uiText('workspace.menu.closeHost', { host: who }),
         icon: '@tui.square-x',
-        run: () => void this.closeHost(host.id),
+        run: () => void this.closeConnection(host.id, env),
       },
-      this.connectionEntry(host, connected),
+      this.connectionEntry(target, who, connected),
       {
         id: 'tab-menu-host',
         label: uiText('workspace.menu.hostPage'),
@@ -173,24 +191,23 @@ export class WorkspaceActions {
         label: uiText('workspace.menu.openExternal'),
         icon: '@tui.external-link',
         disabledReason: tab.modified() ? uiText('workspace.menu.saveFirst') : undefined,
-        run: () => void this.launcher.openExternal(host, path, null),
+        run: () => void this.launcher.openExternal(host, path, null, tab.environmentId),
       },
     ];
   }
 
-  private connectionEntry(host: Host, connected: boolean): TabMenuEntry {
-    const target = hostTarget(host);
+  private connectionEntry(target: ConnectionTarget, who: string, connected: boolean): TabMenuEntry {
     return connected
       ? {
           id: 'tab-menu-disconnect',
-          label: uiText('workspace.menu.disconnect', { host: host.name }),
+          label: uiText('workspace.menu.disconnect', { host: who }),
           icon: '@tui.unplug',
           separated: true,
           run: () => void this.connector.disconnect(target.connectionId),
         }
       : {
           id: 'tab-menu-connect',
-          label: uiText('workspace.menu.connect', { host: host.name }),
+          label: uiText('workspace.menu.connect', { host: who }),
           icon: '@tui.plug',
           separated: true,
           run: () => void this.connector.connect(target),

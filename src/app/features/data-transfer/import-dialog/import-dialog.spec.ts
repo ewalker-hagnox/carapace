@@ -120,7 +120,7 @@ describe('ImportDialog', () => {
       expect(byId('import-row-host')!.querySelector('.negative')!.textContent!.trim()).toBe('3');
       expect(text('import-warning-connections')).toContain('1 connected host is affected');
       expect(text('import-warning-connections')).toContain(
-        'old-1 is deleted or moved to another project. It is disconnected.',
+        'old-1 is deleted, moved to another project or open in a deleted environment. It is disconnected.',
       );
       expect(text('import-warning-connections')).toContain('1 open tab will be closed.');
       expect(text('import-warning-secrets')).toBe(
@@ -223,11 +223,19 @@ describe('ImportDialog', () => {
       {
         host: 'api-1',
         location: ['Payments'],
+        environment: null,
         variable: 'db_pw',
         from: 'deploy@10.0.1.5:22',
         to: 'deploy@10.9.9.9:22',
       },
-      { host: 'web', location: ['Payments'], variable: 'db_pw', from: null, to: 'deploy@web:22' },
+      {
+        host: 'web',
+        location: ['Payments'],
+        environment: 'Prod',
+        variable: 'db_pw',
+        from: null,
+        to: 'deploy@web:22',
+      },
     ];
     const withTargets = () => {
       const p = preview();
@@ -248,7 +256,9 @@ describe('ImportDialog', () => {
       expect(text('import-secrets-warning')).toContain(
         'api-1 will send db_pw to deploy@10.9.9.9:22 instead of deploy@10.0.1.5:22',
       );
-      expect(text('import-secrets-warning')).toContain('web will send db_pw to deploy@web:22');
+      expect(text('import-secrets-warning')).toContain(
+        'web (Prod) will send db_pw to deploy@web:22',
+      );
       expect(ack().checked).toBe(false);
       expect(byId<HTMLButtonElement>('import-submit')!.disabled).toBe(true);
       ack().click();
@@ -303,7 +313,7 @@ describe('ImportDialog', () => {
       expect(byId<HTMLButtonElement>('import-submit')!.disabled).toBe(true);
     });
 
-    it('reads a missing list as empty', async () => {
+    it('shows no warning when no secret goes to a new server', async () => {
       await setup();
       expect(byId('import-secrets-warning')).toBeNull();
       expect(byId<HTMLButtonElement>('import-submit')!.disabled).toBe(false);
@@ -343,9 +353,9 @@ describe('ImportDialog', () => {
       expect(byId('import-undo')).not.toBeNull();
 
       byId('import-open-variables-Payments')!.click();
-      expect(completeWith).toHaveBeenCalledWith(['/projects', 'p1', 'variables']);
+      expect(completeWith).toHaveBeenCalledWith({ commands: ['/projects', 'p1', 'variables'] });
       byId('import-open-variables-global')!.click();
-      expect(completeWith).toHaveBeenCalledWith(['/variables']);
+      expect(completeWith).toHaveBeenCalledWith({ commands: ['/variables'] });
     });
 
     it('asks before a Replace that deletes, and does nothing on Cancel', async () => {
@@ -644,6 +654,58 @@ describe('ImportDialog', () => {
         expect.anything(),
       );
       expect(text('import-error')).toContain('This file is too large');
+    });
+  });
+  describe('environments', () => {
+    const envSecret = (environmentId: string) => ({
+      scope: {
+        kind: 'environment' as const,
+        projectId: 'p1',
+        projectName: 'Payments',
+        environmentId,
+        environmentName: 'Prod',
+      },
+      name: 'db_pw',
+      hostCount: 2,
+    });
+    const withEnvironments = () => {
+      const p = preview();
+      return preview({
+        file: { ...p.file, scope: { kind: 'all' } },
+        plans: {
+          ...p.plans,
+          merge: plan({
+            rows: [row('environment', { added: 1, updated: 1 }), row('host', { added: 1 })],
+            environments: [
+              { project: 'Payments', added: 1, updated: 0, unchanged: 0, removed: 0 },
+              { project: 'Shop', added: 0, updated: 1, unchanged: 0, removed: 0 },
+            ],
+            needsSecret: [envSecret('provisional')],
+          }),
+        },
+      });
+    };
+
+    it('shows environments per project and their secrets to set', async () => {
+      await setup({ kind: 'preview', preview: withEnvironments() });
+      expect(text('import-row-environment')).toBe('Environments 1 1');
+      expect(text('import-row-environment-Payments')).toBe('Payments 1 —');
+      expect(text('import-row-environment-Shop')).toBe('Shop — 1');
+      expect(text('import-needs-secret')).toContain('db_pw (Payments · Prod) — used by 2 hosts');
+    });
+
+    it('links environment secrets to the layer the apply created', async () => {
+      ipc.applyImport.mockResolvedValue(result({ needsSecret: [envSecret('e-real')] }));
+      await setup({ kind: 'preview', preview: withEnvironments() });
+      await submit();
+      expect(text('import-needs-secret')).toContain('db_pw (Payments · Prod) — 2 hosts');
+      const link = byId('import-open-variables-Payments/Prod')!;
+      expect(link.textContent?.trim()).toBe('Open Prod variables in Payments');
+      link.click();
+      expect(completeWith).toHaveBeenCalledWith({
+        commands: ['/projects', 'p1', 'variables'],
+        queryParams: { layer: 'env:e-real' },
+      });
     });
   });
 });

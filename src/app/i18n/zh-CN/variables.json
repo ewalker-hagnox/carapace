@@ -37,14 +37,8 @@
     "secretLabel": "机密值"
   },
   "page": {
-    "notFound": {
-      "title": "未找到项目",
-      "text": "它可能已被删除。请在侧边栏中选择其他项目。",
-      "back": "返回起始页"
-    },
     "projectWins": "主机字段以 {example} 的形式使用它们。项目变量优先于全局变量。",
-    "globalOverride": "主机字段以 {example} 的形式使用它们。项目可以覆盖它们。",
-    "projectTitle": "{name}：变量",
+    "globalOverride": "主机字段以 {example} 的形式使用它们。项目及其环境可以覆盖它们。",
     "globalTitle": "全局变量",
     "projectSection": "项目变量",
     "discard": {
@@ -53,5 +47,54 @@
       "yes": "放弃",
       "no": "继续编辑"
     }
+  },
+  "layers": {
+    "label": "变量层级",
+    "overview": "概览",
+    "project": "项目",
+    "more": "更多（{count}）",
+    "newEnvironment": "新建环境",
+    "active": "当前",
+    "projectTitle": "项目变量",
+    "projectSubtitle": "{project} 的所有主机都使用它们。环境可以覆盖它们。",
+    "kindActive": "{kind} · 当前",
+    "envSubtitle": "{name} 为当前环境时，这里的值对所有主机优先于项目变量和全局变量。",
+    "envSection": "{name} 的变量",
+    "makeActive": "设为当前",
+    "menu": "{name} 的操作",
+    "edit": "编辑…",
+    "duplicate": "复制…",
+    "delete": "删除…"
+  },
+  "hints": {
+    "overridesProject": "覆盖项目值",
+    "overridesGlobal": "覆盖全局值",
+    "overriddenIn": "在 {names} 中被覆盖"
+  },
+  "missing": {
+    "others": "已在其他环境中定义，但此处没有：{names}。",
+    "nowhere": "主机使用了，但没有在任何地方定义：{names}。",
+    "add": "全部添加",
+    "duplicateSecrets": "机密值未被复制。请在此处设置，或在连接时输入。"
+  },
+  "overview": {
+    "intro": "每个环境解析出的值。点击列标题即可编辑该环境。",
+    "table": "各环境的变量",
+    "name": "名称",
+    "global": "全局",
+    "project": "项目",
+    "edit": "编辑 {name} 的变量",
+    "fromProject": "↳ 项目",
+    "fromGlobal": "↳ 全局",
+    "set": "已设置",
+    "notSet": "未设置",
+    "missing": "缺失",
+    "add": "添加",
+    "addLabel": "将 {name} 添加到 {layer}",
+    "none": "—",
+    "conflict": "在 {secret} 中为机密变量，在 {plain} 中为普通变量。密码字段只能在它为机密变量的地方使用它。",
+    "emptyTitle": "暂无变量",
+    "emptyText": "向项目或环境添加变量。",
+    "emptyAdd": "添加到项目"
   }
 }

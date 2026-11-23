@@ -16,6 +16,7 @@ const request: HostTestRequest = {
   },
   projectId: 'p1',
   hostId: null,
+  environmentId: null,
 };
 const prompt: HostKeyPrompt = {
   kind: 'hostKeyPrompt',
@@ -58,13 +59,19 @@ describe('HostTestService', () => {
   it('sends the draft, the scope, the test id and the credential', async () => {
     const credential = { secret: 's3cret', remember: false as const };
     await expect(
-      service.test({ ...request, hostId: 'h1' }, 't1', () => Promise.resolve(false), credential),
+      service.test(
+        { ...request, hostId: 'h1', environmentId: 'e1' },
+        't1',
+        () => Promise.resolve(false),
+        credential,
+      ),
     ).resolves.toEqual(result);
     expect(calls[0].cmd).toBe('test_host');
     expect(calls[0].args).toMatchObject({
       host: request.host,
       projectId: 'p1',
       hostId: 'h1',
+      environmentId: 'e1',
       testId: 't1',
       credential,
     });

@@ -30,6 +30,7 @@ export type EndReason = 'user' | 'lost';
 export interface ConnectionInfo {
   connectionId: string;
   hostId: string;
+  environmentId: string | null;
   state: 'connected';
 }
 

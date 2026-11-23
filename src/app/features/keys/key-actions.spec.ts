@@ -24,7 +24,13 @@ const HOST: Host = {
   username: 'deploy',
   auth: { kind: 'password', password: null },
 };
-const PROJECT: Project = { id: 'p1', name: 'Shop', variables: [] };
+const PROJECT: Project = {
+  id: 'p1',
+  name: 'Shop',
+  variables: [],
+  environments: [],
+  activeEnvironmentId: null,
+};
 const BACKEND: Collection = {
   kind: 'collection',
   id: 'c1',
@@ -82,6 +88,7 @@ describe('KeyActions', () => {
     expect(connector.connect).toHaveBeenCalledWith({
       projectId: 'p1',
       hostId: 'h1',
+      environmentId: null,
       connectionId: 'h1',
     });
     expect(store.deploy).toHaveBeenCalledWith('h1', 'k1');

@@ -20,6 +20,11 @@
       <span class="label">{{ label() }}</span>
     </button>
   </span>
+  @if (current(); as project) {
+    @if (project.environments.length) {
+      <app-env-select [project]="project" />
+    }
+  }
 </span>
 <ng-template #menu>
   <tui-data-list size="s" role="menu" [attr.aria-label]="'shell.projectSelect.menu' | transloco">

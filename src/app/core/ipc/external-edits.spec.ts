@@ -87,6 +87,7 @@ describe('ExternalEditsIpc', () => {
     await expect(ipc.hasUnsynced()).resolves.toBe(true);
     onCall = () => [];
     await ipc.affected({ kind: 'collection', id: 'c1' });
+    await ipc.affected({ kind: 'environment', id: 'env1' });
     await ipc.list();
     expect(calls.map((c) => [c.cmd, c.args])).toEqual([
       ['upload_now', { id: 'e1' }],
@@ -97,6 +98,7 @@ describe('ExternalEditsIpc', () => {
       ['reveal', { id: 'e1' }],
       ['has_unsynced', {}],
       ['edited_affected', { target: { kind: 'collection', id: 'c1' } }],
+      ['edited_affected', { target: { kind: 'environment', id: 'env1' } }],
       ['list_edited', {}],
     ]);
   });

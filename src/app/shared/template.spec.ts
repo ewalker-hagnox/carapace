@@ -130,6 +130,51 @@ describe('template', () => {
   });
 });
 
+describe('environment layer', () => {
+  const project = {
+    variables: [plain('host', 'project.example'), plain('user', 'p')],
+    environments: [
+      { id: 'dev', name: 'Dev', kind: 'development' as const, variables: [plain('host', 'dev')] },
+      { id: 'prod', name: 'Prod', kind: 'production' as const, variables: [secret('pw')] },
+    ],
+    activeEnvironmentId: 'dev',
+  };
+
+  it('resolves the active environment over the project and global levels', () => {
+    const layers = variableLayers([plain('user', 'g'), plain('port', '22')], project);
+    expect(lookupVariable(layers, 'host')?.value).toBe('dev');
+    expect(lookupVariable(layers, 'user')?.value).toBe('p');
+    expect(lookupVariable(layers, 'port')?.value).toBe('22');
+  });
+
+  it('resolves another environment when asked, and none with null', () => {
+    expect(lookupVariable(variableLayers([], project, 'prod'), 'host')?.value).toBe(
+      'project.example',
+    );
+    expect(lookupVariable(variableLayers([], project, null), 'host')?.value).toBe(
+      'project.example',
+    );
+  });
+
+  it('lists secrets of every environment', () => {
+    expect(secretVariableNames([], project)).toEqual(['pw']);
+  });
+
+  it('checks references against the target project active environment', () => {
+    const host: HostInput = {
+      name: 'a',
+      hostname: '${host}',
+      port: '22',
+      username: 'u',
+      auth: { kind: 'password', password: '${pw}' },
+    };
+    expect(undefinedReferences([host], [], project)).toEqual(['pw']);
+    expect(undefinedReferences([host], [], { ...project, activeEnvironmentId: 'prod' })).toEqual(
+      [],
+    );
+  });
+});
+
 describe('Home scope', () => {
   const host: HostInput = {
     name: 'vps',
@@ -143,6 +188,7 @@ describe('Home scope', () => {
     expect(variableLayers([plain('a', '1')], null)).toEqual({
       global: [plain('a', '1')],
       project: [],
+      environment: [],
     });
     expect(secretVariableNames([secret('g')], null)).toEqual(['g']);
   });

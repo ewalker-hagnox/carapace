@@ -11,6 +11,7 @@ import {
   hasDeletions,
   listNames,
   needsSecretLine,
+  secretScopeName,
   nothingToImport,
   replaceConfirmText,
   replaceSubtitle,
@@ -47,8 +48,9 @@ describe('import view', () => {
       columns: ['New', 'Updated', 'Unchanged'],
       rows: [
         {
-          kind: 'collection',
+          testId: 'import-row-collection',
           label: 'Collections',
+          sub: false,
           cells: [
             { value: 2, negative: false },
             { value: 0, negative: false },
@@ -56,8 +58,9 @@ describe('import view', () => {
           ],
         },
         {
-          kind: 'host',
+          testId: 'import-row-host',
           label: 'Hosts',
+          sub: false,
           cells: [
             { value: 4, negative: false },
             { value: 9, negative: false },
@@ -320,6 +323,7 @@ describe('import view', () => {
     expect(
       exportCountsText(t, {
         projects: 3,
+        environments: 0,
         collections: 0,
         hosts: 40,
         variables: 25,
@@ -333,11 +337,12 @@ describe('import view', () => {
     const entry = (i: number) => ({
       host: `h${i}`,
       location: [],
+      environment: null,
       variable: 'pw',
       from: i === 0 ? 'a@old:22' : null,
       to: 'a@new:22',
     });
-    expect(secretsSentLines(t, undefined)).toEqual([]);
+    expect(secretsSentLines(t, [])).toEqual([]);
     const lines = secretsSentLines(
       t,
       Array.from({ length: 12 }, (_, i) => entry(i)),
@@ -346,5 +351,127 @@ describe('import view', () => {
     expect(lines[0]).toBe('h0 will send pw to a@new:22 instead of a@old:22');
     expect(lines[1]).toBe('h1 will send pw to a@new:22');
     expect(lines[10]).toBe('and 2 more');
+  });
+  describe('environments', () => {
+    const envScope = {
+      kind: 'environment' as const,
+      projectId: 'p1',
+      projectName: 'Payments',
+      environmentId: 'e1',
+      environmentName: 'Prod',
+    };
+
+    it('adds the Environments row after Projects, with a line per project when several change', () => {
+      const several = plan({
+        rows: [
+          row('host', { added: 1 }),
+          row('environment', { added: 2, removed: 1 }),
+          row('project', { updated: 2 }),
+        ],
+        environments: [
+          { project: 'Payments', added: 2, updated: 0, unchanged: 1, removed: 0 },
+          { project: 'Shop', added: 0, updated: 0, unchanged: 0, removed: 1 },
+          { project: 'Quiet', added: 0, updated: 0, unchanged: 3, removed: 0 },
+        ],
+      });
+      const view = tableView(t, several, 'replace');
+      expect(view.columns).toEqual(['New', 'Updated', 'Deleted']);
+      expect(view.rows.map((r) => [r.testId, r.label, r.sub])).toEqual([
+        ['import-row-project', 'Projects', false],
+        ['import-row-environment', 'Environments', false],
+        ['import-row-environment-Payments', 'Payments', true],
+        ['import-row-environment-Shop', 'Shop', true],
+        ['import-row-host', 'Hosts', false],
+      ]);
+      expect(view.rows[3].cells).toEqual([
+        { value: 0, negative: false },
+        { value: 0, negative: false },
+        { value: 1, negative: true },
+      ]);
+
+      const one = plan({
+        rows: [row('environment', { added: 2 })],
+        environments: [{ project: 'Payments', added: 2, updated: 0, unchanged: 0, removed: 0 }],
+      });
+      expect(tableView(t, one, 'duplicate').rows.map((r) => r.testId)).toEqual([
+        'import-row-environment',
+      ]);
+    });
+
+    it('locates environments in their project and their variables in the environment', () => {
+      const [env, variable] = detailViews(t, [
+        item({
+          kind: 'environment',
+          name: 'Prod',
+          location: ['Home'],
+          reason: 'same_name',
+          changes: [{ field: 'kind', from: 'staging', to: 'production' }],
+        }),
+        item({
+          kind: 'variable',
+          action: 'remove',
+          name: 'db_pw',
+          location: ['Payments', 'Prod'],
+          reason: 'not_in_file',
+        }),
+      ]);
+      expect(env.testId).toBe('import-item-environment-Prod');
+      expect(env.icon).toBe('@tui.layers');
+      expect(env.location).toBe('Home');
+      expect(env.lines).toEqual(['Kind: Staging → Production', 'Same name as an environment here']);
+      expect(variable.location).toBe('Payments / Prod');
+      expect(variable.badge.label).toBe('Deleted');
+    });
+
+    it('names environment secrets with their project and environment', () => {
+      const entry = { scope: envScope, name: 'db_pw', hostCount: 2 };
+      expect(secretScopeName(t, entry)).toBe('Payments · Prod');
+      expect(needsSecretLine(t, entry)).toBe('db_pw (Payments · Prod) — used by 2 hosts');
+    });
+
+    it('says under which environment a secret goes to a new server', () => {
+      expect(
+        secretsSentLines(t, [
+          {
+            host: 'api-1',
+            location: ['Payments'],
+            environment: 'Prod',
+            variable: 'db_pw',
+            from: 'deploy@old:22',
+            to: 'deploy@new:22',
+          },
+          {
+            host: 'api-1',
+            location: ['Payments'],
+            environment: null,
+            variable: 'db_pw',
+            from: null,
+            to: 'deploy@dev:22',
+          },
+        ]),
+      ).toEqual([
+        'api-1 (Prod) will send db_pw to deploy@new:22 instead of deploy@old:22',
+        'api-1 will send db_pw to deploy@dev:22',
+      ]);
+    });
+
+    it('counts environments in sentences, confirmations and the export toast', () => {
+      const rows = [row('environment', { added: 2, removed: 1 })];
+      expect(summarySentence(t, rows)).toBe('2 environments added, 1 environment deleted.');
+      expect(replaceConfirmText(t, plan({ rows }), '')).toContain(
+        '1 environment will be deleted from this computer',
+      );
+      expect(
+        exportCountsText(t, {
+          projects: 1,
+          environments: 3,
+          collections: 0,
+          hosts: 2,
+          variables: 4,
+          secretVariables: 1,
+          keys: 0,
+        }),
+      ).toBe('1 project · 3 environments · 2 hosts · 4 variables');
+    });
   });
 });

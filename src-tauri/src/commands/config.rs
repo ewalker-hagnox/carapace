@@ -5,14 +5,17 @@ use tauri::State;
 use super::analytics::auth_of;
 use super::error::CommandError;
 use super::resolve::{self, ResolvedView, required};
-use super::secrets::{check_secret, forget_legacy, forget_saved, forget_variables, secret_keys};
-use super::ssh::close_hosts;
+use super::secrets::{
+    check_secret, environment_ids, forget_legacy, forget_saved, forget_variables, secret_keys,
+};
+use super::ssh::{close_environment, close_hosts};
 use crate::analytics::{Analytics, Count, Event, Scope};
 use crate::config::{
-    ConfigStore, HostInput, Moved, Node, Project, Variable, VariableKind, VariableScope,
+    ConfigFile, ConfigStore, Environment, EnvironmentKind, HostInput, Moved, Node, Project,
+    Variable, VariableKind, VariableScope,
 };
 use crate::external::ExternalEdits;
-use crate::secrets::{SecretError, SecretStore, VarKey, fits_keychain};
+use crate::secrets::{SavedKey, SecretError, SecretKind, SecretStore, VarKey, fits_keychain};
 use crate::ssh::SshManager;
 
 type Res<T> = Result<T, CommandError>;
@@ -29,10 +32,22 @@ pub struct VariableView {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct EnvironmentView {
+    pub id: String,
+    pub name: String,
+    pub kind: EnvironmentKind,
+    pub variables: Vec<VariableView>,
+}
+
+/// `environments` in file order; `activeEnvironmentId` is null for no environment.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProjectView {
     pub id: String,
     pub name: String,
     pub variables: Vec<VariableView>,
+    pub environments: Vec<EnvironmentView>,
+    pub active_environment_id: Option<String>,
 }
 
 /// `nodes` serialize as `CollectionView` / `HostView`, discriminated by `kind`; they hold no
@@ -98,11 +113,26 @@ fn views(
         .collect()
 }
 
+fn environment_view(secrets: &SecretStore, e: &Environment) -> EnvironmentView {
+    EnvironmentView {
+        id: e.id.clone(),
+        name: e.name.clone(),
+        kind: e.kind,
+        variables: views(secrets, &e.variables, |n| VarKey::environment(&e.id, n)),
+    }
+}
+
 fn project_view(secrets: &SecretStore, p: &Project) -> ProjectView {
     ProjectView {
         id: p.id.clone(),
         name: p.name.clone(),
         variables: views(secrets, &p.variables, |n| VarKey::project(&p.id, n)),
+        environments: p
+            .environments
+            .iter()
+            .map(|e| environment_view(secrets, e))
+            .collect(),
+        active_environment_id: p.active_environment_id.clone(),
     }
 }
 
@@ -131,6 +161,9 @@ fn scope_key(scope: &VariableScope, name: &str) -> Result<VarKey, SecretError> {
     match scope {
         VariableScope::Global => VarKey::global(name),
         VariableScope::Project { project_id } => VarKey::project(project_id, name),
+        VariableScope::Environment { environment_id, .. } => {
+            VarKey::environment(environment_id, name)
+        }
     }
 }
 
@@ -138,6 +171,7 @@ fn scope_id(scope: &VariableScope) -> &str {
     match scope {
         VariableScope::Global => "global",
         VariableScope::Project { project_id } => project_id,
+        VariableScope::Environment { environment_id, .. } => environment_id,
     }
 }
 
@@ -247,17 +281,39 @@ fn remove_project(
         &p.id,
         &secret_keys(&p.variables, |n| VarKey::project(&p.id, n).ok()),
     );
+    for e in &p.environments {
+        forget_environment_variables(secrets, e);
+    }
+    let envs: Vec<String> = p.environments.iter().map(|e| e.id.clone()).collect();
     for h in &hosts {
-        forget_saved(secrets, &h.id);
+        forget_saved(secrets, &h.id, &envs);
     }
     Ok(hosts.into_iter().map(|h| h.id).collect())
+}
+
+fn forget_environment_variables(secrets: &SecretStore, e: &Environment) {
+    forget_variables(
+        secrets,
+        &e.id,
+        &secret_keys(&e.variables, |n| VarKey::environment(&e.id, n).ok()),
+    );
+}
+
+/// The environments of the project `node_id` is in. Read under the caller's lifecycle lock,
+/// which every store operation of the app takes too, so none can appear before the removal
+/// or move of the node is saved.
+fn node_environments(store: &ConfigStore, node_id: &str) -> Res<Vec<String>> {
+    let config: ConfigFile = store.snapshot()?;
+    let project = config.node(node_id).and_then(Node::project_id);
+    Ok(environment_ids(&config, project))
 }
 
 fn remove_host(store: &ConfigStore, secrets: &SecretStore, host_id: &str) -> Res<Vec<String>> {
     required("hostId", host_id)?;
     let _lifecycle = secrets.lifecycle();
+    let envs = node_environments(store, host_id)?;
     let h = store.delete_host(host_id)?;
-    forget_saved(secrets, &h.id);
+    forget_saved(secrets, &h.id, &envs);
     Ok(vec![h.id])
 }
 
@@ -268,9 +324,10 @@ fn remove_collection(
 ) -> Res<DeletedNodes> {
     required("collectionId", collection_id)?;
     let _lifecycle = secrets.lifecycle();
+    let envs = node_environments(store, collection_id)?;
     let removed = store.delete_collection(collection_id)?;
     for h in &removed.hosts {
-        forget_saved(secrets, &h.id);
+        forget_saved(secrets, &h.id, &envs);
     }
     Ok(DeletedNodes {
         collection_ids: removed.collections.into_iter().map(|c| c.id).collect(),
@@ -288,10 +345,11 @@ fn relocate(
     parent_id: Option<&str>,
 ) -> Res<Moved> {
     let _lifecycle = secrets.lifecycle();
+    let envs = node_environments(store, node_id)?;
     Ok(store.move_node(node_id, project_id, parent_id, |m| {
         if m.scope_changed {
             for h in m.host_ids() {
-                forget_saved(secrets, &h);
+                forget_saved(secrets, &h, &envs);
             }
         }
     })?)
@@ -388,9 +446,10 @@ pub(super) fn set_variables_in(
 ) -> Res<Vec<VariableView>> {
     let saved = save_variables(store, secrets, scope, variables)?;
     analytics.record(Event::VariablesSaved {
+        // The catalogue has no environment scope.
         scope: match scope {
             VariableScope::Global => Scope::Global,
-            VariableScope::Project { .. } => Scope::Project,
+            VariableScope::Project { .. } | VariableScope::Environment { .. } => Scope::Project,
         },
         count: Count::of(saved.len()),
     });
@@ -506,9 +565,144 @@ pub async fn delete_host(
     Ok(())
 }
 
+/// `environmentId` absent or null resolves without environment.
 #[tauri::command]
-pub async fn resolve_host(store: State<'_, ConfigStore>, host_id: String) -> Res<ResolvedView> {
-    resolve::view(&store, &host_id)
+pub async fn resolve_host(
+    store: State<'_, ConfigStore>,
+    host_id: String,
+    environment_id: Option<String>,
+) -> Res<ResolvedView> {
+    let environment_id = optional("environmentId", &environment_id)?;
+    resolve::view(&store, &host_id, environment_id)
+}
+
+/// A new environment: its id is fresh, so the keychain holds no value for its secrets.
+fn fresh_view(e: &Environment) -> EnvironmentView {
+    EnvironmentView {
+        id: e.id.clone(),
+        name: e.name.clone(),
+        kind: e.kind,
+        variables: e
+            .variables
+            .iter()
+            .map(|v| VariableView {
+                name: v.name.clone(),
+                kind: v.kind,
+                value: v.value.clone(),
+                has_value: v.kind == VariableKind::Plain,
+            })
+            .collect(),
+    }
+}
+
+#[tauri::command]
+pub async fn create_environment(
+    store: State<'_, ConfigStore>,
+    project_id: String,
+    name: String,
+    kind: EnvironmentKind,
+) -> Res<EnvironmentView> {
+    required("projectId", &project_id)?;
+    Ok(fresh_view(&store.create_environment(
+        &project_id,
+        &name,
+        kind,
+    )?))
+}
+
+#[tauri::command]
+pub async fn update_environment(
+    store: State<'_, ConfigStore>,
+    secrets: State<'_, SecretStore>,
+    project_id: String,
+    environment_id: String,
+    name: String,
+    kind: EnvironmentKind,
+) -> Res<EnvironmentView> {
+    required("projectId", &project_id)?;
+    required("environmentId", &environment_id)?;
+    let env = store.update_environment(&project_id, &environment_id, &name, kind)?;
+    Ok(environment_view(&secrets, &env))
+}
+
+#[tauri::command]
+pub async fn duplicate_environment(
+    store: State<'_, ConfigStore>,
+    project_id: String,
+    environment_id: String,
+    name: String,
+    kind: EnvironmentKind,
+) -> Res<EnvironmentView> {
+    required("projectId", &project_id)?;
+    required("environmentId", &environment_id)?;
+    Ok(fresh_view(&store.duplicate_environment(
+        &project_id,
+        &environment_id,
+        &name,
+        kind,
+    )?))
+}
+
+/// The config and keychain part of the delete: the environment's secret values and the saved
+/// connection secrets of every host of the project for it. Returns the environment id, whose
+/// connections the caller closes once the locks are released.
+fn remove_environment(
+    store: &ConfigStore,
+    secrets: &SecretStore,
+    project_id: &str,
+    environment_id: &str,
+) -> Res<String> {
+    required("projectId", project_id)?;
+    required("environmentId", environment_id)?;
+    let _lifecycle = secrets.lifecycle();
+    let (env, hosts) = store.delete_environment(project_id, environment_id)?;
+    forget_environment_variables(secrets, &env);
+    for h in &hosts {
+        forget_saved_for(secrets, h, &env.id);
+    }
+    Ok(env.id)
+}
+
+/// Best effort, logged by id only.
+fn forget_saved_for(secrets: &SecretStore, host_id: &str, environment_id: &str) {
+    let Ok(key) = SavedKey::of(host_id, Some(environment_id)) else {
+        return;
+    };
+    for kind in SecretKind::ALL {
+        if secrets.delete_saved(&key, kind).is_err() {
+            log::warn!(
+                "could not delete the saved {kind} of host {host_id} for environment {environment_id} from the keychain"
+            );
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn delete_environment(
+    store: State<'_, ConfigStore>,
+    secrets: State<'_, SecretStore>,
+    ssh: State<'_, SshManager>,
+    edits: State<'_, ExternalEdits>,
+    project_id: String,
+    environment_id: String,
+) -> Res<()> {
+    let env = remove_environment(&store, &secrets, &project_id, &environment_id)?;
+    close_environment(&ssh, &env).await;
+    edits.forget_environment(&env);
+    Ok(())
+}
+
+/// `environmentId` null is "no environment". Open connections keep the environment they were
+/// opened with.
+#[tauri::command]
+pub async fn set_active_environment(
+    store: State<'_, ConfigStore>,
+    project_id: String,
+    environment_id: Option<String>,
+) -> Res<()> {
+    required("projectId", &project_id)?;
+    let environment_id = optional("environmentId", &environment_id)?;
+    Ok(store.set_active_environment(&project_id, environment_id)?)
 }
 
 #[cfg(test)]

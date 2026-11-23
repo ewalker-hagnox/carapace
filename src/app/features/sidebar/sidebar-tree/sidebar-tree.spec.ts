@@ -6,9 +6,16 @@ import { provideTaiga, TuiNotificationService, TuiRoot } from '@taiga-ui/core';
 import { TuiNavigation } from '@taiga-ui/layout';
 import { of } from 'rxjs';
 import { ConfigService } from '../../../core/ipc/config';
-import { collection, fakeConfig, host, project } from '../../../core/ipc/config.fixture';
+import {
+  collection,
+  environment,
+  fakeConfig,
+  host,
+  project,
+} from '../../../core/ipc/config.fixture';
 import { IpcError } from '../../../core/ipc/ipc-error';
 import { SshService } from '../../../core/ipc/ssh';
+import { fakeSsh } from '../../../core/ipc/ssh.fixture';
 import type { ConnectionState } from '../../../core/ipc/ssh.models';
 import { HostConnector } from '../../host-connection/host-connector';
 import { HostLauncher } from '../../host-connection/host-launcher';
@@ -37,7 +44,7 @@ describe('SidebarTree', () => {
   let config: ReturnType<typeof fakeConfig>;
   let fixture: ComponentFixture<Host>;
   const states = signal<Record<string, ConnectionState>>({});
-  const ssh = { states, loadConnections: vi.fn(() => Promise.resolve([])) };
+  const ssh = { ...fakeSsh(states), loadConnections: vi.fn(() => Promise.resolve([])) };
   const connector = { connect: vi.fn(), disconnect: vi.fn() };
   const launcher = { openTerminal: vi.fn(), newTerminal: vi.fn(), openFiles: vi.fn() };
   const actions = {
@@ -505,6 +512,36 @@ describe('SidebarTree', () => {
       expect(byId('new-project')).toBeNull();
       byId('new-host')!.click();
       expect(actions.addHost).toHaveBeenCalledWith({ projectId: 'p1', parentId: null });
+    });
+
+    it('shows the active environment connection, and the others in an icon and the menu', async () => {
+      config.projects.update((list) =>
+        list.map((p) =>
+          p.id === 'p1'
+            ? {
+                ...p,
+                environments: [
+                  environment('dev', 'Dev', 'development'),
+                  environment('prod', 'Prod'),
+                ],
+                activeEnvironmentId: 'prod',
+              }
+            : p,
+        ),
+      );
+      states.set({ 'h4:dev': 'connected' });
+      await settle();
+      expect(byId('status-host-bastion')?.getAttribute('aria-label')).toBe('Not connected');
+      expect(byId('also-open-bastion')?.getAttribute('aria-label')).toBe('Also open in Dev');
+      expect(byId('also-open-api-1')).toBeNull();
+      byId('connect-host-bastion')!.click();
+      expect(connector.connect).toHaveBeenCalledWith(
+        expect.objectContaining({ hostId: 'h4', environmentId: 'prod', connectionId: 'h4:prod' }),
+      );
+      byId('menu-host-bastion')!.click();
+      await settle();
+      byId('menu-disconnect-env-Dev')!.click();
+      expect(connector.disconnect).toHaveBeenCalledWith('h4:dev');
     });
 
     it('leaves the project with Alt+ArrowUp', async () => {

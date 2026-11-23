@@ -1,10 +1,12 @@
-import type { ConfigNode, Host, Project } from '../../core/ipc/config.models';
+import type { ConfigNode, EnvironmentView, Host, Project } from '../../core/ipc/config.models';
+import type { DeletedEnvironment } from '../../shared/deleted-environments/deleted-environments';
+import { environmentLabel, findEnvironment } from '../../shared/environment-kind';
 import { ancestors } from '../project-tree/node-tree';
 import { uiText } from '../../shared/ui-text';
 import { statusWord } from './tab-status';
 import type { WorkspaceTab } from './workspace';
 
-/** The number of a terminal tab, from its key `terminal:{hostId}:{n}`. */
+/** The number of a terminal tab, from its key `terminal:{hostId}:{env}:{n}`. */
 export function terminalNumber(tab: WorkspaceTab): string | null {
   return tab.kind === 'terminal' ? (/:(\d+)$/.exec(tab.key)?.[1] ?? null) : null;
 }
@@ -23,9 +25,13 @@ export interface TabTitle {
   readonly path: string;
   readonly host: string;
   readonly label: string;
+  /** The environment of the tab's connection, null for none (or when it no longer exists). */
+  readonly environment: EnvironmentView | null;
+  /** The tab's environment when it was deleted while the tab was open. */
+  readonly deletedEnvironment: DeletedEnvironment | null;
   /** `{path} / {host} · {label}`. */
   readonly title: string;
-  /** Scope, path, title, status word, and for editors `host:/path`. */
+  /** Scope, path, title, environment, status word, and for editors `host:/path`. */
   readonly hint: string;
   /** Hint plus modified / read-only. */
   readonly aria: string;
@@ -42,6 +48,7 @@ export function tabTitles(
   hosts: readonly Host[],
   projects: readonly Project[],
   nodes: readonly ConfigNode[],
+  deleted: ReadonlyMap<string, DeletedEnvironment> = new Map(),
 ): ReadonlyMap<string, TabTitle> {
   const byId = new Map(hosts.map((h) => [h.id, h]));
   const editorNames = new Map<string, number>();
@@ -65,14 +72,26 @@ export function tabTitles(
           .join(' / ')
       : '';
     const title = `${path ? `${path} / ` : ''}${hostName} · ${label}`;
+    const project = host?.projectId ? projects.find((p) => p.id === host.projectId) : null;
     const scope = !host
       ? ''
       : host.projectId
-        ? (projects.find((p) => p.id === host.projectId)?.name ??
-          uiText('workspace.tab.unknownProject'))
+        ? (project?.name ?? uiText('workspace.tab.unknownProject'))
         : uiText('common.home');
+    const environment = findEnvironment(project, tab.environmentId);
+    const gone = (!environment && tab.environmentId && deleted.get(tab.environmentId)) || null;
+    // "No environment" only where the project has environments: elsewhere it says nothing. A
+    // deleted environment is not "none": the tab still names it.
+    const envText = environment
+      ? environmentLabel(environment)
+      : gone
+        ? uiText('environments.marker.deleted', { name: gone.name })
+        : !tab.environmentId && project?.environments.length
+          ? uiText('environments.none')
+          : '';
     const where = tab.path ? `, ${hostName}:${tab.path}` : '';
-    const hint = `${scope ? `${scope} / ` : ''}${title} — ${statusWord(tab.status())}${where}`;
+    const status = statusWord(tab.status());
+    const hint = `${scope ? `${scope} / ` : ''}${title}${envText ? ` — ${envText}` : ''} — ${status}${where}`;
     const extra = [
       tab.modified() ? uiText('workspace.tab.modified') : '',
       tab.readOnly() ? uiText('workspace.tab.readOnly') : '',
@@ -80,7 +99,16 @@ export function tabTitles(
       .filter(Boolean)
       .map((part) => `, ${part}`)
       .join('');
-    titles.set(tab.id, { path, host: hostName, label, title, hint, aria: `${hint}${extra}` });
+    titles.set(tab.id, {
+      path,
+      host: hostName,
+      label,
+      environment,
+      deletedEnvironment: gone,
+      title,
+      hint,
+      aria: `${hint}${extra}`,
+    });
   }
   return titles;
 }

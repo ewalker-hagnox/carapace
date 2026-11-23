@@ -3,6 +3,8 @@ import type {
   Collection,
   ConfigNode,
   DeletedNodes,
+  EnvironmentKind,
+  EnvironmentView,
   Host,
   MoveResult,
   Project,
@@ -10,7 +12,16 @@ import type {
 } from './config.models';
 
 export function project(id: string, name: string, extra: Partial<Project> = {}): Project {
-  return { id, name, variables: [], ...extra };
+  return { id, name, variables: [], environments: [], activeEnvironmentId: null, ...extra };
+}
+
+export function environment(
+  id: string,
+  name: string,
+  kind: EnvironmentKind = 'other',
+  variables: VariableView[] = [],
+): EnvironmentView {
+  return { id, name, kind, variables };
 }
 
 export function collection(
@@ -83,6 +94,12 @@ export function fakeConfig() {
       Promise.resolve({ collectionIds: [], hostIds: [] }),
     deleteHost: (): Promise<void> => Promise.resolve(),
     moveNode: (): Promise<MoveResult> => Promise.resolve({ nodes: [], scopeChanged: false }),
+    setActiveEnvironment: (projectId: string, environmentId: string | null): Promise<void> => {
+      projects.update((list) =>
+        list.map((p) => (p.id === projectId ? { ...p, activeEnvironmentId: environmentId } : p)),
+      );
+      return Promise.resolve();
+    },
   };
 }
 

@@ -9,6 +9,7 @@ import { AppSettings } from '../../../core/ipc/app-settings';
 import { SshService } from '../../../core/ipc/ssh';
 import type { ConnectionState, EndReason } from '../../../core/ipc/ssh.models';
 import { Settings } from '../../../core/settings/settings';
+import { DeletedEnvironments } from '../../../shared/deleted-environments/deleted-environments';
 import { TerminalIpc, type TerminalEvent } from '../../../core/ipc/terminal';
 import { HostConnector } from '../../host-connection/host-connector';
 import { FakeXtermFactory } from '../fake-xterm';
@@ -163,6 +164,24 @@ describe('TerminalPanel', () => {
     await settle();
     expect(byId('terminal-ended')?.textContent).toContain('Connection lost.');
     expect(byId('terminal-ended')?.getAttribute('data-appearance')).toBe('warning');
+  });
+
+  it('names a deleted environment in the banner and offers no Reopen', async () => {
+    const tab = await sessions.open('h1:e1');
+    fixture = TestBed.createComponent(TerminalPanel);
+    fixture.componentRef.setInput('tab', tab!);
+    fixture.componentRef.setInput('target', connectionTarget('p1', 'h1', 'e1'));
+    await settle();
+    TestBed.inject(DeletedEnvironments).add('e1', { name: 'Prod', kind: 'production' });
+    endReasons.set({ 'h1:e1': 'lost' });
+    emits[0]({ kind: 'closed', reason: 'closed' });
+    await settle();
+    expect(byId('terminal-ended')?.textContent?.trim()).toBe(
+      'Session ended: environment “Prod” was deleted.',
+    );
+    expect(byId('terminal-ended')?.getAttribute('data-appearance')).toBe('neutral');
+    expect(byId('terminal-reopen')).toBeNull();
+    expect(connector.connect).not.toHaveBeenCalled();
   });
 
   it('does not reopen when the connection does not succeed', async () => {

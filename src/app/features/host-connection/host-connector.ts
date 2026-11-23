@@ -1,6 +1,7 @@
 import { inject, Service } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
 import { TuiNotificationService } from '@taiga-ui/core';
+import { PolymorpheusComponent } from '@taiga-ui/polymorpheus';
 import { ConfigService } from '../../core/ipc/config';
 import type { Host } from '../../core/ipc/config.models';
 import type { ConnectionTarget } from '../../core/ipc/connection';
@@ -10,7 +11,14 @@ import type { Credential, HostKeyChanged } from '../../core/ipc/ssh.models';
 import type { CredentialDialogData } from '../credential-dialog/credential-dialog';
 import { CredentialPrompter } from '../credential-dialog/credential-prompter';
 import { HostKeyPrompter } from '../host-key-dialog/host-key-prompter';
+import { environmentLayer, EnvironmentActions } from '../environments/environment-actions';
+import { findEnvironment } from '../../shared/environment-kind';
+import { uiText } from '../../shared/ui-text';
+import type { MissingVariablesData } from './missing-variables/missing-variables';
 import { missingVariableNames, notifyError } from '../../shared/save-error';
+
+/** A blocking error the user acts on (the link opens the variables): it stays until closed. */
+const MISSING_TOAST = { appearance: 'negative', autoClose: 0, closable: true } as const;
 
 interface Subjects {
   readonly address: string;
@@ -26,6 +34,7 @@ export class HostConnector {
   private readonly config = inject(ConfigService);
   private readonly alerts = inject(TuiNotificationService);
   private readonly transloco = inject(TranslocoService);
+  private readonly environments = inject(EnvironmentActions);
 
   async connect(target: ConnectionTarget): Promise<void> {
     const handlers: ConnectHandlers = {
@@ -43,7 +52,7 @@ export class HostConnector {
         const prompt = await this.credentialPrompt(target, err);
         if (!prompt) {
           if (!(err instanceof IpcError && err.code === 'host_key_changed')) {
-            this.notifyConnectError(err);
+            void this.notifyConnectError(target, err);
           }
           return;
         }
@@ -55,12 +64,17 @@ export class HostConnector {
     }
   }
 
-  private notifyConnectError(err: unknown): void {
+  private async notifyConnectError(target: ConnectionTarget, err: unknown): Promise<void> {
     const missing = missingVariableNames(err);
+    const project = target.projectId ? this.config.findProject(target.projectId) : null;
+    if (missing && project) {
+      await this.notifyMissing(project.id, findEnvironment(project, target.environmentId), missing);
+      return;
+    }
     if (missing) {
       const label = this.transloco.translate('hostConnection.missingVariables');
       const body = this.transloco.translate('common.error.missingVariables', missing);
-      this.alerts.open(body, { label, appearance: 'negative' }).subscribe();
+      this.alerts.open(body, { label, ...MISSING_TOAST }).subscribe();
       return;
     }
     const generic = err instanceof IpcError && err.code === 'missing_variables';
@@ -71,6 +85,40 @@ export class HostConnector {
         generic ? 'hostConnection.missingVariables' : 'hostConnection.connectionFailed',
       ),
     );
+  }
+
+  /** The toast links to the layer the variables are missing from, with them ready to add. */
+  private async notifyMissing(
+    projectId: string,
+    environment: { id: string; name: string } | null,
+    missing: { names: string; count: number },
+  ): Promise<void> {
+    const names = missing.names.split(',').map((name) => name.trim());
+    const env = environment?.name;
+    const data: MissingVariablesData = {
+      text: env
+        ? uiText('environments.missing.bodyIn', { ...missing, env })
+        : this.transloco.translate('common.error.missingVariables', missing),
+      link: env
+        ? uiText('environments.missing.openIn', { env })
+        : uiText('environments.missing.openProject'),
+      open: () =>
+        void this.environments.openVariables(
+          projectId,
+          environment ? environmentLayer(environment.id) : 'project',
+          names,
+        ),
+    };
+    const { MissingVariables } = await import('./missing-variables/missing-variables');
+    this.alerts
+      .open(new PolymorpheusComponent(MissingVariables), {
+        label: env
+          ? uiText('environments.missing.titleIn', { env })
+          : this.transloco.translate('hostConnection.missingVariables'),
+        ...MISSING_TOAST,
+        data,
+      })
+      .subscribe();
   }
 
   async disconnect(connectionId: string): Promise<void> {
@@ -117,7 +165,7 @@ export class HostConnector {
   private async subjects(target: ConnectionTarget, host: Host): Promise<Subjects> {
     const keyPath = host.auth.kind === 'key' ? host.auth.keyPath : '';
     try {
-      const r = await this.config.resolveHost(target.hostId);
+      const r = await this.config.resolveHost(target.hostId, target.environmentId);
       const address = `${r.username ?? host.username}@${r.hostname ?? host.hostname}:${r.port ?? host.port}`;
       return { address, keyPath: r.keyPath ?? keyPath };
     } catch {

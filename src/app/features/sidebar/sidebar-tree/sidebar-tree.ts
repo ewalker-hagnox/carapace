@@ -20,6 +20,7 @@ import {
   TuiDropdownContext,
   TuiDropdownDirective,
   TuiHint,
+  TuiIcon,
   TuiLoader,
   TuiNotificationService,
   TuiTitle,
@@ -43,6 +44,7 @@ import { HostLauncher } from '../../host-connection/host-launcher';
 import { MoveLauncher } from '../../project-tree/move-launcher';
 import { ancestors, type Container, type TreeItem } from '../../project-tree/node-tree';
 import { ProjectActions } from '../../project-tree/project-actions';
+import { otherConnections, type OtherConnection } from '../../../shared/other-connections';
 import { errorText, notifyError } from '../../../shared/save-error';
 import { uiText } from '../../../shared/ui-text';
 import { isTreeKey, treeKeyAction, type VisibleRow } from '../../project-tree/tree-keys';
@@ -92,6 +94,7 @@ export function projectKey(projectId: string): string {
     TuiDataList,
     TuiDropdown,
     TuiHint,
+    TuiIcon,
     TuiLoader,
     TuiNavigation,
     TuiStatus,
@@ -167,7 +170,7 @@ export class SidebarTree implements OnInit {
 
   /** Projects at Home, with "2 open connections" when they have some. */
   protected readonly projectRows = computed(() => {
-    const counts = connectedCounts(this.config.hosts(), this.ssh.states());
+    const counts = connectedCounts(this.config.hosts(), this.ssh.connected());
     return this.filter.visibleProjects().map((project) => {
       const open = counts.get(project.id) ?? 0;
       return {
@@ -327,6 +330,12 @@ export class SidebarTree implements OnInit {
             run: () => void this.launcher.openFiles(host),
           },
           connection,
+          ...this.others(host).map((other): MenuEntry => ({
+            id: `menu-disconnect-env-${other.key}`,
+            label: uiText('environments.disconnectIn', { env: other.name }),
+            icon: '@tui.unplug',
+            run: () => void this.connector.disconnect(other.connectionId),
+          })),
           rename,
           move,
           remove,
@@ -456,7 +465,24 @@ export class SidebarTree implements OnInit {
   }
 
   private target(host: Host): ConnectionTarget {
-    return hostTarget(host);
+    return hostTarget(host, host.projectId ? this.config.findProject(host.projectId) : null);
+  }
+
+  /** Open connections of the host in other environments than the active one. */
+  protected others(host: Host): OtherConnection[] {
+    const project = host.projectId ? this.config.findProject(host.projectId) : null;
+    return otherConnections(
+      this.ssh.connectionsOf(host.id),
+      project,
+      this.target(host).environmentId,
+    );
+  }
+
+  protected alsoOpen(host: Host): string | null {
+    const others = this.others(host);
+    return others.length
+      ? uiText('environments.alsoOpen', { envs: others.map((o) => o.name).join(', ') })
+      : null;
   }
 
   private connectionState(host: Host): ConnectionState {

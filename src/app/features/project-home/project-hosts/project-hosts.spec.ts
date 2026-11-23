@@ -5,6 +5,7 @@ import { provideTaiga, TuiRoot } from '@taiga-ui/core';
 import { ConfigService } from '../../../core/ipc/config';
 import { collection, fakeConfig, host, project } from '../../../core/ipc/config.fixture';
 import { SshService } from '../../../core/ipc/ssh';
+import { fakeSsh } from '../../../core/ipc/ssh.fixture';
 import type { ConnectionState } from '../../../core/ipc/ssh.models';
 import { HostConnector } from '../../host-connection/host-connector';
 import { HostLauncher } from '../../host-connection/host-launcher';
@@ -71,7 +72,7 @@ describe('ProjectHosts', () => {
         provideTaiga(),
         provideRouter([]),
         { provide: ConfigService, useValue: config },
-        { provide: SshService, useValue: { states } },
+        { provide: SshService, useValue: fakeSsh(states) },
         { provide: HostConnector, useValue: { connect: vi.fn(), disconnect: vi.fn() } },
         { provide: HostLauncher, useValue: launcher },
         { provide: ProjectActions, useValue: actions },

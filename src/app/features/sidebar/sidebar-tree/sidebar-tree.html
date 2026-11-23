@@ -257,6 +257,16 @@
             ></span>
           }
           <span class="label" tuiHintOverflow>{{ host.name }}</span>
+          @if (alsoOpen(host); as also) {
+            <tui-icon
+              icon="@tui.layers"
+              role="img"
+              class="also"
+              [attr.aria-label]="also"
+              [attr.data-testid]="'also-open-' + host.name"
+              [tuiHint]="also"
+            />
+          }
         </a>
         <span class="actions">
           @let connected = isConnected(host);

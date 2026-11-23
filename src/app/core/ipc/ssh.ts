@@ -17,10 +17,24 @@ export interface ConnectHandlers {
   changed: (event: HostKeyChanged) => void;
 }
 
-/** Connection states keyed by connection id (the host id). */
+/** Which host and environment a connection id stands for. */
+export interface ConnectionOwner {
+  readonly hostId: string;
+  readonly environmentId: string | null;
+}
+
+/** One connection of a host, in one environment or none. */
+export interface HostConnection extends ConnectionOwner {
+  readonly connectionId: string;
+  readonly state: ConnectionState;
+}
+
+/** Connection states keyed by connection id: one per (host, environment or none). */
 @Service()
 export class SshService {
   private readonly _states = signal<Readonly<Record<string, ConnectionState>>>({});
+
+  private readonly _owners = signal<Readonly<Record<string, ConnectionOwner>>>({});
 
   private readonly _endReasons = signal<Readonly<Record<string, EndReason>>>({});
 
@@ -28,8 +42,33 @@ export class SshService {
   /** Set once a connection closed, cleared when it opens again. */
   readonly endReasons = this._endReasons.asReadonly();
 
+  /** Every connection id ever seen, with its host and environment. */
+  readonly owners = this._owners.asReadonly();
+
   stateOf(connectionId: string): ConnectionState {
     return this._states()[connectionId] ?? 'idle';
+  }
+
+  /** The host's known connections (any state), in no particular order. */
+  connectionsOf(hostId: string): HostConnection[] {
+    return this.all().filter((c) => c.hostId === hostId);
+  }
+
+  /** Open connections of every host and environment. */
+  connected(): HostConnection[] {
+    return this.all().filter((c) => c.state === 'connected');
+  }
+
+  private all(): HostConnection[] {
+    const owners = this._owners();
+    const states = this._states();
+    const ids = new Set([...Object.keys(owners), ...Object.keys(states)]);
+    // An id never seen with its owner is a connection without environment: its id is the host id.
+    return [...ids].map((connectionId) => ({
+      connectionId,
+      ...(owners[connectionId] ?? { hostId: connectionId, environmentId: null }),
+      state: states[connectionId] ?? 'idle',
+    }));
   }
 
   async connect(
@@ -38,6 +77,7 @@ export class SshService {
     credential?: Credential,
   ): Promise<ConnectionInfo> {
     const id = target.connectionId;
+    this.own(id, { hostId: target.hostId, environmentId: target.environmentId });
     this.setEndReason(id, null);
     this.setState(id, 'connecting');
     const onEvent = new Channel<ConnectEvent>();
@@ -54,6 +94,7 @@ export class SshService {
     try {
       const info = await invokeCommand<ConnectionInfo>('connect_host', {
         hostId: target.hostId,
+        environmentId: target.environmentId,
         onEvent,
         credential: credential ?? null,
       });
@@ -86,6 +127,12 @@ export class SshService {
 
   async loadConnections(): Promise<ConnectionInfo[]> {
     const list = await invokeCommand<ConnectionInfo[]>('list_connections');
+    for (const info of list) {
+      this.own(info.connectionId, {
+        hostId: info.hostId,
+        environmentId: info.environmentId ?? null,
+      });
+    }
     this._states.update((states) => {
       const next = { ...states };
       for (const { connectionId, state } of list) {
@@ -122,6 +169,13 @@ export class SshService {
       }
       return next;
     });
+  }
+
+  private own(connectionId: string, owner: ConnectionOwner): void {
+    const known = this._owners()[connectionId];
+    if (known?.hostId !== owner.hostId || known.environmentId !== owner.environmentId) {
+      this._owners.update((owners) => ({ ...owners, [connectionId]: owner }));
+    }
   }
 
   private setState(connectionId: string, state: ConnectionState): void {

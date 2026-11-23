@@ -59,8 +59,10 @@ export class TabPage {
     if (!tab) {
       return null;
     }
-    const host = this.config.findHost(tab.hostId)?.host;
-    return host ? hostTarget(host) : connectionTarget(null, tab.hostId);
+    const located = this.config.findHost(tab.hostId);
+    return located
+      ? hostTarget(located.host, located.project, tab.environmentId)
+      : connectionTarget(null, tab.hostId, tab.environmentId);
   });
 
   constructor() {

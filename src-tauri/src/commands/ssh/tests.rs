@@ -70,13 +70,14 @@ fn pw_ref() -> AuthMethod {
 #[test]
 fn target_is_keyed_by_host() {
     let w = world(pw_ref());
-    let t = resolve::target(&w.store, &w.host).unwrap();
+    let t = resolve::target(&w.store, &w.host, None).unwrap();
     assert_eq!(
         t,
         Target {
             connection_id: w.host.clone(),
             host_id: w.host.clone(),
             project_id: Some(w.project.clone()),
+            environment_id: None,
             saved: Some(SavedKey::new(&w.host).unwrap()),
             hostname: "127.0.0.1".into(),
             port: 2223,
@@ -105,7 +106,7 @@ fn missing_variables_fail_before_connecting() {
         },
         &[],
     );
-    let err = resolve::target(&w.store, &w.host).unwrap_err();
+    let err = resolve::target(&w.store, &w.host, None).unwrap_err();
     assert_eq!(err.code, "missing_variables");
     assert_eq!(err.message, "missing variables: host, port, pw");
 }
@@ -120,7 +121,7 @@ fn secret_variable_in_a_plain_field_is_invalid_input() {
         },
         &[("host", ""), ("port", "2223")],
     );
-    let err = resolve::target(&w.store, &w.host).unwrap_err();
+    let err = resolve::target(&w.store, &w.host, None).unwrap_err();
     assert_eq!(err.code, "invalid_input");
     assert_eq!(
         err.message,
@@ -131,7 +132,7 @@ fn secret_variable_in_a_plain_field_is_invalid_input() {
 #[test]
 fn unknown_ids_are_not_found() {
     let w = world(AuthMethod::Agent);
-    let code = |h: &str| resolve::target(&w.store, h).unwrap_err().code;
+    let code = |h: &str| resolve::target(&w.store, h, None).unwrap_err().code;
     assert_eq!(code("nope"), "not_found");
     assert_eq!(code(""), "invalid_input");
     assert_eq!(code(" "), "invalid_input");
@@ -155,7 +156,7 @@ fn home_host_resolves_with_global_variables_only() {
         )
         .unwrap()
         .id;
-    let err = resolve::target(&w.store, &home).unwrap_err();
+    let err = resolve::target(&w.store, &home, None).unwrap_err();
     assert_eq!(err.message, "missing variables: host, port, pw");
     set(
         &w.store,
@@ -167,7 +168,7 @@ fn home_host_resolves_with_global_variables_only() {
             ("pw", ""),
         ],
     );
-    let t = resolve::target(&w.store, &home).unwrap();
+    let t = resolve::target(&w.store, &home, None).unwrap();
     assert_eq!(t.connection_id, home);
     assert_eq!((t.hostname.as_str(), t.port), ("10.0.0.1", 2200));
     assert_eq!(t.project_id, None);
@@ -183,8 +184,8 @@ fn home_host_resolves_with_global_variables_only() {
 #[test]
 fn a_changed_variable_makes_the_target_stale() {
     let w = world(pw_ref());
-    let t = resolve::target(&w.store, &w.host).unwrap();
-    let current = || resolve::target(&w.store, &w.host).is_ok_and(|now| now == t);
+    let t = resolve::target(&w.store, &w.host, None).unwrap();
+    let current = || resolve::target(&w.store, &w.host, None).is_ok_and(|now| now == t);
     assert!(current());
     let project = || VariableScope::Project {
         project_id: w.project.clone(),
@@ -229,7 +230,8 @@ fn draft(auth: AuthMethod) -> HostInput {
 #[test]
 fn draft_resolves_in_its_scope_and_saved_secrets_need_the_host() {
     let w = world(pw_ref());
-    let t = resolve::draft_target(&w.store, &draft(pw_ref()), Some(&w.project), None).unwrap();
+    let t =
+        resolve::draft_target(&w.store, &draft(pw_ref()), Some(&w.project), None, None).unwrap();
     assert_eq!(
         (t.hostname.as_str(), t.port, t.username.as_str()),
         ("127.0.0.1", 2223, "carapace")
@@ -243,14 +245,21 @@ fn draft_resolves_in_its_scope_and_saved_secrets_need_the_host() {
         }
     );
 
-    let edited =
-        resolve::draft_target(&w.store, &draft(pw_ref()), Some(&w.project), Some(&w.host)).unwrap();
+    let edited = resolve::draft_target(
+        &w.store,
+        &draft(pw_ref()),
+        Some(&w.project),
+        Some(&w.host),
+        None,
+    )
+    .unwrap();
     assert_eq!(edited.saved, Some(SavedKey::new(&w.host).unwrap()));
     assert_eq!(edited.host_id, w.host);
 
     let mut changed = draft(AuthMethod::Agent);
     changed.port = "2200".into();
-    let t = resolve::draft_target(&w.store, &changed, Some(&w.project), Some(&w.host)).unwrap();
+    let t =
+        resolve::draft_target(&w.store, &changed, Some(&w.project), Some(&w.host), None).unwrap();
     assert_eq!(
         (t.port, t.auth),
         (2200, TargetAuth::Agent),
@@ -262,7 +271,7 @@ fn draft_resolves_in_its_scope_and_saved_secrets_need_the_host() {
 fn draft_errors_match_create_and_connect() {
     let w = world(pw_ref());
     let code = |d: &HostInput, p: Option<&str>, h: Option<&str>| {
-        resolve::draft_target(&w.store, d, p, h).unwrap_err()
+        resolve::draft_target(&w.store, d, p, h, None).unwrap_err()
     };
     let home = code(&draft(pw_ref()), None, None);
     assert_eq!(
@@ -321,12 +330,17 @@ mod test_command {
         credential: Option<Credential>,
     ) -> CommandError {
         let emit: Emit = Arc::new(|_| {});
+        let d = draft(AuthMethod::Agent);
+        let (project, host) = (project.map(str::to_owned), host.map(str::to_owned));
         run_test(
             &w.store,
             ssh,
-            &draft(AuthMethod::Agent),
-            &project.map(str::to_owned),
-            &host.map(str::to_owned),
+            &Draft {
+                host: &d,
+                project_id: &project,
+                host_id: &host,
+                environment_id: &None,
+            },
             test_id,
             emit,
             credential,
@@ -424,13 +438,17 @@ mod test_registration {
         let ssh = isolated_manager(dir.path());
         let ticket = ssh.start_test("t").unwrap();
         ssh.cancel_test("t").unwrap();
+        let d = draft(AuthMethod::Agent);
         let e = test_with(
             ticket,
             &w.store,
             &ssh,
-            &draft(AuthMethod::Agent),
-            &Some(w.project.clone()),
-            &None,
+            &Draft {
+                host: &d,
+                project_id: &Some(w.project.clone()),
+                host_id: &None,
+                environment_id: &None,
+            },
             quiet(),
             None,
         )
@@ -448,11 +466,17 @@ mod test_registration {
         let held: Vec<_> = (0..4)
             .map(|i| ssh.start_test(&format!("t{i}")).unwrap())
             .collect();
-        let agent = draft(AuthMethod::Agent);
+        let d = draft(AuthMethod::Agent);
         let (none, no_host) = (None, None);
-        let dup = run_test(&w.store, &ssh, &agent, &none, &no_host, "t0", quiet(), None).await;
+        let agent = Draft {
+            host: &d,
+            project_id: &none,
+            host_id: &no_host,
+            environment_id: &None,
+        };
+        let dup = run_test(&w.store, &ssh, &agent, "t0", quiet(), None).await;
         assert_eq!(dup.unwrap_err().code, "invalid_input");
-        let busy = run_test(&w.store, &ssh, &agent, &none, &no_host, "t9", quiet(), None)
+        let busy = run_test(&w.store, &ssh, &agent, "t9", quiet(), None)
             .await
             .unwrap_err();
         assert_eq!(
@@ -460,7 +484,7 @@ mod test_registration {
             ("busy", "too many connection tests are running")
         );
         drop(held);
-        let after = run_test(&w.store, &ssh, &agent, &none, &no_host, "t9", quiet(), None).await;
+        let after = run_test(&w.store, &ssh, &agent, "t9", quiet(), None).await;
         assert_eq!(after.unwrap_err().code, "missing_variables");
     }
 }
@@ -511,7 +535,17 @@ mod analytics_events {
         let w = world(pw_ref());
         on_port(&w, server.port);
         let a = Analytics::granted_for_tests();
-        let run = |credential| connect_in(&w.store, &ssh.manager, &a, &w.host, credential, quiet());
+        let run = |credential| {
+            connect_in(
+                &w.store,
+                &ssh.manager,
+                &a,
+                &w.host,
+                None,
+                credential,
+                quiet(),
+            )
+        };
 
         assert_eq!(run(None).await.unwrap_err().code, "secret_required");
         assert_eq!(run(typed("wrong")).await.unwrap_err().code, "auth_failed");
@@ -600,7 +634,7 @@ mod analytics_events {
         let w = world(pw_ref());
         on_port(&w, 1);
         let a = Analytics::granted_for_tests();
-        let e = connect_in(&w.store, &ssh, &a, &w.host, typed("x"), quiet())
+        let e = connect_in(&w.store, &ssh, &a, &w.host, None, typed("x"), quiet())
             .await
             .unwrap_err();
         assert_eq!(e.code, "network");
@@ -611,12 +645,12 @@ mod analytics_events {
             },
             &[("port", "1")],
         );
-        let e = connect_in(&w.store, &ssh, &a, &w.host, None, quiet())
+        let e = connect_in(&w.store, &ssh, &a, &w.host, None, None, quiet())
             .await
             .unwrap_err();
         assert_eq!(e.code, "missing_variables");
         assert!(
-            connect_in(&w.store, &ssh, &a, "unknown-host", None, quiet())
+            connect_in(&w.store, &ssh, &a, "unknown-host", None, None, quiet())
                 .await
                 .is_err()
         );
@@ -644,18 +678,14 @@ mod analytics_events {
         let a = Analytics::granted_for_tests();
         let project = Some(w.project.clone());
         let host = draft(pw_ref());
+        let d = Draft {
+            host: &host,
+            project_id: &project,
+            host_id: &None,
+            environment_id: &None,
+        };
         let run = |credential, id: &'static str| {
-            test_observed(
-                &w.store,
-                &ssh.manager,
-                &a,
-                &host,
-                &project,
-                &None,
-                id,
-                quiet(),
-                credential,
-            )
+            test_observed(&w.store, &ssh.manager, &a, &d, id, quiet(), credential)
         };
         assert_eq!(run(None, "t1").await.unwrap_err().code, "secret_required");
         run(typed(SERVER_PASSWORD), "t2").await.unwrap();
@@ -698,6 +728,7 @@ mod analytics_events {
             &ssh.manager,
             &a,
             &w.host,
+            None,
             typed(SERVER_PASSWORD),
             quiet(),
         )
@@ -720,5 +751,213 @@ fn host_test_attempts_are_keyed_by_saved_hosts_only() {
     let long = "x".repeat(MAX_TEST_ID_CHARS + 1);
     for bad in ["", "  ", "not-a-host", long.as_str(), w.project.as_str()] {
         assert_eq!(key(Some(bad)), None, "{bad}");
+    }
+}
+
+mod environments {
+    use std::sync::Arc;
+
+    use secrecy::SecretString;
+
+    use super::*;
+    use crate::config::EnvironmentKind;
+    use crate::ssh::Emit;
+    use crate::ssh::test_server::{SERVER_PASSWORD, manager_for, start_server};
+
+    fn env(w: &World, name: &str, vars: &[(&str, &str)]) -> String {
+        let e = w
+            .store
+            .create_environment(&w.project, name, EnvironmentKind::Other)
+            .unwrap()
+            .id;
+        set(
+            &w.store,
+            VariableScope::Environment {
+                project_id: w.project.clone(),
+                environment_id: e.clone(),
+            },
+            vars,
+        );
+        e
+    }
+
+    #[test]
+    fn a_target_is_keyed_by_host_and_environment() {
+        let w = world(pw_ref());
+        let e = env(&w, "Prod", &[("host", "10.0.0.1"), ("pw", "")]);
+        let none = resolve::target(&w.store, &w.host, None).unwrap();
+        assert_eq!(none.connection_id, w.host);
+        assert_eq!(none.environment_id, None);
+        assert_eq!(none.saved, Some(SavedKey::new(&w.host).unwrap()));
+
+        let t = resolve::target(&w.store, &w.host, Some(&e)).unwrap();
+        assert_eq!(t.connection_id, format!("{}:{e}", w.host));
+        assert_eq!(t.host_id, w.host);
+        assert_eq!(t.environment_id.as_deref(), Some(e.as_str()));
+        assert_eq!(t.hostname, "10.0.0.1");
+        assert_eq!(t.port, 2223, "the project layer still applies");
+        assert_eq!(t.saved, Some(SavedKey::of(&w.host, Some(&e)).unwrap()));
+        assert_eq!(
+            t.auth,
+            TargetAuth::Password {
+                variable: Some(VarKey::environment(&e, "pw").unwrap()),
+            }
+        );
+        assert_ne!(t, none);
+    }
+
+    #[test]
+    fn an_environment_of_another_project_or_of_home_is_refused() {
+        let w = world(pw_ref());
+        let other = w.store.create_project("other").unwrap().id;
+        let foreign = w
+            .store
+            .create_environment(&other, "Prod", EnvironmentKind::Production)
+            .unwrap()
+            .id;
+        let code = |env: &str| {
+            resolve::target(&w.store, &w.host, Some(env))
+                .unwrap_err()
+                .code
+        };
+        assert_eq!(code(&foreign), "not_found");
+        assert_eq!(code("00000000-0000-4000-8000-0000000000ff"), "not_found");
+        assert_eq!(code(" "), "invalid_input");
+        assert_eq!(
+            resolve::view(&w.store, &w.host, Some(&foreign))
+                .unwrap_err()
+                .code,
+            "not_found"
+        );
+
+        let home = w
+            .store
+            .create_host(None, None, &draft(AuthMethod::Agent))
+            .unwrap()
+            .id;
+        let mine = env(&w, "Dev", &[]);
+        assert_eq!(
+            resolve::target(&w.store, &home, Some(&mine))
+                .unwrap_err()
+                .code,
+            "invalid_input"
+        );
+        let d = draft(AuthMethod::Agent);
+        let code = |p: Option<&str>, h: Option<&str>, e: &str| {
+            resolve::draft_target(&w.store, &d, p, h, Some(e))
+                .unwrap_err()
+                .code
+        };
+        assert_eq!(code(Some(&w.project), None, &foreign), "not_found");
+        assert_eq!(code(Some(&other), None, &mine), "not_found");
+        assert_eq!(code(None, None, &mine), "invalid_input");
+    }
+
+    #[test]
+    fn a_draft_resolves_under_the_environment_with_its_saved_secret() {
+        let w = world(pw_ref());
+        let e = env(&w, "Prod", &[("port", "2200")]);
+        let t = resolve::draft_target(
+            &w.store,
+            &draft(pw_ref()),
+            Some(&w.project),
+            Some(&w.host),
+            Some(&e),
+        )
+        .unwrap();
+        assert_eq!(t.port, 2200);
+        assert_eq!(t.saved, Some(SavedKey::of(&w.host, Some(&e)).unwrap()));
+    }
+
+    fn typed() -> Option<Credential> {
+        Some(Credential {
+            secret: SecretString::from(SERVER_PASSWORD),
+            remember: true,
+        })
+    }
+
+    #[tokio::test]
+    async fn one_host_is_connected_under_two_environments_at_once() {
+        let server = start_server(57).await;
+        let ssh = manager_for(&server, "unused");
+        let w = world(pw_ref());
+        let port = server.port.to_string();
+        set(
+            &w.store,
+            VariableScope::Project {
+                project_id: w.project.clone(),
+            },
+            &[("host", "127.0.0.1"), ("port", &port), ("pw", "")],
+        );
+        let dev = env(&w, "Dev", &[]);
+        let prod = env(&w, "Prod", &[("user", "me")]);
+        let a = crate::analytics::Analytics::granted_for_tests();
+        let quiet: Emit = Arc::new(|_| {});
+        let mut infos = Vec::new();
+        for e in [None, Some(dev.as_str()), Some(prod.as_str())] {
+            infos.push(
+                connect_in(
+                    &w.store,
+                    &ssh.manager,
+                    &a,
+                    &w.host,
+                    e,
+                    typed(),
+                    quiet.clone(),
+                )
+                .await
+                .unwrap(),
+            );
+        }
+        assert_eq!(infos[0].connection_id, w.host);
+        assert_eq!(infos[1].connection_id, format!("{}:{dev}", w.host));
+        assert_eq!(infos[2].environment_id.as_deref(), Some(prod.as_str()));
+        assert_eq!(ssh.manager.list().await.len(), 3);
+        // Each connection remembered its typed password under its own account.
+        for e in [None, Some(dev.as_str()), Some(prod.as_str())] {
+            let key = SavedKey::of(&w.host, e).unwrap();
+            assert!(
+                ssh.secrets
+                    .has_saved(&key, crate::secrets::SecretKind::Password)
+                    .unwrap()
+            );
+        }
+
+        close_environment(&ssh.manager, &dev).await;
+        let left: Vec<_> = ssh
+            .manager
+            .list()
+            .await
+            .into_iter()
+            .map(|c| c.environment_id)
+            .collect();
+        assert_eq!(left, vec![None, Some(prod.clone())]);
+
+        close_hosts(&ssh.manager, std::slice::from_ref(&w.host)).await;
+        assert!(ssh.manager.list().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_connect_whose_environment_is_deleted_meanwhile_is_dropped() {
+        let server = start_server(58).await;
+        let ssh = manager_for(&server, "unused");
+        let w = world(pw_ref());
+        let port = server.port.to_string();
+        let e = env(
+            &w,
+            "Prod",
+            &[("host", "127.0.0.1"), ("port", &port), ("pw", "")],
+        );
+        let target = resolve::target(&w.store, &w.host, Some(&e)).unwrap();
+        w.store.delete_environment(&w.project, &e).unwrap();
+        let current =
+            || resolve::target(&w.store, &w.host, Some(&e)).is_ok_and(|now| now == target);
+        let err = ssh
+            .manager
+            .connect(&target, typed(), &current, Arc::new(|_| {}))
+            .await
+            .unwrap_err();
+        assert_eq!(CommandError::from(err).code, "not_found");
+        assert!(ssh.manager.list().await.is_empty());
     }
 }

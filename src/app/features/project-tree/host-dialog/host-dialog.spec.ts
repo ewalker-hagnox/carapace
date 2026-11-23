@@ -7,6 +7,7 @@ import { POLYMORPHEUS_CONTEXT } from '@taiga-ui/polymorpheus';
 import { TranslocoService } from '@jsverse/transloco';
 import { type Observable, of } from 'rxjs';
 import { ConfigService } from '../../../core/ipc/config';
+import { environment } from '../../../core/ipc/config.fixture';
 import { KeyFilePicker } from '../../../core/ipc/key-file-picker';
 import { KeyStore } from '../../../core/ipc/key-store';
 import type { KeyView } from '../../../core/ipc/keys';
@@ -40,11 +41,14 @@ const PROJECT: Project = {
     secret('db_pw'),
     secret('prod_pw'),
   ],
+  environments: [],
+  activeEnvironmentId: null,
 };
 
 interface DialogApi {
   form: FormGroup;
   secretReferences(): string[];
+  secretWhere(): ReadonlyMap<string, string>;
   submit(): Promise<void>;
   pickKey(path: string): Promise<void>;
   testBlocker(): string | null;
@@ -270,6 +274,26 @@ describe('HostDialog', () => {
       expect(dialog.secretReferences()).toEqual(['${db_pw}', '${global_pw}', '${prod_pw}']);
     });
 
+    it('says on which levels each offered secret is defined', async () => {
+      projects.set([
+        {
+          ...PROJECT,
+          variables: [secret('db_pw')],
+          environments: [
+            environment('prod', 'Prod', 'production', [secret('db_pw'), secret('api_pw')]),
+            environment('dev', 'Dev', 'development', [secret('api_pw'), secret('global_pw')]),
+          ],
+        },
+      ]);
+      const { dialog } = await setup(templated);
+      expect(dialog.secretReferences()).toEqual(['${api_pw}', '${db_pw}', '${global_pw}']);
+      expect([...dialog.secretWhere()]).toEqual([
+        ['${api_pw}', 'Dev, Prod'],
+        ['${db_pw}', 'Project, Prod'],
+        ['${global_pw}', 'Global, Dev'],
+      ]);
+    });
+
     it('keeps a reference to a variable that no longer exists in the list', async () => {
       const { dialog } = await setup({
         ...templated,
@@ -375,6 +399,7 @@ describe('HostDialog', () => {
     it('offers global secret variables only', async () => {
       const { dialog } = await setup(null, null);
       expect(dialog.secretReferences()).toEqual(['${global_pw}']);
+      expect(dialog.secretWhere().size).toBe(0);
     });
 
     it('resolves with global variables only', async () => {
@@ -385,6 +410,95 @@ describe('HostDialog', () => {
       dialog.form.patchValue({ hostname: '${host}' });
       await fixture.whenStable();
       expect(preview(el)).toContain('Missing: host');
+    });
+  });
+
+  describe('preview environment', () => {
+    const preview = (el: HTMLElement): string =>
+      [...(byId(el, 'host-preview')?.children ?? [])]
+        .map((child) => child.textContent?.replace(/\s+/g, ' ').trim())
+        .filter(Boolean)
+        .join(' ');
+    const keyHost: HostInput = {
+      name: 'ui',
+      hostname: '${host}',
+      port: '${port}',
+      username: '${user}',
+      auth: { kind: 'key', keyPath: '/keys/${user}', passphrase: null },
+    };
+    const previewIn = (dialog: DialogApi, id: string | null) =>
+      (dialog as unknown as { previewIn(id: string | null): void }).previewIn(id);
+
+    beforeEach(() => {
+      projects.set([
+        {
+          ...PROJECT,
+          variables: [plain('port', '2223')],
+          environments: [
+            environment('prod', 'Prod', 'production', [plain('host', '10.0.0.9')]),
+            environment('dev', 'Dev', 'development'),
+            environment('stg', 'Staging', 'staging', [plain('host', '10.0.1.9')]),
+          ],
+          activeEnvironmentId: 'prod',
+        },
+      ]);
+    });
+
+    it('resolves in the active environment and names the others that miss variables', async () => {
+      const { el } = await setup(keyHost);
+      expect(preview(el)).toBe('Resolves to carapace@10.0.0.9:2223 in Prod');
+      expect(
+        byId(el, 'host-preview-env')?.querySelector('[data-kind]')?.getAttribute('data-kind'),
+      ).toBe('production');
+      expect(byId(el, 'host-preview-other')?.textContent?.trim()).toBe('Missing in Dev');
+    });
+
+    it('previews another environment, missing variables included', async () => {
+      const { fixture, el, dialog } = await setup(keyHost);
+      previewIn(dialog, 'dev');
+      await fixture.whenStable();
+      expect(preview(el)).toBe('Missing in Dev: host in Dev');
+      expect(dialog.testBlocker()).toBe('Define the missing variables to test the connection.');
+      expect(byId(el, 'host-preview-other')).toBeNull();
+      previewIn(dialog, null);
+      await fixture.whenStable();
+      expect(preview(el)).toBe('Missing: host in No environment');
+      expect(byId(el, 'host-preview-other')?.textContent?.trim()).toBe('Missing in Dev');
+    });
+
+    it('tests the previewed environment, and a change of it clears the result', async () => {
+      const { fixture, el, dialog } = await setup(keyHost);
+      previewIn(dialog, 'stg');
+      await fixture.whenStable();
+      (byId(el, 'host-test') as HTMLButtonElement).click();
+      await fixture.whenStable();
+      expect(tester.start).toHaveBeenCalledWith(
+        expect.objectContaining({
+          environmentId: 'stg',
+          environment: 'Staging',
+          address: 'carapace@10.0.1.9:2223',
+        }),
+      );
+      await runs[0].finish({
+        kind: 'success',
+        result: {
+          address: 'carapace@10.0.1.9:2223',
+          authKind: 'key',
+          secretSource: null,
+          durationMs: 5,
+        },
+        durationMs: 412,
+      });
+      await fixture.whenStable();
+      expect(byId(el, 'host-test-detail')?.textContent).toContain('· Staging');
+      previewIn(dialog, 'prod');
+      await fixture.whenStable();
+      expect(byId(el, 'host-test-result')?.hasAttribute('data-result')).toBe(false);
+    });
+
+    it('offers no environment at Home', async () => {
+      const { el } = await setup(keyHost, null);
+      expect(byId(el, 'host-preview-env')).toBeNull();
     });
   });
 
@@ -492,6 +606,8 @@ describe('HostDialog', () => {
         host: { ...keyHost, name: 'ui' },
         projectId: 'p1',
         hostId: 'h7',
+        environmentId: null,
+        environment: null,
         address: 'carapace@127.0.0.1:2223',
         keyPath: '/keys/carapace',
       });

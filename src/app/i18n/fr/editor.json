@@ -28,6 +28,7 @@
     "reload": "Recharger depuis le serveur",
     "lost": "Connexion perdue. Vos modifications sont conservées ; reconnectez-vous pour enregistrer.",
     "ended": "Déconnecté. Vos modifications sont conservées ; reconnectez-vous pour enregistrer.",
+    "environmentDeleted": "Session terminée : l’environnement « {name} » a été supprimé. Vos modifications ne peuvent plus être enregistrées ici ; vous pouvez encore les copier.",
     "reconnect": "Reconnecter",
     "saveAgain": "Enregistrer de nouveau",
     "linkHint": "Les enregistrements écrivent dans {target}",

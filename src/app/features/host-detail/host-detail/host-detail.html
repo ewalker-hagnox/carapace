@@ -4,6 +4,9 @@
       <hgroup tuiTitle>
         <h1 #heading class="name" tabindex="-1" data-testid="host-detail-title">
           <span data-testid="host-detail-name">{{ located.host.name }}</span>
+          @if (environment(); as env) {
+            <app-env-marker data-testid="host-detail-title-env" [environment]="env" />
+          }
         </h1>
         @if (address(); as address) {
           <p tuiSubtitle data-testid="host-detail-address" [class._problem]="!address.ok">
@@ -83,9 +86,13 @@
             class="forget"
             data-testid="host-forget-secrets"
             [loading]="forgetting()"
+            [tuiHint]="perEnvironment() ? ('environments.hostPage.forgetHint' | transloco) : null"
             (click)="forgetSecrets()"
           >
-            {{ 'hostDetail.forget.' + kind | transloco }}
+            {{
+              (perEnvironment() ? 'environments.hostPage.forget.' : 'hostDetail.forget.') + kind
+                | transloco
+            }}
           </button>
         }
       </dd>

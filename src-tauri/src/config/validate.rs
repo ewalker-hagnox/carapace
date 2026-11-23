@@ -3,7 +3,9 @@ use std::path::{Component, Path, Prefix};
 
 use uuid::Uuid;
 
-use super::model::{AuthMethod, ConfigFile, HostInput, Node, Template, Variable, VariableKind};
+use super::model::{
+    AuthMethod, ConfigFile, HostInput, Node, Project, Template, Variable, VariableKind,
+};
 use super::store::ConfigError;
 use crate::text;
 use crate::text::Text;
@@ -13,6 +15,7 @@ pub const MAX_VARIABLES: usize = 200;
 pub const MAX_PLAIN_VALUE_CHARS: usize = 4096;
 pub const MAX_NODES: usize = 5000;
 pub const MAX_DEPTH: usize = 32;
+pub const MAX_ENVIRONMENTS: usize = 50;
 
 fn invalid(msg: Text) -> ConfigError {
     ConfigError::InvalidInput(msg)
@@ -300,7 +303,40 @@ pub(crate) fn collection_chain<'a>(
     Some(out)
 }
 
-/// Structural invariants of a version 3 file, limits included; name rules are checked by the
+/// The environments of one project: count, names (as stored by the mutations: trimmed, 1..=100
+/// chars, unique case-insensitively), variables, and an active id among its own.
+fn environments(p: &Project) -> Result<(), Text> {
+    let invalid = || {
+        text!(
+            "errors.config.structureEnvironments",
+            "project {id} has invalid environments",
+            id = p.id.as_str()
+        )
+    };
+    if p.environments.len() > MAX_ENVIRONMENTS {
+        return Err(invalid());
+    }
+    for (i, e) in p.environments.iter().enumerate() {
+        let named = name(&e.name).is_ok_and(|n| n == e.name);
+        if !named
+            || p.environments[..i]
+                .iter()
+                .any(|o| same_name(&o.name, &e.name))
+            || variables(&e.variables).is_err()
+        {
+            return Err(invalid());
+        }
+    }
+    if p.active_environment_id
+        .as_deref()
+        .is_some_and(|a| p.environment(a).is_none())
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+/// Structural invariants of a data file, limits included; name rules are checked by the
 /// mutations. Linear in the number of nodes (chains are at most `MAX_DEPTH` long).
 pub(crate) fn structure(cfg: &ConfigFile) -> Result<(), Text> {
     if cfg.nodes.len() > MAX_NODES {
@@ -329,6 +365,16 @@ pub(crate) fn structure(cfg: &ConfigFile) -> Result<(), Text> {
     };
     for p in &cfg.projects {
         add(&p.id)?;
+    }
+    // Environment ids share the id space: a crafted file must not make one project's active
+    // environment resolve to another project's, nor alias keychain accounts.
+    for p in &cfg.projects {
+        for e in &p.environments {
+            add(&e.id)?;
+        }
+    }
+    for p in &cfg.projects {
+        environments(p)?;
     }
     let projects: HashSet<&str> = cfg.projects.iter().map(|p| p.id.as_str()).collect();
     for n in &cfg.nodes {

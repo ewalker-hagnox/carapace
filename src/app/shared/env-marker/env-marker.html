@@ -1,0 +1,15 @@
+<span
+  tuiBadge
+  role="img"
+  data-testid="env-marker"
+  [class._compact]="compact()"
+  [appearance]="appearance()"
+  [iconStart]="icon()"
+  [size]="size()"
+  [attr.data-kind]="environment().kind"
+  [attr.data-deleted]="deleted() || null"
+  [attr.aria-label]="label()"
+  [tuiHint]="hint() ? label() : null"
+>
+  <span tuiFade>{{ environment().name }}</span>
+</span>

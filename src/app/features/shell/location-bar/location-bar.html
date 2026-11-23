@@ -3,6 +3,13 @@
   @for (crumb of crumbs(); track crumb.id) {
     @if ($last) {
       <strong *tuiItem tuiFade class="crumb" data-testid="crumb-current">{{ crumb.text }}</strong>
+    } @else if (crumb.environment) {
+      <app-env-marker
+        *tuiItem
+        [attr.data-testid]="crumb.id"
+        [environment]="crumb.environment"
+        [deleted]="!!crumb.deleted"
+      />
     } @else if (crumb.collection) {
       <button
         *tuiItem

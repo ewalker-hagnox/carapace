@@ -23,7 +23,7 @@
     [tuiHint]="'editor.panel.reload' | transloco"
     [attr.aria-label]="'editor.panel.reload' | transloco"
     data-testid="editor-reload"
-    [disabled]="loading() || saving()"
+    [disabled]="loading() || saving() || !!d.environmentDeleted()"
     (click)="reload()"
   >
     {{ 'editor.panel.reload' | transloco }}
@@ -37,7 +37,7 @@
       data-testid="editor-save"
       aria-keyshortcuts="Control+S"
       [loading]="saving()"
-      [disabled]="loading() || !d.modified()"
+      [disabled]="loading() || !d.modified() || !!d.environmentDeleted()"
       (click)="save()"
     >
       {{ 'common.save' | transloco }}
@@ -54,19 +54,25 @@
     [attr.data-state]="banner"
     [appearance]="banner === 'lost' ? 'warning' : 'neutral'"
   >
-    <span>{{ (banner === 'lost' ? 'editor.panel.lost' : 'editor.panel.ended') | transloco }}</span>
-    <button
-      tuiButton
-      appearance="secondary"
-      size="xs"
-      iconStart="@tui.plug"
-      type="button"
-      data-testid="editor-reconnect"
-      [loading]="d.reconnecting()"
-      (click)="reconnect()"
-    >
-      {{ 'editor.panel.reconnect' | transloco }}
-    </button>
+    @if (d.environmentDeleted(); as env) {
+      <span>{{ 'editor.panel.environmentDeleted' | transloco: { name: env.name } }}</span>
+    } @else {
+      <span>{{
+        (banner === 'lost' ? 'editor.panel.lost' : 'editor.panel.ended') | transloco
+      }}</span>
+      <button
+        tuiButton
+        appearance="secondary"
+        size="xs"
+        iconStart="@tui.plug"
+        type="button"
+        data-testid="editor-reconnect"
+        [loading]="d.reconnecting()"
+        (click)="reconnect()"
+      >
+        {{ 'editor.panel.reconnect' | transloco }}
+      </button>
+    }
   </div>
 }
 @if (d.error(); as error) {

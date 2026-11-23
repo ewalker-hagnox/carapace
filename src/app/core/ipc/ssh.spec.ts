@@ -17,7 +17,7 @@ const prompt: HostKeyPrompt = {
 };
 
 const target = connectionTarget('p1', 'h1');
-const info = { connectionId: 'h1', hostId: 'h1', state: 'connected' };
+const info = { connectionId: 'h1', hostId: 'h1', environmentId: null, state: 'connected' };
 
 describe('SshService', () => {
   let service: SshService;
@@ -40,7 +40,10 @@ describe('SshService', () => {
         return onConnect(a['onEvent'] as Channel<ConnectEvent>);
       }
       if (cmd === 'list_connections') {
-        return [{ connectionId: 'h9', hostId: 'h9', state: 'connected' }];
+        return [
+          { connectionId: 'h9', hostId: 'h9', environmentId: null, state: 'connected' },
+          { connectionId: 'h9:e1', hostId: 'h9', environmentId: 'e1', state: 'connected' },
+        ];
       }
       return null;
     });
@@ -90,7 +93,7 @@ describe('SshService', () => {
     expect(result).toEqual(info);
     expect(service.stateOf('h1')).toBe('connected');
     expect(calls[0].cmd).toBe('connect_host');
-    expect(calls[0].args).toMatchObject({ hostId: 'h1' });
+    expect(calls[0].args).toMatchObject({ hostId: 'h1', environmentId: null });
     expect(calls[0].args).not.toHaveProperty('projectId');
   });
 
@@ -164,8 +167,23 @@ describe('SshService', () => {
 
   it('loads existing connections into state', async () => {
     const list = await service.loadConnections();
-    expect(list.map((c) => c.connectionId)).toEqual(['h9']);
+    expect(list.map((c) => c.connectionId)).toEqual(['h9', 'h9:e1']);
     expect(service.stateOf('h9')).toBe('connected');
+    expect(service.connectionsOf('h9').map((c) => c.environmentId)).toEqual([null, 'e1']);
+    expect(service.connected()).toHaveLength(2);
+  });
+
+  it('keeps one connection per host and environment', async () => {
+    const prod = connectionTarget('p1', 'h1', 'e2');
+    expect(prod.connectionId).toBe('h1:e2');
+    onConnect = () => ({ ...info, connectionId: 'h1:e2', environmentId: 'e2' });
+    await service.connect(prod, handlers());
+    expect(calls[0].args).toMatchObject({ hostId: 'h1', environmentId: 'e2' });
+    expect(service.stateOf('h1:e2')).toBe('connected');
+    expect(service.stateOf('h1')).toBe('idle');
+    expect(service.connectionsOf('h1')).toEqual([
+      { connectionId: 'h1:e2', hostId: 'h1', environmentId: 'e2', state: 'connected' },
+    ]);
   });
 
   it('forwards a changed key event and sends replace_host_key arguments', async () => {

@@ -53,6 +53,13 @@
   color: var(--tui-text-negative);
 }
 
+.sub {
+  display: block;
+  max-inline-size: 16rem;
+  padding-inline-start: 1rem;
+  color: var(--tui-text-secondary);
+}
+
 .nothing,
 .more {
   margin: 0;

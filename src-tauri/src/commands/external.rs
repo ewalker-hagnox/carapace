@@ -157,9 +157,10 @@ pub enum DeleteTarget {
     Host { id: String },
     Collection { id: String },
     Project { id: String },
+    Environment { id: String },
 }
 
-/// Host ids a delete of `target` would remove.
+/// Host ids a delete of `target` would remove (none for an environment: its hosts stay).
 pub fn hosts_of(cfg: &ConfigFile, target: &DeleteTarget) -> Vec<String> {
     let hosts = |nodes: Vec<&Node>| -> Vec<String> {
         nodes
@@ -177,21 +178,35 @@ pub fn hosts_of(cfg: &ConfigFile, target: &DeleteTarget) -> Vec<String> {
                 .filter(|n| n.project_id() == Some(id.as_str()))
                 .collect(),
         ),
+        DeleteTarget::Environment { .. } => Vec::new(),
     }
 }
 
-/// Edited files that deleting `target` would stop (and delete the copies of).
+/// Edited files that deleting `target` would stop (and delete the copies of): those of its
+/// hosts under every environment, or for an environment, those opened under it.
 #[tauri::command]
 pub async fn edited_affected(
     store: State<'_, ConfigStore>,
     edits: State<'_, ExternalEdits>,
     target: DeleteTarget,
 ) -> Res<Vec<EditedFile>> {
+    affected_by(&store, &edits, &target)
+}
+
+pub(super) fn affected_by(
+    store: &ConfigStore,
+    edits: &ExternalEdits,
+    target: &DeleteTarget,
+) -> Res<Vec<EditedFile>> {
     let (DeleteTarget::Host { id }
     | DeleteTarget::Collection { id }
-    | DeleteTarget::Project { id }) = &target;
+    | DeleteTarget::Project { id }
+    | DeleteTarget::Environment { id }) = target;
     required("id", id)?;
-    let hosts = hosts_of(&store.snapshot()?, &target);
+    if let DeleteTarget::Environment { id } = target {
+        return Ok(edits.affected_environment(id));
+    }
+    let hosts = hosts_of(&store.snapshot()?, target);
     Ok(edits.affected(&hosts))
 }
 

@@ -72,10 +72,17 @@ import {
   type Translate,
   undefinedLine,
 } from '../import-view';
+import { environmentLayer } from '../../environments/environment-actions';
 
 export type ImportStart =
   | { readonly kind: 'preview'; readonly preview: ImportPreview }
   | { readonly kind: 'error'; readonly error: unknown };
+
+/** Where a "Secrets to set" link goes once the dialog is closed. */
+export interface ImportRoute {
+  readonly commands: readonly string[];
+  readonly queryParams?: Readonly<Record<string, string>>;
+}
 
 export interface ImportDialogData {
   readonly start: ImportStart;
@@ -101,7 +108,7 @@ type View =
 
 const DETAILS_OPEN_MAX = 10;
 
-/** Result: route commands to open after closing (a "Secrets to set" link), or nothing. */
+/** Result: the page to open after closing (a "Secrets to set" link), or nothing. */
 @Component({
   imports: [
     NgTemplateOutlet,
@@ -144,7 +151,7 @@ export class ImportDialog {
     return this.transloco.translate(key, params);
   };
   protected readonly context =
-    injectContext<TuiDialogContext<readonly string[] | undefined, ImportDialogData>>();
+    injectContext<TuiDialogContext<ImportRoute | undefined, ImportDialogData>>();
   private readonly data = this.context.data;
   protected readonly busy = this.data.busy;
 
@@ -256,7 +263,7 @@ export class ImportDialog {
     this.destructive() ? 'dataTransfer.import.submitReplace' : 'dataTransfer.import.submit',
   );
   protected readonly secretsSent = computed(() =>
-    secretsSentLines(this.t, this.plan()?.secretsSentTo),
+    secretsSentLines(this.t, this.plan()?.secretsSentTo ?? []),
   );
   protected readonly canImport = computed(
     () =>
@@ -375,10 +382,8 @@ export class ImportDialog {
     }
   }
 
-  protected openVariables(entry: SecretGroup): void {
-    this.context.completeWith(
-      entry.projectId ? ['/projects', entry.projectId, 'variables'] : ['/variables'],
-    );
+  protected openVariables(group: SecretGroup): void {
+    this.context.completeWith(group.route);
   }
 
   protected cancel(): void {
@@ -438,28 +443,30 @@ export class ImportDialog {
 }
 
 export interface SecretGroup {
+  /** Test id suffix: `global`, the project name, or `project/environment`. */
   readonly key: string;
-  readonly projectId: string | null;
+  readonly route: ImportRoute;
   readonly link: string;
   readonly lines: readonly string[];
 }
 
-/** One link per scope, with the variables of that scope. */
+/**
+ * One link per scope, with the variables of that scope. Environment links use the ids of the
+ * apply result: a new environment's id in the preview is not the one the apply created.
+ */
 function groupSecrets(t: Translate, list: readonly NeedsSecret[]): SecretGroup[] {
   const groups = new Map<string, SecretGroup & { lines: string[] }>();
   for (const entry of list) {
-    const projectId = entry.scope.kind === 'project' ? entry.scope.projectId : null;
-    const key = entry.scope.kind === 'project' ? entry.scope.projectName : 'global';
+    const { scope } = entry;
+    const key =
+      scope.kind === 'global'
+        ? 'global'
+        : scope.kind === 'project'
+          ? scope.projectName
+          : `${scope.projectName}/${scope.environmentName}`;
     let group = groups.get(key);
     if (!group) {
-      group = {
-        key,
-        projectId,
-        link: projectId
-          ? t('dataTransfer.summary.openProjectVariables', { name: key })
-          : t('dataTransfer.summary.openGlobalVariables'),
-        lines: [],
-      };
+      group = { key, ...secretLink(t, entry), lines: [] };
       groups.set(key, group);
     }
     group.lines.push(
@@ -471,4 +478,30 @@ function groupSecrets(t: Translate, list: readonly NeedsSecret[]): SecretGroup[]
     );
   }
   return [...groups.values()];
+}
+
+function secretLink(t: Translate, { scope }: NeedsSecret): Pick<SecretGroup, 'route' | 'link'> {
+  switch (scope.kind) {
+    case 'global':
+      return {
+        route: { commands: ['/variables'] },
+        link: t('dataTransfer.summary.openGlobalVariables'),
+      };
+    case 'project':
+      return {
+        route: { commands: ['/projects', scope.projectId, 'variables'] },
+        link: t('dataTransfer.summary.openProjectVariables', { name: scope.projectName }),
+      };
+    case 'environment':
+      return {
+        route: {
+          commands: ['/projects', scope.projectId, 'variables'],
+          queryParams: { layer: environmentLayer(scope.environmentId) },
+        },
+        link: t('dataTransfer.summary.openEnvironmentVariables', {
+          project: scope.projectName,
+          environment: scope.environmentName,
+        }),
+      };
+  }
 }

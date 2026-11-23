@@ -65,24 +65,26 @@ const DNT_PORT = 4446;
 const isDntSpec = (specs: string[]) => specs.some((spec) => spec.includes('analytics-dnt'));
 
 /**
- * The import/export spec runs on its own tauri-driver too: an `e2e-pickers` build reads the
+ * The import/export specs run on their own tauri-driver too: an `e2e-pickers` build reads the
  * picked path from `CARAPACE_E2E_PICKED_FILE`, and the app inherits the driver's environment,
  * fixed at spawn. The path is one fixed file in its own folder (outside the app home, where
  * exports are refused); the spec rewrites that file between steps. The main driver has the
  * variable removed, so every data picker there reads as cancelled.
  */
-const IO_SPEC = resolve(__dirname, 'specs', 'import-export.e2e.ts');
+const IO_SPECS = ['import-export.e2e.ts', 'environments.e2e.ts'];
+const IO_SPEC_PATHS = IO_SPECS.map((name) => resolve(__dirname, 'specs', name));
 const IO_PORT = 4448;
-const isIoSpec = (specs: string[]) => specs.some((spec) => spec.endsWith('import-export.e2e.ts'));
+const isIoSpec = (specs: string[]) =>
+  specs.some((spec) => IO_SPECS.some((name) => spec.endsWith(name)));
 
 /** Every driver and its msedgedriver (native) port. */
 const DRIVER_PORTS = [4444, 4445, DNT_PORT, DNT_PORT + 1, IO_PORT, IO_PORT + 1];
 
-/** Specs that run on a capability of their own. */
-const ownDriverSpecs = (only: string) =>
+/** Every spec but those of one capability. */
+const ownDriverSpecs = (...only: string[]) =>
   readdirSync(resolve(__dirname, 'specs'))
     .map((name) => resolve(__dirname, 'specs', name))
-    .filter((spec) => spec !== only);
+    .filter((spec) => !only.includes(spec));
 
 function portFree(port: number): Promise<boolean> {
   return new Promise((done) => {
@@ -218,13 +220,13 @@ export const config: WebdriverIO.Config = {
     {
       browserName: 'wry',
       'tauri:options': { application },
-      'wdio:exclude': [DNT_SPEC, IO_SPEC],
+      'wdio:exclude': [DNT_SPEC, ...IO_SPEC_PATHS],
     } as WebdriverIO.Capabilities,
     {
       browserName: 'wry',
       'tauri:options': { application },
-      'wdio:specs': [IO_SPEC],
-      'wdio:exclude': ownDriverSpecs(IO_SPEC),
+      'wdio:specs': IO_SPEC_PATHS,
+      'wdio:exclude': ownDriverSpecs(...IO_SPEC_PATHS),
       port: IO_PORT,
     } as WebdriverIO.Capabilities,
     {

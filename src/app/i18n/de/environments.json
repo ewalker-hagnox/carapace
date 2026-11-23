@@ -1,0 +1,77 @@
+{
+  "none": "Keine Umgebung",
+  "hostIn": "{host} ({env})",
+  "scopeIn": "{scope} ({env})",
+  "disconnectIn": "In {env} trennen",
+  "alsoOpen": "Auch offen in {envs}",
+  "kind": {
+    "production": "Produktion",
+    "staging": "Staging",
+    "development": "Entwicklung",
+    "other": "Andere"
+  },
+  "marker": {
+    "label": "{name}, {kind, select, production {Produktionsumgebung} staging {Staging-Umgebung} development {Entwicklungsumgebung} other {andere Umgebung}}",
+    "deleted": "{name}, gelöschte Umgebung"
+  },
+  "select": {
+    "label": "Umgebung: {name}, {kind, select, production {Produktion} staging {Staging} development {Entwicklung} other {andere}}",
+    "labelNone": "Umgebung: keine",
+    "menu": "Umgebung",
+    "new": "Neue Umgebung…",
+    "manage": "Umgebungen verwalten…",
+    "announce": "Umgebung: {name}",
+    "announceNone": "Umgebung: keine",
+    "notChanged": "Umgebung nicht geändert"
+  },
+  "dialog": {
+    "name": "Name",
+    "placeholder": "Staging",
+    "kind": "Art",
+    "productionNote": "Produktion: wird auf Tabs und in der Auswahl rot mit einem Schild angezeigt.",
+    "nameTaken": "In {project} gibt es bereits eine Umgebung mit diesem Namen.",
+    "copyName": "{name} Kopie",
+    "title": {
+      "create": "Neue Umgebung",
+      "edit": "Umgebung bearbeiten",
+      "duplicate": "{name} duplizieren"
+    },
+    "submit": {
+      "create": "Erstellen",
+      "edit": "Speichern",
+      "duplicate": "Duplizieren"
+    }
+  },
+  "delete": {
+    "label": "Umgebung löschen?",
+    "content": "„{name}“ und {count, plural, one {seine # Variable werden} other {seine # Variablen werden}} gelöscht, mit den geheimen Werten und den dafür gespeicherten Passwörtern.",
+    "connections": "{count, plural, one {1 offene Verbindung nutzt sie: Sie wird geschlossen.} other {# offene Verbindungen nutzen sie: Sie werden geschlossen.}}",
+    "failed": "Umgebung nicht gelöscht"
+  },
+  "card": {
+    "missingIn": "Fehlt in {env}: {names}",
+    "alsoOpenIn": "Auch offen in",
+    "openIn": "{name} in {env} öffnen"
+  },
+  "hostPage": {
+    "forget": {
+      "password": "Gespeicherte Passwörter vergessen",
+      "passphrase": "Gespeicherte Passphrasen vergessen"
+    },
+    "forgetHint": "Für jede Umgebung dieses Hosts"
+  },
+  "preview": {
+    "in": "in",
+    "label": "Vorschau-Umgebung: {name}",
+    "labelNone": "Vorschau-Umgebung: keine",
+    "otherMissing": "Fehlt in {envs}",
+    "otherLine": "{env}: {names}",
+    "fixHint": "Korrigieren Sie die Variablen im Tab Variablen des Projekts."
+  },
+  "missing": {
+    "titleIn": "Fehlende Variablen in {env}",
+    "bodyIn": "{names} {count, plural, one {ist} other {sind}} weder in {env} noch im Projekt oder in den globalen Variablen definiert.",
+    "openIn": "Variablen von {env} öffnen",
+    "openProject": "Projektvariablen öffnen"
+  }
+}

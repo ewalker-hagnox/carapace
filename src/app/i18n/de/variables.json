@@ -37,14 +37,8 @@
     "secretLabel": "Geheimer Wert"
   },
   "page": {
-    "notFound": {
-      "title": "Projekt nicht gefunden",
-      "text": "Es wurde möglicherweise gelöscht. Wählen Sie in der Seitenleiste ein anderes Projekt.",
-      "back": "Zurück zum Start"
-    },
     "projectWins": "Host-Felder verwenden sie als {example}. Projektvariablen haben Vorrang vor globalen.",
-    "globalOverride": "Host-Felder verwenden sie als {example}. Projekte können sie überschreiben.",
-    "projectTitle": "{name}: Variablen",
+    "globalOverride": "Host-Felder verwenden sie als {example}. Projekte und ihre Umgebungen können sie überschreiben.",
     "globalTitle": "Globale Variablen",
     "projectSection": "Projektvariablen",
     "discard": {
@@ -53,5 +47,54 @@
       "yes": "Verwerfen",
       "no": "Weiter bearbeiten"
     }
+  },
+  "layers": {
+    "label": "Variablenebenen",
+    "overview": "Übersicht",
+    "project": "Projekt",
+    "more": "Mehr ({count})",
+    "newEnvironment": "Neue Umgebung",
+    "active": "Aktiv",
+    "projectTitle": "Projektvariablen",
+    "projectSubtitle": "Gelten für alle Hosts von {project}. Umgebungen können sie überschreiben.",
+    "kindActive": "{kind} · aktiv",
+    "envSubtitle": "Diese Werte haben für alle Hosts Vorrang vor Projekt- und globalen Variablen, wenn {name} aktiv ist.",
+    "envSection": "Variablen von {name}",
+    "makeActive": "Aktivieren",
+    "menu": "Aktionen für {name}",
+    "edit": "Bearbeiten…",
+    "duplicate": "Duplizieren…",
+    "delete": "Löschen…"
+  },
+  "hints": {
+    "overridesProject": "Überschreibt den Projektwert",
+    "overridesGlobal": "Überschreibt den globalen Wert",
+    "overriddenIn": "Überschrieben in {names}"
+  },
+  "missing": {
+    "others": "In anderen Umgebungen festgelegt, aber nicht hier: {names}.",
+    "nowhere": "Von Hosts verwendet, aber nirgends festgelegt: {names}.",
+    "add": "Alle hinzufügen",
+    "duplicateSecrets": "Geheime Werte wurden nicht kopiert. Legen Sie sie hier fest oder geben Sie sie beim Verbinden ein."
+  },
+  "overview": {
+    "intro": "Was jede Umgebung ergibt. Klicken Sie auf einen Spaltentitel, um diese Umgebung zu bearbeiten.",
+    "table": "Variablen je Umgebung",
+    "name": "Name",
+    "global": "Global",
+    "project": "Projekt",
+    "edit": "Variablen von {name} bearbeiten",
+    "fromProject": "↳ Projekt",
+    "fromGlobal": "↳ global",
+    "set": "Festgelegt",
+    "notSet": "Nicht festgelegt",
+    "missing": "Fehlt",
+    "add": "Hinzufügen",
+    "addLabel": "{name} zu {layer} hinzufügen",
+    "none": "—",
+    "conflict": "Geheim in {secret}, einfach in {plain}. Ein Passwortfeld kann sie nur dort verwenden, wo sie geheim ist.",
+    "emptyTitle": "Noch keine Variablen",
+    "emptyText": "Fügen Sie dem Projekt oder einer Umgebung Variablen hinzu.",
+    "emptyAdd": "Zum Projekt hinzufügen"
   }
 }

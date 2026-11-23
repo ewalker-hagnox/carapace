@@ -74,6 +74,14 @@ impl VarKey {
         )
     }
 
+    pub fn environment(environment_id: &str, name: &str) -> Result<Self, SecretError> {
+        Self::checked(
+            &[environment_id],
+            name,
+            format!("var/env/{environment_id}/{name}"),
+        )
+    }
+
     pub fn account(&self) -> &str {
         &self.account
     }
@@ -84,25 +92,36 @@ impl VarKey {
     }
 }
 
-/// The keychain entries of secrets remembered from the credential prompt for one host
-/// (`conn/{hostId}/none/{kind}`; the `none` segment is kept so existing entries stay valid).
+/// The keychain entries of secrets remembered from the credential prompt for one connection,
+/// a host with or without an environment (`conn/{hostId}/{environmentId|none}/{kind}`; entries
+/// saved before environments existed are the `none` ones). There is no fallback from an
+/// environment to `none`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedKey {
     host_id: String,
+    environment_id: Option<String>,
 }
 
 impl SavedKey {
+    /// The host without an environment.
+    #[cfg(test)]
     pub fn new(host_id: &str) -> Result<Self, SecretError> {
-        if !is_uuid(host_id) {
+        Self::of(host_id, None)
+    }
+
+    pub fn of(host_id: &str, environment_id: Option<&str>) -> Result<Self, SecretError> {
+        if !is_uuid(host_id) || !environment_id.is_none_or(is_uuid) {
             return Err(SecretError::InvalidScope);
         }
         Ok(Self {
             host_id: host_id.into(),
+            environment_id: environment_id.map(str::to_owned),
         })
     }
 
     pub fn account(&self, kind: SecretKind) -> String {
-        format!("conn/{}/none/{kind}", self.host_id)
+        let env = self.environment_id.as_deref().unwrap_or("none");
+        format!("conn/{}/{env}/{kind}", self.host_id)
     }
 }
 
@@ -652,6 +671,18 @@ mod tests {
             VarKey::global("a.b-c").unwrap().account(),
             "var/global/a.b-c"
         );
+        assert_eq!(
+            VarKey::environment(H, "pw").unwrap().account(),
+            format!("var/env/{H}/pw")
+        );
+        assert_eq!(
+            VarKey::environment("e", "pw"),
+            Err(SecretError::InvalidScope)
+        );
+        assert_eq!(
+            VarKey::environment(&H.to_uppercase(), "pw"),
+            Err(SecretError::InvalidScope)
+        );
     }
 
     #[test]
@@ -679,6 +710,16 @@ mod tests {
         );
         assert_eq!(SavedKey::new("h"), Err(SecretError::InvalidScope));
         assert_eq!(SavedKey::new("none"), Err(SecretError::InvalidScope));
+        assert_eq!(SavedKey::of(H, None), SavedKey::new(H));
+        assert_eq!(
+            SavedKey::of(H, Some(P))
+                .unwrap()
+                .account(SecretKind::Password),
+            format!("conn/{H}/{P}/password")
+        );
+        for bad in ["none", "e", "", "../x"] {
+            assert_eq!(SavedKey::of(H, Some(bad)), Err(SecretError::InvalidScope));
+        }
     }
 
     #[test]

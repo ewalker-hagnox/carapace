@@ -4,6 +4,8 @@ import type {
   ConfigNode,
   ConfigView,
   DeletedNodes,
+  EnvironmentKind,
+  EnvironmentView,
   Host,
   HostInput,
   MoveResult,
@@ -98,10 +100,86 @@ export class ConfigService {
     const saved = await invokeCommand<VariableView[]>('set_variables', { scope, variables });
     if (scope.kind === 'global') {
       this._variables.set(saved);
-    } else {
+    } else if (scope.kind === 'project') {
       this.patchProject(scope.projectId, (p) => ({ ...p, variables: saved }));
+    } else {
+      this.patchEnvironment(scope.projectId, scope.environmentId, (e) => ({
+        ...e,
+        variables: saved,
+      }));
     }
     return saved;
+  }
+
+  async createEnvironment(
+    projectId: string,
+    name: string,
+    kind: EnvironmentKind,
+  ): Promise<EnvironmentView> {
+    const created = await invokeCommand<EnvironmentView>('create_environment', {
+      projectId,
+      name,
+      kind,
+    });
+    this.patchProject(projectId, (p) => ({ ...p, environments: [...p.environments, created] }));
+    return created;
+  }
+
+  async updateEnvironment(
+    projectId: string,
+    environmentId: string,
+    name: string,
+    kind: EnvironmentKind,
+  ): Promise<EnvironmentView> {
+    const updated = await invokeCommand<EnvironmentView>('update_environment', {
+      projectId,
+      environmentId,
+      name,
+      kind,
+    });
+    this.patchEnvironment(projectId, environmentId, () => updated);
+    return updated;
+  }
+
+  /** Plain values are copied; secret variables come back by name, without a value. */
+  async duplicateEnvironment(
+    projectId: string,
+    environmentId: string,
+    name: string,
+    kind: EnvironmentKind,
+  ): Promise<EnvironmentView> {
+    const created = await invokeCommand<EnvironmentView>('duplicate_environment', {
+      projectId,
+      environmentId,
+      name,
+      kind,
+    });
+    this.patchProject(projectId, (p) => ({ ...p, environments: [...p.environments, created] }));
+    return created;
+  }
+
+  /** Also closes its connections and forgets its secrets; an active one leaves "No environment". */
+  async deleteEnvironment(projectId: string, environmentId: string): Promise<void> {
+    await invokeCommand<null>('delete_environment', { projectId, environmentId });
+    this.patchProject(projectId, (p) => ({
+      ...p,
+      environments: p.environments.filter((e) => e.id !== environmentId),
+      activeEnvironmentId: p.activeEnvironmentId === environmentId ? null : p.activeEnvironmentId,
+    }));
+  }
+
+  /** Optimistic: the project shows the new choice at once and gets the old one back on failure. */
+  async setActiveEnvironment(projectId: string, environmentId: string | null): Promise<void> {
+    const before = this.findProject(projectId)?.activeEnvironmentId ?? null;
+    this.patchProject(projectId, (p) => ({ ...p, activeEnvironmentId: environmentId }));
+    try {
+      await invokeCommand<null>('set_active_environment', { projectId, environmentId });
+    } catch (err) {
+      this.patchProject(projectId, (p) =>
+        p.activeEnvironmentId === environmentId ? { ...p, activeEnvironmentId: before } : p,
+      );
+      throw err;
+    }
   }
 
   async createCollection(
@@ -164,13 +242,24 @@ export class ConfigService {
     return result;
   }
 
-  resolveHost(hostId: string): Promise<ResolvedHost> {
-    return invokeCommand<ResolvedHost>('resolve_host', { hostId });
+  resolveHost(hostId: string, environmentId: string | null): Promise<ResolvedHost> {
+    return invokeCommand<ResolvedHost>('resolve_host', { hostId, environmentId });
   }
 
   private replaceNodes(nodes: readonly ConfigNode[]): void {
     const byId = new Map(nodes.map((n) => [n.id, n]));
     this._nodes.update((list) => list.map((n) => byId.get(n.id) ?? n));
+  }
+
+  private patchEnvironment(
+    projectId: string,
+    environmentId: string,
+    fn: (e: EnvironmentView) => EnvironmentView,
+  ): void {
+    this.patchProject(projectId, (p) => ({
+      ...p,
+      environments: p.environments.map((e) => (e.id === environmentId ? fn(e) : e)),
+    }));
   }
 
   private patchProject(projectId: string, fn: (p: Project) => Project): void {

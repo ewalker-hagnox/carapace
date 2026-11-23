@@ -126,7 +126,18 @@ pub fn run() {
                     commands::external::opener_of(cfg.as_ref())
                 }),
             );
-            edits.retain_known_hosts(|id| known.as_ref().is_some_and(|c| c.host(id).is_some()));
+            edits.retain_known_hosts(|host, env| {
+                known.as_ref().is_some_and(|c| {
+                    c.host(host).is_some_and(|h| {
+                        env.is_none_or(|e| {
+                            h.project_id
+                                .as_deref()
+                                .and_then(|p| c.project(p))
+                                .is_some_and(|p| p.environment(e).is_some())
+                        })
+                    })
+                })
+            });
             edits.set_attention(commands::app::attention(app.handle().clone()));
             app.manage(edits);
             app.manage(secrets);
@@ -219,6 +230,11 @@ pub fn run() {
             commands::config::update_host,
             commands::config::delete_host,
             commands::config::resolve_host,
+            commands::config::create_environment,
+            commands::config::update_environment,
+            commands::config::duplicate_environment,
+            commands::config::delete_environment,
+            commands::config::set_active_environment,
             commands::ssh::connect_host,
             commands::ssh::answer_host_key,
             commands::ssh::replace_host_key,

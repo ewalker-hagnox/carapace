@@ -6,6 +6,7 @@ import { of } from 'rxjs';
 import { FileSources, type FileSide, type FileSource, type Listing } from '../../../core/ipc/files';
 import { type ConnectionTarget, connectionTarget } from '../../../core/ipc/connection';
 import { SshService } from '../../../core/ipc/ssh';
+import { fakeSsh } from '../../../core/ipc/ssh.fixture';
 import type { ConnectionState } from '../../../core/ipc/ssh.models';
 import { HostConnector } from '../../host-connection/host-connector';
 import { dirKey, TransferQueue } from '../../transfers/transfer-queue';
@@ -87,7 +88,7 @@ describe('FilesPanel', () => {
       imports: [FilesPanel],
       providers: [
         provideTaiga(),
-        { provide: SshService, useValue: { states } },
+        { provide: SshService, useValue: fakeSsh(states) },
         { provide: HostConnector, useValue: connector },
         { provide: FileSources, useValue: { local, remote: remoteFor } },
         { provide: FileDialogs, useValue: {} },

@@ -14,5 +14,5 @@ pub use manager::MAX_EXTRAS;
 pub use manager::{
     ChannelError, ConnectEvent, Connected, ConnectionInfo, Credential, Emit, HostIdentity,
     HostTestResult, IsCurrent, Lease, RegisteredKey, SessionEnd, SessionRef, SshManager, Target,
-    TargetAuth, TestTicket,
+    TargetAuth, TestTicket, connection_id, split_connection_id,
 };

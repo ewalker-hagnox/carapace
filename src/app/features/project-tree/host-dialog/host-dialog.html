@@ -142,11 +142,15 @@
           <button
             tuiOption
             type="button"
-            class="mono"
             [value]="ref"
             [attr.data-testid]="'host-secret-option-' + ref"
           >
-            {{ ref }}
+            <span tuiTitle>
+              <span class="mono">{{ ref }}</span>
+              @if (secretWhere().get(ref); as where) {
+                <span tuiSubtitle data-testid="host-secret-where">{{ where }}</span>
+              }
+            </span>
           </button>
         }
       </tui-data-list>
@@ -173,11 +177,15 @@
           <button
             tuiOption
             type="button"
-            class="mono"
             [value]="ref"
             [attr.data-testid]="'host-secret-option-' + ref"
           >
-            {{ ref }}
+            <span tuiTitle>
+              <span class="mono">{{ ref }}</span>
+              @if (secretWhere().get(ref); as where) {
+                <span tuiSubtitle data-testid="host-secret-where">{{ where }}</span>
+              }
+            </span>
           </button>
         }
       </tui-data-list>
@@ -194,9 +202,16 @@
     >
       @if (p.missing.length) {
         <tui-icon icon="@tui.circle-alert" />
-        <span>{{
-          'projectTree.hostDialog.missing' | transloco: { names: p.missing.join(', ') }
-        }}</span>
+        @if (previewEnvironment(); as env) {
+          <span>{{
+            'environments.card.missingIn'
+              | transloco: { env: env.name, names: p.missing.join(', ') }
+          }}</span>
+        } @else {
+          <span>{{
+            'projectTree.hostDialog.missing' | transloco: { names: p.missing.join(', ') }
+          }}</span>
+        }
       } @else if (p.errors.length) {
         <tui-icon icon="@tui.circle-alert" />
         <span>{{ p.errors[0] }}</span>
@@ -206,8 +221,76 @@
           <ng-container *ngTemplateOutlet="parts; context: { $implicit: resolves() }" />
         </span>
       }
+      @if (environments().length) {
+        <span class="in">{{ 'environments.preview.in' | transloco }}</span>
+        <button
+          tuiButton
+          tuiChevron
+          appearance="flat-grayscale"
+          size="xs"
+          type="button"
+          data-testid="host-preview-env"
+          tuiDropdownAppearance=""
+          [tuiDropdown]="envMenu"
+          [tuiDropdownMaxHeight]="320"
+          [tuiDropdownOpen]="envMenuOpen()"
+          [attr.aria-label]="
+            previewEnvironment()
+              ? ('environments.preview.label' | transloco: { name: previewEnvironment()?.name })
+              : ('environments.preview.labelNone' | transloco)
+          "
+          (tuiDropdownOpenChange)="envMenuOpen.set($event)"
+        >
+          @if (previewEnvironment(); as env) {
+            <app-env-marker [environment]="env" [hint]="false" />
+          } @else {
+            {{ 'environments.none' | transloco }}
+          }
+        </button>
+      }
     </p>
+    @if (otherMissing(); as other) {
+      <p class="other" data-testid="host-preview-other">
+        <span>{{ other.text }}</span>
+        <tui-icon [tuiTooltip]="otherHint" />
+        <ng-template #otherHint>
+          @for (line of other.hint; track $index) {
+            <div>{{ line }}</div>
+          }
+        </ng-template>
+      </p>
+    }
   }
+
+  <ng-template #envMenu>
+    <tui-data-list size="s" role="menu" [attr.aria-label]="'environments.select.menu' | transloco">
+      <button
+        tuiOption
+        type="button"
+        role="menuitemradio"
+        data-testid="host-preview-env-none"
+        [iconEnd]="previewEnvironment() ? '' : '@tui.check'"
+        [attr.aria-checked]="!previewEnvironment()"
+        (click)="previewIn(null)"
+      >
+        {{ 'environments.none' | transloco }}
+      </button>
+      <hr />
+      @for (env of environments(); track env.id) {
+        <button
+          tuiOption
+          type="button"
+          role="menuitemradio"
+          [iconEnd]="previewEnvironment()?.id === env.id ? '@tui.check' : ''"
+          [attr.aria-checked]="previewEnvironment()?.id === env.id"
+          [attr.data-testid]="'host-preview-env-' + env.name"
+          (click)="previewIn(env.id)"
+        >
+          <app-env-marker [environment]="env" [hint]="false" />
+        </button>
+      }
+    </tui-data-list>
+  </ng-template>
 
   <tui-elastic-container
     role="status"

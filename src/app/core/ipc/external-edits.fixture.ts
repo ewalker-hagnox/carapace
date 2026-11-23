@@ -10,6 +10,7 @@ export function editedFile(
   return {
     id,
     hostId,
+    environmentId: null,
     remotePath,
     name: remotePath.split('/').pop() ?? remotePath,
     state: 'synced',

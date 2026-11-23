@@ -1,0 +1,77 @@
+{
+  "none": "Aucun environnement",
+  "hostIn": "{host} ({env})",
+  "scopeIn": "{scope} ({env})",
+  "disconnectIn": "Déconnecter dans {env}",
+  "alsoOpen": "Aussi ouvert dans {envs}",
+  "kind": {
+    "production": "Production",
+    "staging": "Préproduction",
+    "development": "Développement",
+    "other": "Autre"
+  },
+  "marker": {
+    "label": "{name}, environnement de {kind, select, production {production} staging {préproduction} development {développement} other {type autre}}",
+    "deleted": "{name}, environnement supprimé"
+  },
+  "select": {
+    "label": "Environnement : {name}, {kind, select, production {production} staging {préproduction} development {développement} other {autre}}",
+    "labelNone": "Environnement : aucun",
+    "menu": "Environnement",
+    "new": "Nouvel environnement…",
+    "manage": "Gérer les environnements…",
+    "announce": "Environnement : {name}",
+    "announceNone": "Environnement : aucun",
+    "notChanged": "Environnement non modifié"
+  },
+  "dialog": {
+    "name": "Nom",
+    "placeholder": "Préproduction",
+    "kind": "Type",
+    "productionNote": "Production : affiché en rouge avec un bouclier sur les onglets et dans le sélecteur.",
+    "nameTaken": "Un environnement porte déjà ce nom dans {project}.",
+    "copyName": "{name} copie",
+    "title": {
+      "create": "Nouvel environnement",
+      "edit": "Modifier l’environnement",
+      "duplicate": "Dupliquer {name}"
+    },
+    "submit": {
+      "create": "Créer",
+      "edit": "Enregistrer",
+      "duplicate": "Dupliquer"
+    }
+  },
+  "delete": {
+    "label": "Supprimer l’environnement ?",
+    "content": "« {name} » et {count, plural, one {sa # variable seront supprimés} other {ses # variables seront supprimés}}, avec ses valeurs secrètes et les mots de passe enregistrés pour lui.",
+    "connections": "{count, plural, one {1 connexion ouverte l’utilise : elle est fermée.} other {# connexions ouvertes l’utilisent : elles sont fermées.}}",
+    "failed": "Environnement non supprimé"
+  },
+  "card": {
+    "missingIn": "Manquantes dans {env} : {names}",
+    "alsoOpenIn": "Aussi ouvert dans",
+    "openIn": "Ouvrir {name} dans {env}"
+  },
+  "hostPage": {
+    "forget": {
+      "password": "Oublier les mots de passe enregistrés",
+      "passphrase": "Oublier les phrases secrètes enregistrées"
+    },
+    "forgetHint": "Pour chaque environnement de cet hôte"
+  },
+  "preview": {
+    "in": "dans",
+    "label": "Environnement de l’aperçu : {name}",
+    "labelNone": "Environnement de l’aperçu : aucun",
+    "otherMissing": "Manquantes dans {envs}",
+    "otherLine": "{env} : {names}",
+    "fixHint": "Corrigez les variables dans l’onglet Variables du projet."
+  },
+  "missing": {
+    "titleIn": "Variables manquantes dans {env}",
+    "bodyIn": "{names} {count, plural, one {n’est pas définie} other {ne sont pas définies}} dans {env}, le projet ou les variables globales.",
+    "openIn": "Ouvrir les variables de {env}",
+    "openProject": "Ouvrir les variables du projet"
+  }
+}

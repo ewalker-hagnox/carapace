@@ -122,9 +122,14 @@ export class EditedFilesPage {
     const deleted = this.transloco.translate('externalEditor.page.deletedHost');
     const noChanges = this.transloco.translate('externalEditor.page.noChanges');
     return this.store.files().map((file) => {
-      const host = this.config.findHost(file.hostId)?.host ?? null;
+      const located = this.config.findHost(file.hostId);
+      const host = located?.host ?? null;
       const name = hostName(this.config, file.hostId);
-      const connected = !!host && this.ssh.stateOf(hostTarget(host).connectionId) === 'connected';
+      const connected =
+        !!located &&
+        this.ssh.stateOf(
+          hostTarget(located.host, located.project, file.environmentId).connectionId,
+        ) === 'connected';
       const blocked = uploadBlocker(file, host?.name ?? null);
       return {
         file,

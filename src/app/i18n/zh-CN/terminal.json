@@ -3,6 +3,7 @@
     "lost": "连接已丢失。",
     "ended": "会话已结束。",
     "endedWith": "会话已结束。{reason}",
+    "environmentDeleted": "会话已结束：环境“{name}”已被删除。",
     "reasons": {
       "exited": "shell 已退出。",
       "closed": "终端已关闭。",

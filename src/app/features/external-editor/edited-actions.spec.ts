@@ -195,6 +195,7 @@ describe('EditedActions', () => {
       expect.objectContaining({ id: 'h1' }),
       '/srv/app.env',
       10,
+      null,
     );
   });
 

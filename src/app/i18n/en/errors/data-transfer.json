@@ -30,7 +30,7 @@
   "invalidName": "{who} has an invalid name (1 to 100 characters).",
   "itemError": "{who}: {error}.",
   "itemNamed": "{kind} “{name}”",
-  "itemUnnamed": "a {kind}",
+  "itemUnnamed": "{kind, select, environment {an environment} other {a {kind}}}",
   "keyInvalidName": "An SSH key has an invalid name (1 to 64 characters).",
   "keyNamed": "SSH key “{name}”",
   "keyPathNotLocal": "{who}: the path must be absolute or start with ~/.",

@@ -8,7 +8,7 @@ export type DataScope =
   | { readonly kind: 'home' }
   | { readonly kind: 'project'; readonly projectId: string };
 
-export type ItemKind = 'project' | 'collection' | 'host' | 'variable' | 'key';
+export type ItemKind = 'project' | 'environment' | 'collection' | 'host' | 'variable' | 'key';
 
 /** `duplicate` is "Keep both". */
 export type Strategy = 'merge' | 'replace' | 'duplicate';
@@ -17,8 +17,10 @@ export const STRATEGIES: readonly Strategy[] = ['merge', 'replace', 'duplicate']
 
 export interface DataCounts {
   readonly projects: number;
+  readonly environments: number;
   readonly collections: number;
   readonly hosts: number;
+  /** Plain and secret, environment variables included. */
   readonly variables: number;
   readonly secretVariables: number;
   readonly keys: number;
@@ -75,7 +77,10 @@ export interface PlanItem {
   readonly action: PlanAction;
   readonly name: string;
   readonly newName: string | null;
-  /** Path segments, scope first. */
+  /**
+   * Path segments, scope first; empty for projects and keys. Environments: `[project]`;
+   * variables of an environment: `[project, environment]`.
+   */
   readonly location: readonly string[];
   readonly reason: PlanReason;
   readonly changes: readonly PlanChange[];
@@ -92,7 +97,15 @@ export interface PlanItem {
 
 export type SecretScope =
   | { readonly kind: 'global' }
-  | { readonly kind: 'project'; readonly projectId: string; readonly projectName: string };
+  | { readonly kind: 'project'; readonly projectId: string; readonly projectName: string }
+  | {
+      readonly kind: 'environment';
+      readonly projectId: string;
+      readonly projectName: string;
+      /** Provisional for a new environment in a preview; real in an `ImportResult`. */
+      readonly environmentId: string;
+      readonly environmentName: string;
+    };
 
 export interface NeedsSecret {
   readonly scope: SecretScope;
@@ -104,10 +117,21 @@ export interface NeedsSecret {
 export interface SecretTarget {
   readonly host: string;
   readonly location: readonly string[];
+  /** The environment the connection is made under; null for none. */
+  readonly environment: string | null;
   readonly variable: string;
   /** `user@host:port` today; null for a new host. */
   readonly from: string | null;
   readonly to: string;
+}
+
+/** Environment counts of one project; `project` is its name after the import. */
+export interface EnvironmentRow {
+  readonly project: string;
+  readonly added: number;
+  readonly updated: number;
+  readonly unchanged: number;
+  readonly removed: number;
 }
 
 export interface ImportPlan {
@@ -124,10 +148,13 @@ export interface ImportPlan {
   readonly savedSecretHosts: number;
   readonly needsSecret: readonly NeedsSecret[];
   readonly undefinedVariables: readonly { readonly name: string; readonly hostCount: number }[];
+  /** Per project the plan touches; projects without environments on either side are left out. */
+  readonly environments: readonly EnvironmentRow[];
+  /** Environments that disappear; the backend closes their connections. */
+  readonly removedEnvironmentIds: readonly string[];
+  readonly secretsSentTo: readonly SecretTarget[];
   /** Non-empty: this strategy cannot be applied. */
   readonly blocking: readonly BackendText[];
-  /** Absent from older backends: read as empty. */
-  readonly secretsSentTo?: readonly SecretTarget[];
 }
 
 export interface ImportPreview {

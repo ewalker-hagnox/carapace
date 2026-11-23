@@ -132,9 +132,15 @@
               </tr>
             </thead>
             <tbody tuiTbody>
-              @for (row of t.rows; track row.kind) {
-                <tr [attr.data-testid]="'import-row-' + row.kind">
-                  <th tuiTd scope="row">{{ row.label }}</th>
+              @for (row of t.rows; track row.testId) {
+                <tr [attr.data-testid]="row.testId">
+                  <th tuiTd scope="row">
+                    @if (row.sub) {
+                      <span tuiHintOverflow class="sub ellipsis" [textContent]="row.label"></span>
+                    } @else {
+                      {{ row.label }}
+                    }
+                  </th>
                   @for (cell of row.cells; track $index) {
                     <td tuiTd class="number" [class.negative]="cell.negative">
                       {{ cell.value || '—' }}

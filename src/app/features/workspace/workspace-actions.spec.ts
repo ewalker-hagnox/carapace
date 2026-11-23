@@ -35,8 +35,17 @@ describe('WorkspaceActions', () => {
   const state = signal<'connected' | 'idle'>('connected');
   const hosts = [host('h1', 'vps'), host('h2', 'db')];
 
-  function editor(hostId: string, name: string, modified: boolean, saves = true): WorkspaceTab {
-    const doc = { save: vi.fn(() => Promise.resolve(saves)) } as unknown as EditorDoc;
+  function editor(
+    hostId: string,
+    name: string,
+    modified: boolean,
+    saves = true,
+    environmentDeleted: { name: string } | null = null,
+  ): WorkspaceTab {
+    const doc = {
+      save: vi.fn(() => Promise.resolve(saves)),
+      environmentDeleted: signal(environmentDeleted),
+    } as unknown as EditorDoc;
     return workspace.add({
       key: `edit:${hostId}:/${name}`,
       kind: 'edit',
@@ -117,6 +126,23 @@ describe('WorkspaceActions', () => {
     expect(other.doc!.save).not.toHaveBeenCalled();
   });
 
+  it('offers no Save when closing an editor whose environment was deleted', async () => {
+    const tab = editor('h1', 'nginx.conf', true, true, { name: 'Prod' });
+    answers = [false];
+    expect(await actions.close(tab)).toBe(false);
+    expect(dialogs.open).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        label: 'Close tabs with unsaved changes?',
+        data: expect.objectContaining({ content: 'Unsaved changes in nginx.conf (vps).' }),
+      }),
+    );
+    answers = [true];
+    expect(await actions.close(tab)).toBe(true);
+    expect(tab.doc!.save).not.toHaveBeenCalled();
+    expect(workspace.tabs()).toEqual([]);
+  });
+
   it('keeps a modified editor whose save fails', async () => {
     const tab = editor('h1', 'a.conf', true, false);
     answers = ['save'];
@@ -176,7 +202,7 @@ describe('WorkspaceActions', () => {
     state.set('idle');
     expect(ids()).toContain('tab-menu-connect');
     actions.menu(tab)[0].run();
-    expect(launcher.newTerminal).toHaveBeenCalledWith(hosts[0]);
+    expect(launcher.newTerminal).toHaveBeenCalledWith(hosts[0], null);
     actions
       .menu(tab)
       .find((e) => e.id === 'tab-menu-connect')!
@@ -195,7 +221,7 @@ describe('WorkspaceActions', () => {
     ).toEqual(['tab-menu-new-terminal', 'tab-menu-files', 'tab-menu-external']);
     expect(entry()?.disabledReason).toBeUndefined();
     entry()!.run();
-    expect(launcher.openExternal).toHaveBeenCalledWith(hosts[0], '/nginx.conf', null);
+    expect(launcher.openExternal).toHaveBeenCalledWith(hosts[0], '/nginx.conf', null, null);
     const dirty = editor('h1', 'app.env', true);
     expect(actions.menu(dirty).find((e) => e.id === 'tab-menu-external')?.disabledReason).toBe(
       'Save your changes first',

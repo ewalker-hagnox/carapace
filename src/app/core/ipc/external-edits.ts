@@ -20,6 +20,8 @@ export type EditedState =
 export interface EditedFile {
   readonly id: string;
   readonly hostId: string;
+  /** The environment of the connection it was opened on; null is none. */
+  readonly environmentId: string | null;
   readonly remotePath: string;
   readonly name: string;
   readonly state: EditedState;
@@ -59,8 +61,9 @@ export interface OpenExternalRequest {
 
 export type ConflictChoice = 'overwrite' | 'useServer';
 
+/** For an environment: the files opened under it; its hosts stay. */
 export interface DeleteTarget {
-  readonly kind: 'host' | 'collection' | 'project';
+  readonly kind: 'host' | 'collection' | 'project' | 'environment';
   readonly id: string;
 }
 

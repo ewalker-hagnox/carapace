@@ -34,7 +34,7 @@ describe('v3 config with leftover environments', () => {
     await saveConsentDefaults();
   });
 
-  it('splits the file into data.json without the environment fields and settings.toml', () => {
+  it('splits the file into data.json without the legacy environments and settings.toml', () => {
     expect(existsSync(homeFile('config.json'))).toBe(false);
     const backup = JSON.parse(readFileSync(homeFile('config.json.v4.bak'), 'utf8'));
     expect(Object.keys(backup.projects[0])).toContain('environments');
@@ -54,9 +54,9 @@ describe('v3 config with leftover environments', () => {
       expect(Object.keys(settings ?? {})).not.toContain(key);
     const config = readData();
     expect(Object.keys(config)).not.toContain('externalEditor');
-    expect(config.version).toBe(3);
-    expect(Object.keys(config.projects[0])).not.toContain('environments');
-    expect(Object.keys(config.projects[0])).not.toContain('activeEnvironmentId');
+    expect(config.version).toBe(4);
+    expect(config.projects[0].environments).toEqual([]);
+    expect(config.projects[0].activeEnvironmentId).toBeNull();
     expect(config.projects[0].variables).toEqual([{ name: 'port', kind: 'plain', value: '2223' }]);
     expect(config.nodes.map((n: { name: string }) => n.name)).toEqual(['Servers', 'sshd']);
     expect(readdirSync(appHome()).filter((f) => f.endsWith('.bak'))).toEqual([

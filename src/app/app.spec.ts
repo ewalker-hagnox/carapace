@@ -3,13 +3,13 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { TuiThemeColorService } from '@taiga-ui/addon-mobile';
 import { provideTaiga } from '@taiga-ui/core';
-import { signal } from '@angular/core';
 import { App } from './app';
 import { ConfigService } from './core/ipc/config';
 import { EditedFiles } from './core/ipc/edited-files';
 import { editedFile } from './core/ipc/external-edits.fixture';
 import { fakeConfig, project } from './core/ipc/config.fixture';
 import { SshService } from './core/ipc/ssh';
+import { fakeSsh } from './core/ipc/ssh.fixture';
 import { ThemeService } from './core/theme/theme';
 import { UpdateStore } from './features/updates/update-store';
 import { TranslocoService } from '@jsverse/transloco';
@@ -44,7 +44,7 @@ describe('App', () => {
         { provide: ConfigService, useValue: config },
         {
           provide: SshService,
-          useValue: { states: signal({}), loadConnections: () => Promise.resolve([]) },
+          useValue: { ...fakeSsh(), loadConnections: () => Promise.resolve([]) },
         },
       ],
     }).compileComponents();

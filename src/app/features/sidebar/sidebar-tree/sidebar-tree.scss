@@ -65,6 +65,12 @@
   flex: none;
 }
 
+.also {
+  flex: none;
+  font-size: 1rem;
+  color: var(--tui-text-secondary);
+}
+
 /* Shown on hover, focus, selection or an open menu; collapsed so they do not truncate labels. */
 .actions {
   display: flex;

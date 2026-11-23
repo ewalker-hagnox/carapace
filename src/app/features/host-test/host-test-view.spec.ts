@@ -12,6 +12,7 @@ function draft(auth: AuthMethod): HostTestDraft {
     host: { name: '', hostname: '${host}', port: '2223', username: 'carapace', auth },
     projectId: 'p1',
     hostId: null,
+    environmentId: null,
     address: 'carapace@127.0.0.1:2223',
     keyPath: '/home/me/.ssh/id_bad',
   };

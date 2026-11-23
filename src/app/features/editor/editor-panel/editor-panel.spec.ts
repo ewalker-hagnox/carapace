@@ -45,7 +45,8 @@ function fakeDoc() {
     mixedEndings: signal(false),
     bom: signal(false),
     large: signal(false),
-    banner: signal<'lost' | 'ended' | null>(null),
+    banner: signal<'lost' | 'ended' | 'deleted' | null>(null),
+    environmentDeleted: signal<{ name: string; kind: 'production' } | null>(null),
     reconnecting: signal(false),
     modified: () => stats().modified,
     attach: vi.fn((container: HTMLElement) => container.replaceChildren(element)),
@@ -148,6 +149,22 @@ describe('EditorPanel', () => {
     doc.banner.set('ended');
     await settle();
     expect(byId('editor-banner')?.textContent).toContain('Disconnected.');
+  });
+
+  it('names a deleted environment, without Reconnect, with Save and Reload off', async () => {
+    doc.stats.update((s) => ({ ...s, modified: true }));
+    doc.banner.set('deleted');
+    doc.environmentDeleted.set({ name: 'Prod', kind: 'production' });
+    await settle();
+    expect(byId('editor-banner')?.textContent?.trim()).toBe(
+      'Session ended: environment “Prod” was deleted. Your changes cannot be saved here; you can' +
+        ' still copy them.',
+    );
+    expect(byId('editor-banner')?.getAttribute('data-appearance')).toBe('neutral');
+    expect(byId('editor-reconnect')).toBeNull();
+    expect(byId('editor-save')?.hasAttribute('disabled')).toBe(true);
+    expect(byId('editor-reload')?.hasAttribute('disabled')).toBe(true);
+    expect(byId('editor-content')).toBeTruthy();
   });
 
   it('picks a language from the status line menu', async () => {

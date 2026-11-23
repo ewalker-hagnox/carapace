@@ -28,6 +28,7 @@
     "reload": "Recargar del servidor",
     "lost": "Conexión perdida. Tus cambios se conservan; vuelve a conectarte para guardar.",
     "ended": "Desconectado. Tus cambios se conservan; vuelve a conectarte para guardar.",
+    "environmentDeleted": "Sesión finalizada: se eliminó el entorno «{name}». Tus cambios ya no se pueden guardar aquí; todavía puedes copiarlos.",
     "reconnect": "Reconectar",
     "saveAgain": "Volver a guardar",
     "linkHint": "Al guardar se escribe {target}",

@@ -6,6 +6,7 @@ import credentialDialog from './pt-BR/credential-dialog.json';
 import dashboard from './pt-BR/dashboard.json';
 import dataTransfer from './pt-BR/data-transfer.json';
 import editor from './pt-BR/editor.json';
+import environments from './pt-BR/environments.json';
 import externalEditor from './pt-BR/external-editor.json';
 import files from './pt-BR/files.json';
 import hostConnection from './pt-BR/host-connection.json';
@@ -33,6 +34,7 @@ export default {
   dashboard,
   dataTransfer,
   editor,
+  environments,
   externalEditor,
   files,
   hostConnection,

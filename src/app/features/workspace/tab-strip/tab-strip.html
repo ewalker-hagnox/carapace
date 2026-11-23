@@ -45,6 +45,11 @@
             [ngTemplateOutlet]="statusIcon"
             [ngTemplateOutletContext]="{ $implicit: status }"
           />
+          @if (t.environment; as env) {
+            <app-env-marker [environment]="env" [compact]="true" [hint]="false" />
+          } @else if (t.deletedEnvironment; as env) {
+            <app-env-marker [environment]="env" [compact]="true" [hint]="false" [deleted]="true" />
+          }
           @if (t.path) {
             <span class="path" data-testid="tab-path">{{ t.path }}</span>
             <span class="separator" aria-hidden="true">/</span>
@@ -110,6 +115,11 @@
           [ngTemplateOutlet]="statusIcon"
           [ngTemplateOutletContext]="{ $implicit: tab.status() }"
         />
+        @if (t.environment; as env) {
+          <app-env-marker [environment]="env" [compact]="true" [hint]="false" />
+        } @else if (t.deletedEnvironment; as env) {
+          <app-env-marker [environment]="env" [compact]="true" [hint]="false" [deleted]="true" />
+        }
         <span class="option-title" [class._ended]="tab.status().kind === 'ended'">
           {{ t.title }}
         </span>

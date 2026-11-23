@@ -190,10 +190,24 @@ describe('DataTransferActions', () => {
     const router = TestBed.inject(Router);
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     scope.route.set({ kind: 'project', projectId: 'gone', variables: false });
-    dialogResult = ['/variables'];
+    dialogResult = { commands: ['/variables'] };
     ipc.previewImport.mockResolvedValue(preview());
     await actions.importData();
     expect(navigate.mock.calls).toEqual([[['/']], [['/variables']]]);
     expect(workspace.drop).not.toHaveBeenCalled();
+  });
+
+  it('opens an environment layer with its query', async () => {
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    dialogResult = {
+      commands: ['/projects', 'p1', 'variables'],
+      queryParams: { layer: 'env:e7' },
+    };
+    ipc.previewImport.mockResolvedValue(preview());
+    await actions.importData();
+    expect(navigate).toHaveBeenCalledWith(['/projects', 'p1', 'variables'], {
+      queryParams: { layer: 'env:e7' },
+    });
   });
 });

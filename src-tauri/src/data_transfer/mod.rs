@@ -8,7 +8,6 @@ pub mod format;
 pub mod pending;
 pub mod plan;
 
-use std::collections::HashSet;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -118,7 +117,7 @@ fn may_probe(raw: &str, registered: &[String], home: Option<&Path>) -> bool {
 pub struct Inputs<'a> {
     pub file: &'a DataFile,
     pub keys: &'a [KeyProbe],
-    pub connected: &'a HashSet<String>,
+    pub connected: &'a plan::Connections,
     pub has_value: &'a dyn Fn(&VarAccount) -> bool,
 }
 
