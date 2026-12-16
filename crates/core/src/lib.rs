@@ -6,6 +6,7 @@ pub mod external;
 pub mod files;
 pub mod fsutil;
 pub mod http;
+pub mod keychain;
 pub mod keys;
 pub mod localfs;
 pub mod native_text;

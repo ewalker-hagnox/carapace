@@ -1,0 +1,159 @@
+//! The main area: the open tabs (terminals, files, editors, requests of any host or project) and,
+//! when no tab is active, the page of the current route.
+
+use std::rc::Rc;
+
+use gpui_kit::{
+    AnyView, App, AppContext, Context, Entity, Global, IntoElement, Render, SharedString,
+    Subscription, Window,
+};
+
+use crate::ui::DotStatus;
+
+/// A page reached from the sidebar or the header (not a tab).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Route {
+    #[default]
+    Home,
+    Project(String),
+    GlobalVariables,
+    Keys,
+    Settings,
+}
+
+/// What the tab strip shows for a tab.
+pub struct TabInfo {
+    pub title: SharedString,
+    pub status: DotStatus,
+    /// The host the tab belongs to, if any: its scope becomes the current scope.
+    pub host_id: Option<String>,
+}
+
+/// A view that can live in a workspace tab.
+pub trait TabItem: Render {
+    fn tab_info(&self, cx: &App) -> TabInfo;
+}
+
+pub struct TabEntry {
+    /// Identifies the tab, e.g. `terminal:{host}:{n}`: opening an existing key focuses it.
+    pub key: SharedString,
+    pub view: AnyView,
+    info: Rc<dyn Fn(&App) -> TabInfo>,
+    _observe: Subscription,
+}
+
+impl TabEntry {
+    pub fn info(&self, cx: &App) -> TabInfo {
+        (self.info)(cx)
+    }
+}
+
+pub struct Workspace {
+    pub route: Route,
+    pub tabs: Vec<TabEntry>,
+    pub active: Option<usize>,
+}
+
+struct GlobalWorkspace(Entity<Workspace>);
+
+impl Global for GlobalWorkspace {}
+
+pub fn init(cx: &mut App) {
+    let workspace = cx.new(|_| Workspace {
+        route: Route::Home,
+        tabs: Vec::new(),
+        active: None,
+    });
+    cx.set_global(GlobalWorkspace(workspace));
+}
+
+impl Workspace {
+    pub fn global(cx: &App) -> Entity<Workspace> {
+        cx.global::<GlobalWorkspace>().0.clone()
+    }
+
+    /// Shows a page; tabs stay open but none is active.
+    pub fn navigate(&mut self, route: Route, cx: &mut Context<Self>) {
+        self.route = route;
+        self.active = None;
+        cx.notify();
+    }
+
+    /// Focuses the tab with `key`, or adds the one `build` makes after the last tab of the same
+    /// host (tabs of a host stay together), else at the end.
+    pub fn open<V: TabItem>(
+        &mut self,
+        key: impl Into<SharedString>,
+        build: impl FnOnce(&mut Context<Self>) -> Entity<V>,
+        cx: &mut Context<Self>,
+    ) {
+        let key = key.into();
+        if let Some(i) = self.tabs.iter().position(|t| t.key == key) {
+            self.active = Some(i);
+            cx.notify();
+            return;
+        }
+        let view = build(cx);
+        let host = view.read(cx).tab_info(cx).host_id;
+        let observe = cx.observe(&view, |_, _, cx| cx.notify());
+        let info: Rc<dyn Fn(&App) -> TabInfo> = {
+            let view = view.clone();
+            Rc::new(move |cx| view.read(cx).tab_info(cx))
+        };
+        let at = host
+            .and_then(|host| {
+                self.tabs
+                    .iter()
+                    .rposition(|t| t.info(cx).host_id.as_deref() == Some(host.as_str()))
+                    .map(|i| i + 1)
+            })
+            .unwrap_or(self.tabs.len());
+        self.tabs.insert(
+            at,
+            TabEntry {
+                key,
+                view: view.into(),
+                info,
+                _observe: observe,
+            },
+        );
+        self.active = Some(at);
+        cx.notify();
+    }
+
+    pub fn activate(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index < self.tabs.len() {
+            self.active = Some(index);
+            cx.notify();
+        }
+    }
+
+    /// Closes a tab; the next one (or the previous) becomes active, else the page shows.
+    pub fn close(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index >= self.tabs.len() {
+            return;
+        }
+        self.tabs.remove(index);
+        self.active = match self.active {
+            Some(a) if a == index => {
+                (!self.tabs.is_empty()).then(|| index.min(self.tabs.len() - 1))
+            }
+            Some(a) if a > index => Some(a - 1),
+            other => other,
+        };
+        cx.notify();
+    }
+
+    pub fn active_view(&self) -> Option<AnyView> {
+        self.active
+            .and_then(|i| self.tabs.get(i))
+            .map(|t| t.view.clone())
+    }
+}
+
+impl Render for Workspace {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        // The shell renders the workspace through its parts; this entity only holds state.
+        gpui_kit::div()
+    }
+}

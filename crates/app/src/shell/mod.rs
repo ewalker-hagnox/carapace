@@ -1,0 +1,169 @@
+//! The main window: title bar (scope selector, theme), sidebar tree and the workspace.
+
+mod home;
+mod sidebar;
+mod tab_strip;
+mod title_bar;
+pub mod workspace;
+
+use gpui_kit::base::{h_resizable, resizable_panel};
+use gpui_kit::component::{ActiveTheme as _, TitleBar};
+use gpui_kit::{
+    App, AppContext, Bounds, Context, Entity, InteractiveElement as _, IntoElement, KeyBinding,
+    ParentElement as _, Render, Styled as _, TaskExt as _, Window, WindowBounds, WindowOptions,
+    actions, div, px, size,
+};
+
+use crate::model::AppModel;
+use sidebar::Sidebar;
+use workspace::{Route, Workspace};
+
+actions!(
+    carapace,
+    [
+        /// Moves to the next workspace tab.
+        NextTab,
+        /// Moves to the previous workspace tab.
+        PreviousTab,
+        /// Closes the active workspace tab.
+        CloseTab,
+        /// Focuses the sidebar filter.
+        FocusFilter,
+    ]
+);
+
+pub fn init(cx: &mut App) {
+    workspace::init(cx);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-tab", NextTab, None),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
+        KeyBinding::new("ctrl-w", CloseTab, None),
+        KeyBinding::new("ctrl-k", FocusFilter, None),
+    ]);
+}
+
+pub fn open_main_window(cx: &mut App) {
+    let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_min_size: Some(size(px(720.), px(480.))),
+        ..TitleBar::window_options()
+    };
+    gpui_kit::open_window(options, cx, |window, cx| {
+        cx.new(|cx| Shell::new(window, cx))
+    })
+    .detach_and_log_err(cx);
+}
+
+pub struct Shell {
+    model: Entity<AppModel>,
+    workspace: Entity<Workspace>,
+    sidebar: Entity<Sidebar>,
+    title_bar: Entity<title_bar::AppTitleBar>,
+    home: Entity<home::HomePage>,
+}
+
+impl Shell {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let model = AppModel::global(cx);
+        let workspace = Workspace::global(cx);
+        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
+        // Following the system appearance needs the window: Windows reports it per window.
+        cx.observe_window_appearance(window, |_, window, cx| {
+            crate::theme::apply(Some(window), cx);
+        })
+        .detach();
+        Self {
+            sidebar: cx.new(|cx| Sidebar::new(window, cx)),
+            title_bar: cx.new(|cx| title_bar::AppTitleBar::new(window, cx)),
+            home: cx.new(|cx| home::HomePage::new(cx)),
+            model,
+            workspace,
+        }
+    }
+
+    fn next_tab(&mut self, _: &NextTab, _: &mut Window, cx: &mut Context<Self>) {
+        self.workspace.update(cx, |w, cx| {
+            if !w.tabs.is_empty() {
+                let next = w.active.map_or(0, |a| (a + 1) % w.tabs.len());
+                w.activate(next, cx);
+            }
+        });
+    }
+
+    fn previous_tab(&mut self, _: &PreviousTab, _: &mut Window, cx: &mut Context<Self>) {
+        self.workspace.update(cx, |w, cx| {
+            if !w.tabs.is_empty() {
+                let len = w.tabs.len();
+                let prev = w.active.map_or(len - 1, |a| (a + len - 1) % len);
+                w.activate(prev, cx);
+            }
+        });
+    }
+
+    fn close_tab(&mut self, _: &CloseTab, _: &mut Window, cx: &mut Context<Self>) {
+        self.workspace.update(cx, |w, cx| {
+            if let Some(active) = w.active {
+                w.close(active, cx);
+            }
+        });
+    }
+
+    fn focus_filter(&mut self, _: &FocusFilter, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.update(cx, |s, cx| s.focus_filter(window, cx));
+    }
+
+    fn render_page(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let workspace = self.workspace.read(cx);
+        if let Some(view) = workspace.active_view() {
+            return view.into_any_element();
+        }
+        match &workspace.route {
+            Route::Home | Route::Project(_) => self.home.clone().into_any_element(),
+            Route::GlobalVariables | Route::Keys | Route::Settings => {
+                home::placeholder(&workspace.route).into_any_element()
+            }
+        }
+    }
+}
+
+impl Render for Shell {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _ = &self.model;
+        let page = self.render_page(cx);
+        let theme = cx.theme();
+        div()
+            .id("shell")
+            .key_context("Shell")
+            .on_action(cx.listener(Self::next_tab))
+            .on_action(cx.listener(Self::previous_tab))
+            .on_action(cx.listener(Self::close_tab))
+            .on_action(cx.listener(Self::focus_filter))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .child(self.title_bar.clone())
+            .child(
+                h_resizable("shell-split")
+                    .child(
+                        resizable_panel()
+                            .size(px(280.))
+                            .size_range(px(200.)..px(480.))
+                            .child(self.sidebar.clone()),
+                    )
+                    .child(
+                        resizable_panel().child(
+                            div()
+                                .size_full()
+                                .flex()
+                                .flex_col()
+                                .child(tab_strip::TabStrip::new(self.workspace.clone()))
+                                .child(div().flex_1().min_h_0().child(page)),
+                        ),
+                    ),
+            )
+    }
+}

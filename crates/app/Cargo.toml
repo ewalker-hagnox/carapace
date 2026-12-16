@@ -1,0 +1,32 @@
+[package]
+name = "carapace-app"
+version = "0.3.0"
+description = "Desktop SSH/SFTP client (native UI)"
+license = "MIT"
+repository = "https://github.com/tbounsiar/carapace"
+authors = ["Tahar BOUNSIAR"]
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+# Named apart from the Tauri app's `carapace` binary until that app is removed.
+[[bin]]
+name = "carapace-gpui"
+path = "src/main.rs"
+
+[dependencies]
+carapace-core = { version = "0.3.0", path = "../core" }
+env_logger = "0.11"
+futures = "0.3"
+gpui-kit = "1.0.0"
+log = "0.4"
+smallvec = "1"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+carapace-core = { path = "../core", features = ["test-support"] }
+gpui-kit = { version = "1.0.0", features = ["test-support"] }
+
+[features]
+# Debug builds only: lets GPUI Kit's driver operate the app (GPUI_KIT_DRIVER=stdin).
+driver = ["gpui-kit/driver"]
