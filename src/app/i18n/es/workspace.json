@@ -39,6 +39,7 @@
   },
   "unsaved": {
     "names": "{more, plural, other {{shown} y # más}}",
+    "request": "{name} (solicitud)",
     "closeTitle": "¿Cerrar pestañas con cambios sin guardar?",
     "closeContent": "Cambios sin guardar en {names}.",
     "closeYes": "Cerrar sin guardar",

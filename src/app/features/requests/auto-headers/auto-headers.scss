@@ -1,0 +1,43 @@
+:host {
+  display: block;
+  margin-block-start: 0.5rem;
+}
+
+.note {
+  margin: 0 0 0.5rem;
+  color: var(--tui-text-secondary);
+  font: var(--tui-typography-body-s);
+}
+
+.cell .note {
+  margin: 0;
+}
+
+.table {
+  inline-size: 100%;
+  table-layout: fixed;
+}
+
+.col-name {
+  inline-size: 30%;
+}
+
+.mono {
+  font-family: var(--app-font-mono);
+}
+
+.cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.value {
+  overflow-wrap: anywhere;
+}
+
+._overridden .mono {
+  color: var(--tui-text-tertiary);
+  text-decoration: line-through;
+}

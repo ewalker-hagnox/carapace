@@ -3,6 +3,18 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "type": "node",
+      "request": "launch",
+      "name": "tauri",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "tauri"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}"
+    },
+    {
       "name": "ng serve",
       "type": "chrome",
       "request": "launch",

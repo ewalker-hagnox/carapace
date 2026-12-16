@@ -240,7 +240,7 @@ describe('Import and export of data', () => {
 
     everything = readPicked();
     expect(everything.format).toBe('carapace-data');
-    expect(everything.version).toBe(1);
+    expect(everything.version).toBe(2);
     expect(everything.scope.kind).toBe('all');
     expect(everything.projects.map((p) => p.name)).toEqual(['Payments']);
     const secret = everything.variables.find((v) => v.name === 'db_pw');

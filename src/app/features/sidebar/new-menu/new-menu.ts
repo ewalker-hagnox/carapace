@@ -26,6 +26,11 @@ export class NewMenu {
     this.actions.addHost({ projectId: this.scope.projectId(), parentId: null });
   }
 
+  protected newRequest(): void {
+    this.chosen.emit();
+    this.actions.addRequest({ projectId: this.scope.projectId(), parentId: null });
+  }
+
   protected newCollection(): void {
     this.chosen.emit();
     this.actions.addCollection({ projectId: this.scope.projectId(), parentId: null });

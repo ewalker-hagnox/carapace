@@ -28,7 +28,9 @@ const SETTINGS_NAME: &str = "settings.toml";
 const MAX_BACKUPS: usize = 1000;
 /// Far above 5000 nodes and 200 variables per scope; a larger file is not ours.
 pub(super) const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
-pub(super) const VERSION: u32 = 4;
+pub(super) const VERSION: u32 = 5;
+/// Read only: the same shape without request nodes, written back as `VERSION`.
+const V4: u32 = 4;
 /// Read only: loads as projects without environments and is written back as `VERSION`.
 const V3: u32 = 3;
 
@@ -153,6 +155,20 @@ fn backup_names(stem: &str) -> impl Iterator<Item = String> + '_ {
         .chain((2..=MAX_BACKUPS).map(move |n| format!("{stem}.{n}.bak")))
 }
 
+/// The bytes of `data.json`, refused past the size `load` reads: a larger file would lock the
+/// user out of their data.
+fn serialize(cfg: &ConfigFile) -> Result<Vec<u8>, ConfigError> {
+    let json = serde_json::to_vec_pretty(cfg).map_err(|_| ConfigError::Io)?;
+    if json.len() as u64 > MAX_FILE_BYTES {
+        return Err(ConfigError::InvalidInput(crate::text!(
+            "errors.config.fileTooLarge",
+            "Your data would be larger than {max}. Remove or shorten some requests.",
+            max = format!("{} MB", MAX_FILE_BYTES / (1024 * 1024))
+        )));
+    }
+    Ok(json)
+}
+
 fn new_id() -> String {
     Uuid::new_v4().to_string()
 }
@@ -228,10 +244,15 @@ fn parse_v3(raw: &[u8]) -> Result<ConfigFile, ConfigError> {
     Ok(cfg)
 }
 
-/// A data file of the current version, or a version 3 one (see `parse_v3`).
+/// A data file of the current version, a version 4 one, or a version 3 one (see `parse_v3`).
 fn parse_data(raw: &[u8], version: u32) -> Result<ConfigFile, ConfigError> {
     match version {
-        VERSION => serde_json::from_slice(raw).map_err(|_| ConfigError::Corrupt),
+        VERSION | V4 => {
+            let mut cfg: ConfigFile =
+                serde_json::from_slice(raw).map_err(|_| ConfigError::Corrupt)?;
+            cfg.version = VERSION;
+            Ok(cfg)
+        }
         V3 => parse_v3(raw),
         _ => Err(ConfigError::Corrupt),
     }
@@ -533,7 +554,7 @@ impl ConfigStore {
     }
 
     fn save(&self, cfg: &ConfigFile) -> Result<(), ConfigError> {
-        let json = serde_json::to_vec_pretty(cfg).map_err(|_| ConfigError::Io)?;
+        let json = serialize(cfg)?;
         self.write_atomic(FILE_NAME, TMP_NAME, &json)
     }
 
@@ -594,8 +615,8 @@ impl ConfigStore {
         })
     }
 
-    /// Removes the project and every node of it. Returns the project (with its environments)
-    /// and its hosts, so their keychain entries can be cleaned up.
+    /// Removes the project and every node of it, requests included. Returns the project (with
+    /// its environments) and its hosts, so their keychain entries can be cleaned up.
     pub fn delete_project(&self, project_id: &str) -> Result<(Project, Vec<Host>), ConfigError> {
         self.mutate(|cfg| {
             let i = cfg
@@ -611,7 +632,7 @@ impl ConfigStore {
                 .into_iter()
                 .filter_map(|n| match n {
                     Node::Host(h) => Some(h),
-                    Node::Collection(_) => None,
+                    _ => None,
                 })
                 .collect();
             Ok((cfg.projects.remove(i), hosts))

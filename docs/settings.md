@@ -54,7 +54,7 @@ Only official release builds can send usage data. Development builds and your ow
 
 ## Data
 
-**Export…** saves your projects, collections, hosts, variables and registered key paths to a JSON file: everything, Home only, or one project. For a project you can include the global variables and SSH keys its hosts use. **Import…** reads such a file and shows what would change before anything is written. The same actions are in the **…** menu of Home and of each project, and an empty Home offers **Import from a file**.
+**Export…** saves your projects, collections, hosts, requests, variables and registered key paths to a JSON file: everything, Home only, or one project. For a project you can include the global variables and SSH keys its hosts use. **Import…** reads such a file and shows what would change before anything is written. The same actions are in the **…** menu of Home and of each project, and an empty Home offers **Import from a file**.
 
 The file never contains secret values: a secret variable is exported by name only, saved passwords and key files are not included. Set the secrets again on the computer you import to. The file does list your hosts and user names, so keep it private.
 
@@ -64,7 +64,7 @@ When importing, choose what happens to items that already exist:
 - **Replace** makes the imported part of your data match the file exactly, deleting what the file does not have. It asks for confirmation first.
 - **Keep both** imports matching items as copies named "(imported)".
 
-The preview lists every change, the hosts with an open connection that are affected, the secrets you still need to set and the key files not found on this computer. If an import would make a saved secret go to a different server, for example because a host's address or a variable changes, it says which, and you must tick **I trust these servers** before importing. Key files outside your home folder are not checked: add those keys by hand in SSH keys.
+The preview lists every change, the hosts with an open connection that are affected, the secrets you still need to set and the key files not found on this computer. If an import would make a saved secret go to a different server, for example because a host's or a request's address or a variable changes, it says which, and you must tick **I trust these servers** before importing. Key files outside your home folder are not checked: add those keys by hand in SSH keys.
 
 Your current data is backed up before every import (`backups/` in the data folder), and **Undo import** in the summary restores it. Secret values deleted by a Replace cannot be restored.
 

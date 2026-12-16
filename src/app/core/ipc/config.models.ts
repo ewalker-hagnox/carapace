@@ -57,11 +57,60 @@ export interface Collection extends NodePlacement {
   name: string;
 }
 
-export type ConfigNode = Collection | Host;
+export interface RequestRow {
+  name: Template;
+  value: Template;
+  enabled: boolean;
+}
+
+export type RequestBody =
+  | { kind: 'none' }
+  | { kind: 'raw'; text: Template; contentType: Template }
+  | { kind: 'json'; text: Template }
+  | { kind: 'form'; fields: RequestRow[] }
+  | { kind: 'multipart'; parts: (RequestRow & { kind: 'text' })[] };
+
+export type RequestBodyKind = RequestBody['kind'];
+
+/** Secret fields hold exactly one `${name}` of a secret variable, or null when not picked yet. */
+export type RequestAuth =
+  | { kind: 'none' }
+  | { kind: 'basic'; username: Template; password: Template | null }
+  | { kind: 'bearer'; token: Template | null };
+
+export type RequestAuthKind = RequestAuth['kind'];
+
+export interface RequestSettings {
+  followRedirects: boolean;
+  timeoutSecs: number;
+}
+
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
+
+/** The URL is stored without the enabled query rows; Rust appends them, encoded, at send. */
+export interface RequestDefinition {
+  method: HttpMethod;
+  url: Template;
+  query: RequestRow[];
+  headers: RequestRow[];
+  body: RequestBody;
+  auth: RequestAuth;
+  settings: RequestSettings;
+}
+
+export interface RequestNode extends RequestDefinition, NodePlacement {
+  kind: 'request';
+  id: string;
+  name: string;
+}
+
+export type ConfigNode = Collection | Host | RequestNode;
 
 export interface DeletedNodes {
   collectionIds: string[];
   hostIds: string[];
+  /** Absent from older backends. */
+  requestIds?: string[];
 }
 
 /** `nodes` is the moved node and its whole subtree after the move. */
@@ -154,7 +203,13 @@ export type CommandErrorCode =
   | 'signature_invalid'
   | 'install_failed'
   | 'nothing_downloaded'
-  | 'restart_required';
+  | 'restart_required'
+  | 'secret_not_set'
+  | 'invalid_url'
+  | 'secret_in_url'
+  | 'tls'
+  | 'too_many_redirects'
+  | 'protocol';
 
 export type IpcErrorCode = CommandErrorCode | 'unknown';
 

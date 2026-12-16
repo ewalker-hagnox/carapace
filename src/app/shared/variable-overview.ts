@@ -1,11 +1,20 @@
 import type {
   EnvironmentView,
   HostInput,
+  RequestDefinition,
   VariableKind,
   VariableView,
 } from '../core/ipc/config.models';
+import { authSecretNames, draftReferences } from '../features/requests/request-preview';
 import { sortEnvironments } from './environment-kind';
 import { hostReferences, type LayeredProject, parseTemplate } from './template';
+
+/** What uses variables: hosts and HTTP requests. */
+export type VariableUser = HostInput | RequestDefinition;
+
+function isRequest(user: VariableUser): user is RequestDefinition {
+  return 'method' in user;
+}
 
 /** A level a variable can be defined at; environments are those of the project. */
 export type VariableLayer =
@@ -60,10 +69,17 @@ function names(layer: readonly VariableView[]): string[] {
   return layer.map((v) => v.name);
 }
 
-/** References in password and passphrase fields: a variable created for them must be secret. */
-function secretFieldReferences(hosts: readonly HostInput[]): Set<string> {
+/**
+ * References in password and passphrase fields, and in request auth secret fields: a variable
+ * created for them must be secret.
+ */
+function secretFieldReferences(users: readonly VariableUser[]): Set<string> {
   const refs = new Set<string>();
-  for (const host of hosts) {
+  for (const host of users) {
+    if (isRequest(host)) {
+      authSecretNames(host).forEach((name) => refs.add(name));
+      continue;
+    }
     const fields =
       host.auth.kind === 'password'
         ? [host.auth.password]
@@ -81,8 +97,10 @@ function secretFieldReferences(hosts: readonly HostInput[]): Set<string> {
   return refs;
 }
 
-function referencedBy(hosts: readonly HostInput[]): Set<string> {
-  return new Set(hosts.flatMap((host) => hostReferences(host)));
+function referencedBy(users: readonly VariableUser[]): Set<string> {
+  return new Set(
+    users.flatMap((user) => (isRequest(user) ? draftReferences(user) : hostReferences(user))),
+  );
 }
 
 function definedSomewhere(
@@ -121,12 +139,12 @@ function conflictOf(
 
 /**
  * The Overview of a project's Variables tab: one row per name defined in the project or one of
- * its environments, plus global names and undefined names its hosts use.
+ * its environments, plus global names and undefined names its hosts and requests use.
  */
 export function variablesOverview(
   global: readonly VariableView[],
   project: LayeredProject,
-  hosts: readonly HostInput[],
+  hosts: readonly VariableUser[],
 ): VariablesOverview {
   const environments = sortEnvironments(project.environments ?? []);
   const used = referencedBy(hosts);
@@ -198,7 +216,7 @@ export function environmentGaps(
   global: readonly VariableView[],
   project: LayeredProject,
   environmentId: string,
-  hosts: readonly HostInput[],
+  hosts: readonly VariableUser[],
 ): EnvironmentGaps {
   const environments = sortEnvironments(project.environments ?? []);
   const current = environments.find((e) => e.id === environmentId);
@@ -232,13 +250,13 @@ export function environmentGaps(
 /**
  * The kind a new row named `name` should start with: the kind it has at another level (the
  * environments in order first, then project, then global), else secret when a host uses it in a
- * password or passphrase field.
+ * password or passphrase field, or a request in an auth secret field.
  */
 export function suggestedKind(
   name: string,
   global: readonly VariableView[],
   project: LayeredProject,
-  hosts: readonly HostInput[],
+  hosts: readonly VariableUser[],
 ): VariableKind {
   const layers = [
     ...sortEnvironments(project.environments ?? []).map((e) => e.variables),

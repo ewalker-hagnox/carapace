@@ -3,7 +3,8 @@
   "counts": {
     "collections": "{count, plural, one {# coleção} other {# coleções}}",
     "hosts": "{count, plural, one {# host} other {# hosts}}",
-    "both": "{collections, plural, one {# coleção} other {# coleções}} e {hosts, plural, one {# host} other {# hosts}}"
+    "requests": "{count, plural, one {# requisição} other {# requisições}}",
+    "list": "{head} e {last}"
   },
   "validation": {
     "required": "O campo {label} é obrigatório",

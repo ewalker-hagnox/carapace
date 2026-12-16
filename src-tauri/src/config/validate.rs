@@ -223,6 +223,135 @@ pub(crate) fn host(input: &HostInput) -> Result<ValidHost, ConfigError> {
     })
 }
 
+/// Limits of a stored request definition.
+pub const MAX_URL_CHARS: usize = 8192;
+pub const MAX_ROWS: usize = 100;
+pub const MAX_ROW_CHARS: usize = 8192;
+pub const MAX_BODY_BYTES: usize = 1024 * 1024;
+pub const MIN_TIMEOUT_SECS: u32 = 1;
+pub const MAX_TIMEOUT_SECS: u32 = 300;
+
+/// `field` is a code the translations select on: url, query, headers, body, contentType, form,
+/// multipart, username.
+fn request_template(template: &str, field: &'static str, max: usize) -> Result<(), ConfigError> {
+    vars::parse_capped(template, max).map(|_| ()).map_err(|e| {
+        invalid(match e {
+            vars::TemplateError::TooLong => text!(
+                "errors.config.requestTooLong",
+                "{field} is longer than {max} characters",
+                field = field,
+                max = max
+            ),
+            vars::TemplateError::Malformed => text!(
+                "errors.config.requestTemplate",
+                "{field} has a malformed ${{...}} reference (write $$ for a literal $)",
+                field = field
+            ),
+        })
+    })
+}
+
+fn request_rows<'a>(
+    rows: impl ExactSizeIterator<Item = (&'a str, &'a str)>,
+    field: &'static str,
+) -> Result<(), ConfigError> {
+    if rows.len() > MAX_ROWS {
+        return Err(invalid(text!(
+            "errors.config.requestTooManyRows",
+            "{field} holds at most {max} rows",
+            field = field,
+            max = MAX_ROWS
+        )));
+    }
+    for (i, (name, value)) in rows.enumerate() {
+        let row = i + 1;
+        for t in [name, value] {
+            vars::parse_capped(t, MAX_ROW_CHARS).map_err(|e| {
+                invalid(match e {
+                    vars::TemplateError::TooLong => text!(
+                        "errors.config.requestRowTooLong",
+                        "{field} row {row} is longer than {max} characters",
+                        field = field,
+                        row = row,
+                        max = MAX_ROW_CHARS
+                    ),
+                    vars::TemplateError::Malformed => text!(
+                        "errors.config.requestRowTemplate",
+                        "{field} row {row} has a malformed ${{...}} reference (write $$ for a literal $)",
+                        field = field,
+                        row = row
+                    ),
+                })
+            })?;
+        }
+    }
+    Ok(())
+}
+
+fn pairs(rows: &[crate::config::model::Row]) -> Vec<(&str, &str)> {
+    rows.iter()
+        .map(|r| (r.name.as_str(), r.value.as_str()))
+        .collect()
+}
+
+fn body_text(text: &str) -> Result<(), ConfigError> {
+    if text.len() > MAX_BODY_BYTES {
+        return Err(invalid(text!(
+            "errors.config.requestBodyTooLarge",
+            "the body is larger than {max} bytes",
+            max = MAX_BODY_BYTES
+        )));
+    }
+    request_template(text, "body", MAX_BODY_BYTES)
+}
+
+/// The limits and syntax of a request definition, as stored. Secret fields must be a single
+/// reference; which kind of variable a reference names is checked at send, where the winning
+/// layer is known.
+pub(crate) fn request_definition(
+    d: &crate::config::model::RequestDefinition,
+) -> Result<(), ConfigError> {
+    use crate::config::model::{RequestAuth, RequestBody};
+    request_template(&d.url, "url", MAX_URL_CHARS)?;
+    request_rows(pairs(&d.query).into_iter(), "query")?;
+    request_rows(pairs(&d.headers).into_iter(), "headers")?;
+    match &d.body {
+        RequestBody::None => {}
+        RequestBody::Raw { text, content_type } => {
+            body_text(text)?;
+            request_template(content_type, "contentType", vars::MAX_TEMPLATE_CHARS)?;
+        }
+        RequestBody::Json { text } => body_text(text)?,
+        RequestBody::Form { fields } => request_rows(pairs(fields).into_iter(), "form")?,
+        RequestBody::Multipart { parts } => request_rows(
+            parts
+                .iter()
+                .map(|p| (p.name.as_str(), p.value.as_str()))
+                .collect::<Vec<_>>()
+                .into_iter(),
+            "multipart",
+        )?,
+    }
+    match &d.auth {
+        RequestAuth::None => {}
+        RequestAuth::Basic { username, password } => {
+            request_template(username, "username", vars::MAX_TEMPLATE_CHARS)?;
+            secret_field(password, "password")?;
+        }
+        RequestAuth::Bearer { token } => secret_field(token, "token")?,
+    }
+    let t = d.settings.timeout_secs;
+    if !(MIN_TIMEOUT_SECS..=MAX_TIMEOUT_SECS).contains(&t) {
+        return Err(invalid(text!(
+            "errors.config.requestTimeout",
+            "timeout must be between {min} and {max} seconds",
+            min = MIN_TIMEOUT_SECS,
+            max = MAX_TIMEOUT_SECS
+        )));
+    }
+    Ok(())
+}
+
 /// Normalizes a whole scope: plain values default to "", secrets never carry a value.
 pub(crate) fn variables(list: &[Variable]) -> Result<Vec<Variable>, ConfigError> {
     if list.len() > MAX_VARIABLES {

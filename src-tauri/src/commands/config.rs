@@ -65,6 +65,7 @@ pub struct ConfigView {
 pub struct DeletedNodes {
     pub collection_ids: Vec<String>,
     pub host_ids: Vec<String>,
+    pub request_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -150,7 +151,7 @@ fn config_view(store: &ConfigStore, secrets: &SecretStore) -> Res<ConfigView> {
 }
 
 /// A nullable id argument: null is fine, an empty string is not.
-fn optional<'a>(name: &str, value: &'a Option<String>) -> Res<Option<&'a str>> {
+pub(super) fn optional<'a>(name: &str, value: &'a Option<String>) -> Res<Option<&'a str>> {
     match value.as_deref() {
         Some(v) => required(name, v).map(|()| Some(v)),
         None => Ok(None),
@@ -332,6 +333,7 @@ fn remove_collection(
     Ok(DeletedNodes {
         collection_ids: removed.collections.into_iter().map(|c| c.id).collect(),
         host_ids: removed.hosts.into_iter().map(|h| h.id).collect(),
+        request_ids: removed.requests.into_iter().map(|r| r.id).collect(),
     })
 }
 

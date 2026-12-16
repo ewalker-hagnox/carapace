@@ -106,6 +106,15 @@
     "allow-apply-update",
     "allow-open-release-notes",
     "clipboard-manager:allow-read-text",
-    "clipboard-manager:allow-write-text"
+    "clipboard-manager:allow-write-text",
+    "allow-create-request",
+    "allow-update-request",
+    "allow-rename-request",
+    "allow-duplicate-request",
+    "allow-delete-request",
+    "allow-send-request",
+    "allow-cancel-request",
+    "allow-save-response-body",
+    "allow-drop-response"
   ]
 }

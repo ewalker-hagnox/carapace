@@ -210,6 +210,7 @@ describe('import view', () => {
             { field: 'address', from: 'a@h:22', to: 'a@k:22' },
             { field: 'location', from: 'Home', to: 'Payments' },
             { field: 'value', from: '1', to: '2' },
+            { field: 'definition', from: '', to: '' },
           ],
         }),
       ),
@@ -217,6 +218,7 @@ describe('import view', () => {
       'Address: a@h:22 → a@k:22',
       'Moves from Home to Payments',
       'Value: 1 → 2',
+      'Definition changed',
       'Same id',
     ]);
     expect(
@@ -335,6 +337,7 @@ describe('import view', () => {
 
   it('lists secrets sent to new servers, at most 10', () => {
     const entry = (i: number) => ({
+      kind: 'host' as const,
       host: `h${i}`,
       location: [],
       environment: null,
@@ -351,6 +354,21 @@ describe('import view', () => {
     expect(lines[0]).toBe('h0 will send pw to a@new:22 instead of a@old:22');
     expect(lines[1]).toBe('h1 will send pw to a@new:22');
     expect(lines[10]).toBe('and 2 more');
+    expect(
+      secretsSentLines(t, [
+        {
+          kind: 'request',
+          host: 'Get user',
+          location: ['Payments'],
+          environment: 'Prod',
+          variable: 'api_token',
+          from: 'https://api.example.com',
+          to: 'https://api.example.org:8443',
+        },
+      ]),
+    ).toEqual([
+      'Get user (Prod) will send api_token to https://api.example.org:8443 instead of https://api.example.com',
+    ]);
   });
   describe('environments', () => {
     const envScope = {
@@ -433,6 +451,7 @@ describe('import view', () => {
       expect(
         secretsSentLines(t, [
           {
+            kind: 'host',
             host: 'api-1',
             location: ['Payments'],
             environment: 'Prod',
@@ -441,6 +460,7 @@ describe('import view', () => {
             to: 'deploy@new:22',
           },
           {
+            kind: 'host',
             host: 'api-1',
             location: ['Payments'],
             environment: null,

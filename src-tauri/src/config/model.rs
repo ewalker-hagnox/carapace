@@ -61,12 +61,166 @@ pub struct Collection {
     pub parent_id: Option<String>,
 }
 
-/// Entry of the flat node list; the tree is given by `parent_id`.
+/// A key/value row of a request (query parameter, header, form field). Both are templates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Row {
+    pub name: Template,
+    pub value: Template,
+    pub enabled: bool,
+}
+
+/// Only text parts exist for now; the tag leaves room for file parts without a migration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PartKind {
+    Text,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Part {
+    pub kind: PartKind,
+    pub name: Template,
+    pub value: Template,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum RequestBody {
+    None,
+    Raw {
+        text: Template,
+        content_type: Template,
+    },
+    Json {
+        text: Template,
+    },
+    Form {
+        fields: Vec<Row>,
+    },
+    Multipart {
+        parts: Vec<Part>,
+    },
+}
+
+/// Secret fields are `None` or a single `${name}` reference to a secret variable, as for hosts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum RequestAuth {
+    None,
+    Basic {
+        username: Template,
+        #[serde(default)]
+        password: Option<Template>,
+    },
+    Bearer {
+        #[serde(default)]
+        token: Option<Template>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestSettings {
+    pub follow_redirects: bool,
+    pub timeout_secs: u32,
+}
+
+impl Default for RequestSettings {
+    fn default() -> Self {
+        Self {
+            follow_redirects: true,
+            timeout_secs: 30,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum HttpMethod {
+    #[default]
+    Get,
+    Post,
+    Put,
+    Patch,
+    Delete,
+    Head,
+    Options,
+}
+
+impl HttpMethod {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Get => "GET",
+            Self::Post => "POST",
+            Self::Put => "PUT",
+            Self::Patch => "PATCH",
+            Self::Delete => "DELETE",
+            Self::Head => "HEAD",
+            Self::Options => "OPTIONS",
+        }
+    }
+}
+
+/// What a request sends. The URL holds no enabled query row: they are appended, encoded, at
+/// send. Never holds a secret value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestDefinition {
+    pub method: HttpMethod,
+    pub url: Template,
+    #[serde(default)]
+    pub query: Vec<Row>,
+    #[serde(default)]
+    pub headers: Vec<Row>,
+    pub body: RequestBody,
+    pub auth: RequestAuth,
+    #[serde(default)]
+    pub settings: RequestSettings,
+}
+
+impl Default for RequestDefinition {
+    fn default() -> Self {
+        Self {
+            method: HttpMethod::Get,
+            url: String::new(),
+            query: Vec::new(),
+            headers: Vec::new(),
+            body: RequestBody::None,
+            auth: RequestAuth::None,
+            settings: RequestSettings::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Request {
+    pub id: String,
+    pub name: String,
+    pub project_id: Option<String>,
+    pub parent_id: Option<String>,
+    #[serde(flatten)]
+    pub definition: RequestDefinition,
+}
+
+/// Entry of the flat node list; the tree is given by `parent_id`. Only collections hold nodes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Node {
     Collection(Collection),
     Host(Host),
+    Request(Request),
 }
 
 impl Node {
@@ -74,6 +228,7 @@ impl Node {
         match self {
             Node::Collection(c) => &c.id,
             Node::Host(h) => &h.id,
+            Node::Request(r) => &r.id,
         }
     }
 
@@ -81,6 +236,7 @@ impl Node {
         match self {
             Node::Collection(c) => &c.name,
             Node::Host(h) => &h.name,
+            Node::Request(r) => &r.name,
         }
     }
 
@@ -88,6 +244,7 @@ impl Node {
         match self {
             Node::Collection(c) => c.project_id.as_deref(),
             Node::Host(h) => h.project_id.as_deref(),
+            Node::Request(r) => r.project_id.as_deref(),
         }
     }
 
@@ -95,6 +252,7 @@ impl Node {
         match self {
             Node::Collection(c) => c.parent_id.as_deref(),
             Node::Host(h) => h.parent_id.as_deref(),
+            Node::Request(r) => r.parent_id.as_deref(),
         }
     }
 
@@ -102,20 +260,49 @@ impl Node {
         let (p, q) = match self {
             Node::Collection(c) => (&mut c.project_id, &mut c.parent_id),
             Node::Host(h) => (&mut h.project_id, &mut h.parent_id),
+            Node::Request(r) => (&mut r.project_id, &mut r.parent_id),
         };
         *p = project_id;
         *q = parent_id;
     }
 
+    pub fn set_id(&mut self, id: String) {
+        match self {
+            Node::Collection(c) => c.id = id,
+            Node::Host(h) => h.id = id,
+            Node::Request(r) => r.id = id,
+        }
+    }
+
+    pub fn set_name(&mut self, name: String) {
+        match self {
+            Node::Collection(c) => c.name = name,
+            Node::Host(h) => h.name = name,
+            Node::Request(r) => r.name = name,
+        }
+    }
+
     pub fn as_host(&self) -> Option<&Host> {
         match self {
             Node::Host(h) => Some(h),
-            Node::Collection(_) => None,
+            _ => None,
+        }
+    }
+
+    pub fn as_request(&self) -> Option<&Request> {
+        match self {
+            Node::Request(r) => Some(r),
+            _ => None,
         }
     }
 
     pub fn is_collection(&self) -> bool {
         matches!(self, Node::Collection(_))
+    }
+
+    /// Siblings of the same kind share a name space; other kinds never collide.
+    pub fn same_kind(&self, other: &Node) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
     }
 }
 
@@ -346,6 +533,10 @@ impl ConfigFile {
 
     pub fn host(&self, id: &str) -> Option<&Host> {
         self.node(id).and_then(Node::as_host)
+    }
+
+    pub fn request(&self, id: &str) -> Option<&Request> {
+        self.node(id).and_then(Node::as_request)
     }
 
     /// The node and every node below it, the node first.

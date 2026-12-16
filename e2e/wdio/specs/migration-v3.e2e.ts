@@ -54,7 +54,7 @@ describe('v3 config with leftover environments', () => {
       expect(Object.keys(settings ?? {})).not.toContain(key);
     const config = readData();
     expect(Object.keys(config)).not.toContain('externalEditor');
-    expect(config.version).toBe(4);
+    expect(config.version).toBe(5);
     expect(config.projects[0].environments).toEqual([]);
     expect(config.projects[0].activeEnvironmentId).toBeNull();
     expect(config.projects[0].variables).toEqual([{ name: 'port', kind: 'plain', value: '2223' }]);

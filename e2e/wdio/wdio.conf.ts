@@ -1,5 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import type { Server } from 'node:http';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -7,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { application, waitAppExited } from './helpers/app-process';
 import { writeConfigJson, writeData, writeSettings } from './helpers/app-files';
 import { DNT_ANALYTICS, NOOP_EDITOR } from './helpers/fixture';
+import { HTTP_PORT, startHttpServer } from './helpers/http-server';
 
 const root = resolve(__dirname, '..', '..');
 const driverBin = join(
@@ -20,6 +22,7 @@ const nativeDriver = resolve(root, 'e2e', '.work', 'driver', 'msedgedriver.exe')
 let driver: ChildProcess | undefined;
 let dntDriver: ChildProcess | undefined;
 let ioDriver: ChildProcess | undefined;
+let httpServer: Server | undefined;
 const homeDir = () => process.env['E2E_CARAPACE_HOME'] ?? '';
 
 /**
@@ -249,6 +252,12 @@ export const config: WebdriverIO.Config = {
     if (!existsSync(nativeDriver))
       throw new Error(`Missing ${nativeDriver}; run "npm run e2e:driver"`);
     await assertDriverPortsFree();
+    if (!(await portFree(HTTP_PORT))) {
+      console.error(`Port ${HTTP_PORT} is in use: the requests spec needs it for its HTTP server`);
+      process.exit(1);
+    }
+    // In the launcher process, so it outlives every worker; the requests spec sends to it.
+    httpServer = await startHttpServer();
     const home = mkdtempSync(join(tmpdir(), 'carapace-e2e-'));
     const dntHome = mkdtempSync(join(tmpdir(), 'carapace-e2e-dnt-'));
     const ioHome = mkdtempSync(join(tmpdir(), 'carapace-e2e-io-'));
@@ -328,6 +337,8 @@ export const config: WebdriverIO.Config = {
 
   onComplete: () => {
     for (const child of [driver, dntDriver, ioDriver]) stopDriver(child);
+    httpServer?.closeAllConnections();
+    httpServer?.close();
     for (const home of [
       process.env['E2E_CARAPACE_HOME'],
       process.env['E2E_DNT_HOME'],

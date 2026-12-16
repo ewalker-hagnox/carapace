@@ -19,7 +19,7 @@
       "plain": "普通",
       "secret": "机密"
     },
-    "empty": "还没有变量。添加一个后，即可在主机字段中以 {example} 的形式使用。",
+    "empty": "还没有变量。添加一个后，即可在主机和请求字段中以 {example} 的形式使用。",
     "rowError": "第 {row} 行，{field}：{message}",
     "fields": {
       "name": "名称",
@@ -37,8 +37,8 @@
     "secretLabel": "机密值"
   },
   "page": {
-    "projectWins": "主机字段以 {example} 的形式使用它们。项目变量优先于全局变量。",
-    "globalOverride": "主机字段以 {example} 的形式使用它们。项目及其环境可以覆盖它们。",
+    "projectWins": "主机和请求字段以 {example} 的形式使用它们。项目变量优先于全局变量。",
+    "globalOverride": "主机和请求字段以 {example} 的形式使用它们。项目及其环境可以覆盖它们。",
     "globalTitle": "全局变量",
     "projectSection": "项目变量",
     "discard": {
@@ -56,9 +56,9 @@
     "newEnvironment": "新建环境",
     "active": "当前",
     "projectTitle": "项目变量",
-    "projectSubtitle": "{project} 的所有主机都使用它们。环境可以覆盖它们。",
+    "projectSubtitle": "{project} 的所有主机和请求都使用它们。环境可以覆盖它们。",
     "kindActive": "{kind} · 当前",
-    "envSubtitle": "{name} 为当前环境时，这里的值对所有主机优先于项目变量和全局变量。",
+    "envSubtitle": "{name} 为当前环境时，这里的值对所有主机和请求优先于项目变量和全局变量。",
     "envSection": "{name} 的变量",
     "makeActive": "设为当前",
     "menu": "{name} 的操作",
@@ -73,7 +73,7 @@
   },
   "missing": {
     "others": "已在其他环境中定义，但此处没有：{names}。",
-    "nowhere": "主机使用了，但没有在任何地方定义：{names}。",
+    "nowhere": "主机和请求使用了，但没有在任何地方定义：{names}。",
     "add": "全部添加",
     "duplicateSecrets": "机密值未被复制。请在此处设置，或在连接时输入。"
   },

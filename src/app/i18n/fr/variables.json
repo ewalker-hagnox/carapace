@@ -19,7 +19,7 @@
       "plain": "Simple",
       "secret": "Secrète"
     },
-    "empty": "Aucune variable pour l’instant. Ajoutez-en une pour l’utiliser dans les champs d’hôte sous la forme {example}.",
+    "empty": "Aucune variable pour l’instant. Ajoutez-en une pour l’utiliser dans les champs des hôtes et des requêtes sous la forme {example}.",
     "rowError": "Ligne {row}, {field} : {message}",
     "fields": {
       "name": "nom",
@@ -37,8 +37,8 @@
     "secretLabel": "Valeur secrète"
   },
   "page": {
-    "projectWins": "Les champs d’hôte les utilisent sous la forme {example}. Les variables du projet l’emportent sur les variables globales.",
-    "globalOverride": "Les champs d’hôte les utilisent sous la forme {example}. Les projets et leurs environnements peuvent les redéfinir.",
+    "projectWins": "Les champs des hôtes et des requêtes les utilisent sous la forme {example}. Les variables du projet l’emportent sur les variables globales.",
+    "globalOverride": "Les champs des hôtes et des requêtes les utilisent sous la forme {example}. Les projets et leurs environnements peuvent les redéfinir.",
     "globalTitle": "Variables globales",
     "projectSection": "Variables du projet",
     "discard": {
@@ -56,9 +56,9 @@
     "newEnvironment": "Nouvel environnement",
     "active": "Actif",
     "projectTitle": "Variables du projet",
-    "projectSubtitle": "Utilisées par tous les hôtes de {project}. Les environnements peuvent les redéfinir.",
+    "projectSubtitle": "Utilisées par tous les hôtes et toutes les requêtes de {project}. Les environnements peuvent les redéfinir.",
     "kindActive": "{kind} · actif",
-    "envSubtitle": "Ces valeurs l’emportent sur les variables du projet et les variables globales pour tous les hôtes quand {name} est actif.",
+    "envSubtitle": "Ces valeurs l’emportent sur les variables du projet et les variables globales pour tous les hôtes et toutes les requêtes quand {name} est actif.",
     "envSection": "Variables de {name}",
     "makeActive": "Activer",
     "menu": "Actions pour {name}",
@@ -73,7 +73,7 @@
   },
   "missing": {
     "others": "Définies dans d’autres environnements mais pas ici : {names}.",
-    "nowhere": "Utilisées par des hôtes mais définies nulle part : {names}.",
+    "nowhere": "Utilisées par des hôtes et des requêtes mais définies nulle part : {names}.",
     "add": "Les ajouter",
     "duplicateSecrets": "Les valeurs secrètes n’ont pas été copiées. Saisissez-les ici ou elles vous seront demandées à la connexion."
   },

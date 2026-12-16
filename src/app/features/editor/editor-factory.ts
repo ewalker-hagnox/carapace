@@ -30,6 +30,12 @@ export interface CodeEditorOptions {
   readonly onChange: (stats: EditorStats) => void;
   readonly onSave: () => void;
   readonly onToggleWrap: () => void;
+  /** Ctrl+Enter, taking over CodeMirror's own binding (request bodies). */
+  readonly onSend?: () => void;
+  /** Marks `${name}` references (request bodies). */
+  readonly references?: boolean;
+  /** `editor-content` by default. */
+  readonly testId?: string;
 }
 
 /** The part of CodeMirror the editor tabs rely on, so specs run without it. */

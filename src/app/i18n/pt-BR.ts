@@ -16,6 +16,7 @@ import hostTest from './pt-BR/host-test.json';
 import keys from './pt-BR/keys.json';
 import projectHome from './pt-BR/project-home.json';
 import projectTree from './pt-BR/project-tree.json';
+import requests from './pt-BR/requests.json';
 import settings from './pt-BR/settings.json';
 import shell from './pt-BR/shell.json';
 import sidebar from './pt-BR/sidebar.json';
@@ -44,6 +45,7 @@ export default {
   keys,
   projectHome,
   projectTree,
+  requests,
   settings,
   shell,
   sidebar,

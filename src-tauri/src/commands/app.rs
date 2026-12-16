@@ -43,6 +43,9 @@ pub fn exit_tasks(app: &AppHandle) {
     {
         return;
     }
+    if let Some(http) = app.try_state::<crate::http::HttpState>() {
+        http.shutdown();
+    }
     if let Some(edits) = app.try_state::<ExternalEdits>() {
         edits.shutdown();
     }

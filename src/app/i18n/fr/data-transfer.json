@@ -9,6 +9,7 @@
     "environment": "{count, plural, one {# environnement} other {# environnements}}",
     "collection": "{count, plural, one {# collection} other {# collections}}",
     "host": "{count, plural, one {# hôte} other {# hôtes}}",
+    "request": "{count, plural, one {# requête} other {# requêtes}}",
     "variable": "{count, plural, one {# variable} other {# variables}}",
     "key": "{count, plural, one {# clé SSH} other {# clés SSH}}",
     "globalVariable": "{count, plural, one {# variable globale} other {# variables globales}}",
@@ -19,6 +20,7 @@
     "environment": "Environnements",
     "collection": "Collections",
     "host": "Hôtes",
+    "request": "Requêtes",
     "variable": "Variables",
     "key": "Clés SSH"
   },
@@ -92,10 +94,12 @@
     "more": "et {count} de plus"
   },
   "needsSecret": {
-    "line": "{name} ({scope}) — utilisée par {count, plural, one {# hôte} other {# hôtes}}"
+    "line": "{name} ({scope}) — utilisée par {count, plural, one {# hôte} other {# hôtes}}",
+    "lineUses": "{name} ({scope}) — utilisée par {uses}"
   },
   "undefined": {
     "part": "{name} (utilisée par {count, plural, one {# hôte} other {# hôtes}})",
+    "partUses": "{name} (utilisée par {uses})",
     "line": "Définies nulle part : {list}."
   },
   "detail": {
@@ -104,13 +108,16 @@
     "authKeyPassphrase": "{auth} {path}, phrase secrète {ref}",
     "global": "Variables globales",
     "address": "Adresse : {from} → {to}",
+    "url": "URL : {from} → {to}",
+    "method": "Méthode : {from} → {to}",
+    "definition": "Définition modifiée",
     "location": "Passe de {from} à {to}",
     "name": "Nouveau nom : {from} → {to}",
     "value": "Valeur : {from} → {to}",
     "auth": "Authentification : {from} → {to}",
     "kind": "Type : {from} → {to}",
     "sameId": "Même identifiant",
-    "sameName": "{kind, select, project {Un projet} collection {Une collection} host {Un hôte} variable {Une variable} environment {Un environnement} other {Une clé SSH}} porte déjà ce nom ici",
+    "sameName": "{kind, select, project {Un projet} collection {Une collection} host {Un hôte} request {Une requête} variable {Une variable} environment {Un environnement} other {Une clé SSH}} porte déjà ce nom ici",
     "keptSecret": "Reste secrète sur cet ordinateur",
     "becomesSecret": "Devient secrète, sans valeur",
     "variableExists": "Ignorée : une variable de ce nom existe ici",

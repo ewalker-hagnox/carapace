@@ -4,6 +4,7 @@ import config from './errors/config.json';
 import dataTransfer from './errors/data-transfer.json';
 import external from './errors/external.json';
 import files from './errors/files.json';
+import http from './errors/http.json';
 import keys from './errors/keys.json';
 import local from './errors/local.json';
 import secrets from './errors/secrets.json';
@@ -19,6 +20,7 @@ export default {
   dataTransfer,
   external,
   files,
+  http,
   keys,
   local,
   secrets,

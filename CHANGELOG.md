@@ -6,10 +6,14 @@
 
 - Environments per project, such as Dev, Staging and Prod. Each one holds its own values for the project's variables, plain or secret. Pick the active environment next to the project selector; it overrides project and global variables for every host of the project. Switching never disconnects anything: a connection keeps the environment it was opened with, and the same host can be open in Dev and Prod at once. Tabs, cards and breadcrumbs show the environment, production in red with a shield. The project's **Variables** tab edits each environment and has an **Overview** that shows what every environment resolves to and which values are missing.
 - Export and import include environments. Secret values are never exported.
+- HTTP requests, saved at Home, in a project or in a collection next to the hosts. A request has a method, URL, query parameters, headers, a body (text, JSON, form or multipart text parts) and Basic or Bearer authentication, and opens as a workspace tab. It uses the variables of its scope and the active environment; secrets come from secret variables only, are refused in the URL host and path, and are masked as `••••••` in the response and in what was sent. Ctrl+Enter sends, Ctrl+S saves. Responses show the body (JSON formatted), headers and the request as sent, and stay in memory. Certificates are verified against the system trust store, with no bypass. See [HTTP requests](docs/http-requests.md).
+- Export files use data format version 2, which older versions cannot import. Files in version 1 still import.
 
 ### Changes
 
 - Saved passwords are kept per host and per environment.
+- `data.json` is now version 5. Files from earlier versions are read and rewritten on the next save. Writes and exports larger than 8 MB are refused.
+- Host rows in the sidebar show a server icon, with the connection dot after the name.
 
 ## 0.3.0 (2026-11-22)
 

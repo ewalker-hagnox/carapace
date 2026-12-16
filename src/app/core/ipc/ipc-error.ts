@@ -47,6 +47,12 @@ const KNOWN_CODES: readonly string[] = [
   'install_failed',
   'nothing_downloaded',
   'restart_required',
+  'secret_not_set',
+  'invalid_url',
+  'secret_in_url',
+  'tls',
+  'too_many_redirects',
+  'protocol',
 ];
 
 /** `message` is the English text; `key`/`params` translate it (see `textOf`). */

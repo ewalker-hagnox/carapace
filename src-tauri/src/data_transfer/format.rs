@@ -13,7 +13,9 @@ use crate::config::{ConfigError, KeyEntry};
 use crate::text::{Localized, Text};
 
 pub const FORMAT: &str = "carapace-data";
-pub const VERSION: u64 = 1;
+/// Version 2 adds request nodes; version 1 files are read as they are.
+pub const VERSION: u64 = 2;
+const REQUESTS_SINCE: u64 = 2;
 /// Same cap as `data.json`.
 pub const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
 /// Messages of an invalid file shown at most.
@@ -227,6 +229,21 @@ pub fn to_bytes(file: &DataFile) -> Vec<u8> {
     out
 }
 
+fn has_requests(doc: &Value) -> bool {
+    doc.get("nodes")
+        .and_then(Value::as_array)
+        .is_some_and(|nodes| {
+            nodes
+                .iter()
+                .any(|n| n.get("kind").and_then(Value::as_str) == Some("request"))
+        })
+}
+
+/// `to_bytes`, or `None` past `max`: a file import would refuse is never written.
+pub fn to_bytes_within(file: &DataFile, max: u64) -> Option<Vec<u8>> {
+    Some(to_bytes(file)).filter(|b| b.len() as u64 <= max)
+}
+
 /// Reads and checks a data file: encoding, JSON, `format` and `version`, secret values (refused,
 /// never stripped), the typed shape, then every rule `data.json` follows.
 pub fn parse(raw: &[u8]) -> Result<DataFile, ParseError> {
@@ -247,6 +264,14 @@ pub fn parse(raw: &[u8]) -> Result<DataFile, ParseError> {
         .ok_or(ParseError::Format)?;
     if version > VERSION {
         return Err(ParseError::Version(version));
+    }
+    if version < REQUESTS_SINCE && has_requests(&value) {
+        return Err(ParseError::Invalid(vec![crate::text!(
+            "errors.dataTransfer.requestsNeedVersion",
+            "The file holds requests but declares data format version {version}; requests need version {needed}.",
+            version = version,
+            needed = REQUESTS_SINCE
+        )]));
     }
     secret_values(&value)?;
     let file: DataFile = serde_json::from_value(value).map_err(|_| {
@@ -323,18 +348,20 @@ fn secret_values(doc: &Value) -> Result<(), ParseError> {
         .into_iter()
         .flatten()
     {
-        if n.get("kind").and_then(Value::as_str) != Some("host") {
-            continue;
-        }
+        let (kind, fields) = match n.get("kind").and_then(Value::as_str) {
+            Some("host") => ("host", ["password", "passphrase"]),
+            Some("request") => ("request", ["password", "token"]),
+            _ => continue,
+        };
         let Some(auth) = n.get("auth") else { continue };
-        for field in ["password", "passphrase"] {
+        for field in fields {
             let ok = match auth.get(field) {
                 None | Some(Value::Null) => true,
                 Some(Value::String(s)) => crate::vars::single_reference(s).is_some(),
                 Some(_) => false,
             };
             if !ok {
-                let host = label("host", n.get("name").and_then(Value::as_str));
+                let host = label(kind, n.get("name").and_then(Value::as_str));
                 return Err(ParseError::SecretValue(crate::text!(
                     "errors.dataTransfer.authHasSecret",
                     "{host} has a {field} in the file. Carapace only imports a ${{name}} reference to a secret variable there.",
@@ -347,13 +374,17 @@ fn secret_values(doc: &Value) -> Result<(), ParseError> {
     Ok(())
 }
 
+/// The item kind code of a node: `collection`, `host` or `request`.
+pub(super) fn node_kind(n: &Node) -> &'static str {
+    match n {
+        Node::Collection(_) => "collection",
+        Node::Host(_) => "host",
+        Node::Request(_) => "request",
+    }
+}
+
 fn kind_label(n: &Node) -> Text {
-    let kind = if n.is_collection() {
-        "collection"
-    } else {
-        "host"
-    };
-    label(kind, Some(n.name()))
+    label(node_kind(n), Some(n.name()))
 }
 
 fn field_message(e: ConfigError) -> Text {
@@ -584,6 +615,7 @@ fn check_nodes(file: &DataFile, out: &mut Messages) {
     let by_id: HashMap<&str, &Node> = file.nodes.iter().map(|n| (n.id(), n)).collect();
     let mut collection_names: Vec<(Option<&str>, Option<&str>, &str)> = Vec::new();
     let mut host_names: Vec<(Option<&str>, Option<&str>, &str)> = Vec::new();
+    let mut request_names: Vec<(Option<&str>, Option<&str>, &str)> = Vec::new();
     for n in &file.nodes {
         if out.full() {
             return;
@@ -693,6 +725,23 @@ fn check_nodes(file: &DataFile, out: &mut Messages) {
                     auth: h.auth.clone(),
                 };
                 if let Err(e) = validate::host(&input) {
+                    out.push(item_error(who, e));
+                }
+            }
+            Node::Request(r) => {
+                let key = (r.project_id.as_deref(), r.parent_id.as_deref());
+                if request_names
+                    .iter()
+                    .any(|(p, q, name)| (*p, *q) == key && same_name(name, &r.name))
+                {
+                    out.push(crate::text!(
+                        "errors.dataTransfer.twiceInPlace",
+                        "{who} is twice in the same place.",
+                        who = who
+                    ));
+                }
+                request_names.push((key.0, key.1, &r.name));
+                if let Err(e) = validate::request_definition(&r.definition) {
                     out.push(item_error(who, e));
                 }
             }

@@ -17,14 +17,18 @@ import {
   Transaction,
 } from '@codemirror/state';
 import {
+  Decoration,
   drawSelection,
   EditorView,
+  MatchDecorator,
   highlightActiveLine,
   highlightActiveLineGutter,
   highlightSpecialChars,
   keymap,
   lineNumbers,
   type ViewUpdate,
+  ViewPlugin,
+  type DecorationSet,
 } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import type { CodeEditor, CodeEditorOptions, EditorSnapshot, EditorStats } from './editor-factory';
@@ -58,7 +62,29 @@ const highlight = HighlightStyle.define([
   },
 ]);
 
+const referenceMatcher = new MatchDecorator({
+  regexp: /\$\{[A-Za-z_][A-Za-z0-9_.-]{0,63}\}/g,
+  decoration: Decoration.mark({ class: 'cm-reference' }),
+});
+
+/** `${name}` in the variable colour, as the highlight style shows variable names. */
+const references = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+
+    constructor(view: EditorView) {
+      this.decorations = referenceMatcher.createDeco(view);
+    }
+
+    update(update: ViewUpdate): void {
+      this.decorations = referenceMatcher.updateDeco(update, this.decorations);
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
+
 const theme = EditorView.theme({
+  '.cm-reference': { color: 'var(--tui-text-action)', fontWeight: '500' },
   '&': {
     blockSize: '100%',
     color: 'var(--tui-text-primary)',
@@ -165,10 +191,14 @@ class CodeMirrorEditor implements CodeEditor {
           keymap.of([
             { key: 'Mod-s', preventDefault: true, run: () => (options.onSave(), true) },
             { key: 'Alt-z', preventDefault: true, run: () => (options.onToggleWrap(), true) },
+            ...(options.onSend
+              ? [{ key: 'Mod-Enter', preventDefault: true, run: () => (options.onSend?.(), true) }]
+              : []),
           ]),
         ),
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
         syntaxHighlighting(highlight),
+        options.references ? references : [],
         theme,
         this.texts.of(texts(options.label, options.phrases ?? {})),
         this.attributes.of(EditorView.editorAttributes.of({ 'data-language': options.language })),
@@ -181,7 +211,7 @@ class CodeMirrorEditor implements CodeEditor {
     this.view = new EditorView({ state });
     this.saved = state.doc;
     this.bytes = utf8Bytes(state.doc.toString());
-    this.view.dom.setAttribute('data-testid', 'editor-content');
+    this.view.dom.setAttribute('data-testid', options.testId ?? 'editor-content');
     this.emit();
   }
 

@@ -47,6 +47,7 @@ pub const OWN_AREAS: &[&str] = &[
     "external",
     "files",
     "fsutil",
+    "http",
     "keys",
     "localfs",
     "native_text",

@@ -6,6 +6,8 @@
   "changedSinceImport": "Your data changed since the import, so it was not restored.",
   "changedSincePreview": "Your data changed since this preview.",
   "cycleOrTooDeep": "{who} is inside itself or nested too deep.",
+  "exportTooLarge": "The export would be larger than {max} MB, more than Carapace can import. Export one project at a time.",
+  "requestsNeedVersion": "The file holds requests but declares data format version {version}; requests need version {needed}.",
   "fileNotFound": "The file was not found.",
   "fileNotReadable": "Carapace cannot read this file.",
   "fileTooLarge": "Carapace data files are at most {max} MB.",

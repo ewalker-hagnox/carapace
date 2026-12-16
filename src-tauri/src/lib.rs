@@ -5,6 +5,7 @@ mod data_transfer;
 mod external;
 mod files;
 mod fsutil;
+mod http;
 mod keys;
 mod localfs;
 mod native_text;
@@ -39,7 +40,9 @@ fn logger<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .level_for("tauri_plugin_clipboard_manager", log::LevelFilter::Warn)
         // Its error lines quote the endpoint and parts of the server's answer; the app logs
         // its own fixed messages instead.
-        .level_for("tauri_plugin_updater", log::LevelFilter::Off);
+        .level_for("tauri_plugin_updater", log::LevelFilter::Off)
+        // Its error line on a refused certificate names the server and the certificate's names.
+        .level_for("rustls_platform_verifier", log::LevelFilter::Off);
     if cfg!(debug_assertions) {
         builder.level(log::LevelFilter::Info).build()
     } else {
@@ -93,6 +96,7 @@ pub fn run() {
             app.manage(terminal::TerminalManager::default());
             app.manage(sftp::SftpManager::default());
             app.manage(quit::QuitGuard::default());
+            app.manage(http::HttpState::default());
             app.manage(quit::ExitState::default());
             app.manage(data_transfer::pending::PendingImports::default());
             let home_dir = home.clone();
@@ -176,6 +180,10 @@ pub fn run() {
             if let Some(terminals) = webview.try_state::<terminal::TerminalManager>() {
                 terminals.close_all();
             }
+            // Kept bodies and sends belong to the page that made them.
+            if let Some(http) = webview.try_state::<http::HttpState>() {
+                http.shutdown();
+            }
             // Transfers keep running; the reloaded page subscribes again.
             if let Some(transfers) = webview.try_state::<transfer::TransferManager>() {
                 transfers.unsubscribe();
@@ -210,6 +218,9 @@ pub fn run() {
             // The picker is parented to this window; its answer may never come.
             if window.label() == "main" {
                 keys::cancel_picker();
+                if let Some(http) = window.try_state::<http::HttpState>() {
+                    http.shutdown();
+                }
                 if let Some(pending) = window.try_state::<data_transfer::pending::PendingImports>()
                 {
                     pending.clear();
@@ -235,6 +246,15 @@ pub fn run() {
             commands::config::duplicate_environment,
             commands::config::delete_environment,
             commands::config::set_active_environment,
+            commands::requests::create_request,
+            commands::requests::update_request,
+            commands::requests::rename_request,
+            commands::requests::duplicate_request,
+            commands::requests::delete_request,
+            commands::http::send_request,
+            commands::http::cancel_request,
+            commands::http::save_response_body,
+            commands::http::drop_response,
             commands::ssh::connect_host,
             commands::ssh::answer_host_key,
             commands::ssh::replace_host_key,

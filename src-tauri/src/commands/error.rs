@@ -2,6 +2,7 @@ use serde::Serialize;
 
 use crate::config::ConfigError;
 use crate::files::FsError;
+use crate::http::HttpError;
 use crate::keys::KeyError;
 use crate::secrets::SecretError;
 use crate::ssh::SshError;
@@ -62,6 +63,12 @@ impl From<ResolveError> for CommandError {
             ResolveError::Invalid(_) => "invalid_input",
         };
         Self::localized(code, &e)
+    }
+}
+
+impl From<HttpError> for CommandError {
+    fn from(e: HttpError) -> Self {
+        Self::localized(e.code(), &e)
     }
 }
 

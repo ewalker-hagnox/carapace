@@ -43,11 +43,12 @@ pub enum NativeText {
     ImportData,
     DataFilter,
     AllFilesFilter,
+    SaveResponseBody,
 }
 
 impl NativeText {
     #[cfg(test)]
-    pub const ALL: [NativeText; 11] = [
+    pub const ALL: [NativeText; 12] = [
         Self::QuitTitle,
         Self::QuitMessage,
         Self::QuitConfirm,
@@ -59,6 +60,7 @@ impl NativeText {
         Self::ImportData,
         Self::DataFilter,
         Self::AllFilesFilter,
+        Self::SaveResponseBody,
     ];
 
     pub fn in_lang(self, lang: Lang) -> &'static str {
@@ -111,6 +113,14 @@ impl NativeText {
                 "Elegir un archivo de clave privada",
                 "Escolher um arquivo de chave privada",
                 "选择私钥文件",
+            ],
+            Self::SaveResponseBody => [
+                "Save response body",
+                "Enregistrer le corps de la réponse",
+                "Antwortinhalt speichern",
+                "Guardar el cuerpo de la respuesta",
+                "Salvar o corpo da resposta",
+                "保存响应正文",
             ],
             Self::ExportData => [
                 "Export Carapace data",

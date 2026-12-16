@@ -1,4 +1,14 @@
-import { connectionTabStatus, editorTabStatus, terminalTabStatus } from './tab-status';
+import { TestBed } from '@angular/core/testing';
+import { TranslocoService } from '@jsverse/transloco';
+import {
+  connectionTabStatus,
+  editorTabStatus,
+  REQUEST_IDLE,
+  REQUEST_SENDING,
+  requestFailed,
+  statusWord,
+  terminalTabStatus,
+} from './tab-status';
 
 describe('tab status', () => {
   it('follows the connection for files and editors', () => {
@@ -31,5 +41,14 @@ describe('tab status', () => {
     expect(editorTabStatus('loading', 'connected', undefined).word).toBe('Loading…');
     expect(editorTabStatus('saving', 'connected', undefined).word).toBe('Saving…');
     expect(editorTabStatus('ready', 'idle', 'lost').kind).toBe('lost');
+  });
+
+  it('words a request tab: nothing when idle, sending, or the failure reason', () => {
+    TestBed.inject(TranslocoService);
+    expect(statusWord(REQUEST_IDLE)).toBe('');
+    expect(statusWord(REQUEST_SENDING)).toBe('Sending…');
+    expect(statusWord(requestFailed('Secure connection failed'))).toBe(
+      'Failed: Secure connection failed',
+    );
   });
 });

@@ -80,7 +80,8 @@ describe('AsideHeader', () => {
   it('has one toolbar row: the filter and the New menu, with New project at Home', async () => {
     expect(byId('aside-project')).toBeNull();
     expect(byId('project-variables')).toBeNull();
-    expect(field().placeholder).toBe('Filter hosts');
+    expect(field().placeholder).toBe('Filter');
+    expect(field().getAttribute('aria-label')).toBe('Filter hosts and requests');
     expect(byId('aside-new')?.getAttribute('aria-label')).toBe('New');
     await openNew();
     byId('new-project')!.click();

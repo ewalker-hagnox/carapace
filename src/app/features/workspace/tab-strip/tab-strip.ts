@@ -20,6 +20,7 @@ import { isMenuKey, openContextMenuAt } from '../../../shared/context-menu/conte
 import { OpenDialogs } from '../../../shared/open-dialogs';
 import { uiText } from '../../../shared/ui-text';
 import { OptionLabel } from '../../../shared/option-reason/option-label';
+import { MethodBadge } from '../../../shared/method-badge/method-badge';
 import { OptionReason } from '../../../shared/option-reason/option-reason';
 import { HostLauncher } from '../../host-connection/host-launcher';
 import { type TabTitle, tabLabel, tabTitles, terminalNumber } from '../tab-titles';
@@ -34,14 +35,17 @@ export function tabElementId(tab: WorkspaceTab): string {
 }
 
 /**
- * `{host}-terminal-{n}`, `{host}-files`, `{host}-edit-{name}`: the test id suffix of a tab; the
- * host part reads `{host}@{env}` when the connection has an environment.
+ * `{host}-terminal-{n}`, `{host}-files`, `{host}-edit-{name}`, `request-{name}`: the test id suffix
+ * of a tab; the host part reads `{host}@{env}` when the connection has an environment.
  */
 export function tabTestSuffix(
   tab: WorkspaceTab,
   host: string,
   environment: string | null = null,
 ): string {
+  if (tab.kind === 'request') {
+    return `request-${tab.request?.name() ?? tab.label}`;
+  }
   const who = environment ? `${host}@${environment}` : host;
   if (tab.kind === 'terminal') {
     return `${who}-terminal-${terminalNumber(tab) ?? tab.label.replace('Terminal ', '')}`;
@@ -53,6 +57,7 @@ export function tabTestSuffix(
 @Component({
   imports: [
     EnvMarker,
+    MethodBadge,
     NgTemplateOutlet,
     OptionLabel,
     OptionReason,
@@ -104,10 +109,18 @@ export class TabStrip {
     const tab = this.menuTab();
     return tab ? this.actions.menu(tab) : [];
   });
+  /** A request tab has no connection to open a terminal on. */
+  protected readonly canOpenTerminal = computed(() => {
+    const active = this.active();
+    return !!active && active.kind !== 'request';
+  });
   protected readonly newHint = computed(() => {
     const active = this.active();
     if (!active) {
       return uiText('workspace.strip.selectFirst');
+    }
+    if (active.kind === 'request') {
+      return uiText('requests.tab.noTerminal');
     }
     const host = this.titles().get(active.id)?.host;
     return host ? uiText('workspace.strip.newOn', { host }) : uiText('workspace.strip.newHere');
@@ -149,6 +162,7 @@ export class TabStrip {
         label,
         environment: null,
         deletedEnvironment: null,
+        method: null,
         title: label,
         hint: label,
         aria: label,
@@ -187,6 +201,9 @@ export class TabStrip {
 
   protected newTerminal(): void {
     const active = this.active();
+    if (active?.kind === 'request') {
+      return;
+    }
     const host = this.hostOf(active);
     if (host && active) {
       void this.launcher.newTerminal(host, active.environmentId);
@@ -271,7 +288,7 @@ export class TabStrip {
         this.close(active);
         break;
       case 'newTerminal':
-        if (!active) {
+        if (!active || active.kind === 'request') {
           return;
         }
         this.newTerminal();

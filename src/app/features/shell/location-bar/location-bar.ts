@@ -147,6 +147,18 @@ export class LocationBar {
       }
       case 'tab': {
         const tab = this.scope.tab();
+        if (tab?.kind === 'request') {
+          const request = this.config.findRequest(tab.hostId);
+          if (!request) {
+            return none;
+          }
+          return {
+            ...none,
+            project: request.projectId ? this.config.findProject(request.projectId) : null,
+            collections: ancestors(this.config.nodes(), request.id),
+            current: request.name,
+          };
+        }
         const found = tab ? this.config.findHost(tab.hostId) : null;
         if (!tab || !found) {
           return none;
@@ -241,7 +253,7 @@ export class LocationBar {
     if (tab) {
       return {
         id: 'tab-page-menu',
-        name: tabLabel(tab),
+        name: tab.request?.name() ?? tabLabel(tab),
         entries: this.workspace.menu(tab),
       };
     }

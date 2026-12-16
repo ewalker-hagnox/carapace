@@ -111,9 +111,11 @@ export class ProjectVariables implements LeaveGuarded {
   protected readonly environments = computed(() =>
     sortEnvironments(this.project()?.environments ?? []),
   );
-  private readonly hosts = computed(() =>
-    this.config.hosts().filter((h) => h.projectId === this.projectId()),
-  );
+  /** Hosts and requests of the project: both use its variables. */
+  private readonly hosts = computed(() => [
+    ...this.config.hosts().filter((h) => h.projectId === this.projectId()),
+    ...this.config.requests().filter((r) => r.projectId === this.projectId()),
+  ]);
 
   /** Overview first when the project has environments; then Project, then each environment. */
   protected readonly layers = computed<readonly Layer[]>(() => {

@@ -463,3 +463,149 @@ fn move_conflicts_carry_keys_and_params() {
     assert_eq!(t.params["name"], "Tools");
     assert!(!t.params.contains_key("target"));
 }
+
+fn request(w: &World, project: Option<&str>, parent: Option<&str>, name: &str) -> String {
+    w.s.create_request(project, parent, name, None).unwrap().id
+}
+
+#[test]
+fn requests_live_next_to_hosts_with_their_own_names() {
+    let w = world();
+    let r =
+        w.s.create_request(Some(&w.pay), Some(&w.api), " Get users ", None)
+            .unwrap();
+    assert_eq!(r.name, "Get users");
+    assert_eq!(r.definition, RequestDefinition::default());
+    host(&w, Some(&w.pay), Some(&w.api), "Get users");
+    w.s.create_collection(Some(&w.pay), Some(&w.api), "Get users")
+        .unwrap();
+    conflict(w.s.create_request(Some(&w.pay), Some(&w.api), "GET USERS", None));
+    request(&w, Some(&w.pay), Some(&w.backend), "Get users");
+    request(&w, None, None, "Get users");
+    not_found(w.s.create_request(Some("nope"), None, "x", None), "project");
+    invalid(w.s.create_request(Some(&w.pay), Some(&r.id), "x", None));
+    invalid(w.s.create_host(Some(&w.pay), Some(&r.id), &input("x")));
+    invalid(w.s.create_collection(Some(&w.pay), Some(&r.id), "x"));
+    let saved = w.s.snapshot().unwrap();
+    let back: ConfigFile = serde_json::from_slice(&raw(&w.d)).unwrap();
+    assert_eq!(back.request(&r.id), saved.request(&r.id));
+    let json: serde_json::Value = serde_json::from_slice(&raw(&w.d)).unwrap();
+    let node = json["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == r.id.as_str())
+        .unwrap();
+    assert_eq!(node["kind"], "request");
+    assert_eq!(node["method"], "GET");
+    assert_eq!(node["body"]["kind"], "none");
+    assert_eq!(node["settings"]["timeoutSecs"], 30);
+}
+
+#[test]
+fn request_updates_renames_duplicates_and_deletes() {
+    let w = world();
+    let id = request(&w, Some(&w.pay), None, "a");
+    let mut d = RequestDefinition {
+        url: "https://${host}/v1".into(),
+        ..RequestDefinition::default()
+    };
+    d.auth = crate::config::model::RequestAuth::Bearer {
+        token: Some("${token}".into()),
+    };
+    assert_eq!(w.s.update_request(&id, &d).unwrap().definition, d);
+    let before = raw(&w.d);
+    w.s.update_request(&id, &d).unwrap();
+    assert_eq!(raw(&w.d), before, "an unchanged definition is not written");
+
+    d.auth = crate::config::model::RequestAuth::Bearer {
+        token: Some("Bearer ${token}".into()),
+    };
+    invalid(w.s.update_request(&id, &d));
+    d.auth = crate::config::model::RequestAuth::None;
+    d.settings.timeout_secs = 0;
+    invalid(w.s.update_request(&id, &d));
+    d.settings.timeout_secs = 301;
+    invalid(w.s.update_request(&id, &d));
+    d.settings.timeout_secs = 30;
+    d.url = "x".repeat(8193);
+    invalid(w.s.update_request(&id, &d));
+    not_found(
+        w.s.update_request(&w.api, &RequestDefinition::default()),
+        "request",
+    );
+
+    request(&w, Some(&w.pay), None, "b");
+    conflict(w.s.rename_request(&id, "B"));
+    assert_eq!(w.s.rename_request(&id, "c").unwrap().name, "c");
+    let copy = w.s.duplicate_request(&id, "c copy").unwrap();
+    assert_ne!(copy.id, id);
+    assert_eq!(copy.parent_id, None);
+    assert_eq!(copy.project_id.as_deref(), Some(w.pay.as_str()));
+    assert_eq!(
+        copy.definition.url, "https://${host}/v1",
+        "the saved definition is copied"
+    );
+    conflict(w.s.duplicate_request(&id, "b"));
+
+    assert_eq!(w.s.delete_request(&id).unwrap().id, id);
+    not_found(w.s.delete_request(&id), "request");
+    not_found(w.s.delete_request(&w.api), "request");
+}
+
+#[test]
+fn requests_go_with_their_collection_and_project_and_move_freely() {
+    let w = world();
+    let inner = request(&w, Some(&w.pay), Some(&w.api), "r");
+    let top = request(&w, Some(&w.pay), None, "r");
+    let home = request(&w, None, Some(&w.tools), "r");
+    name_taken(
+        w.s.move_node(&inner, Some(&w.pay), None, |_| {}),
+        "a request named \"r\" already exists in Payments",
+    );
+    let m = w.s.move_node(&inner, None, None, |_| {}).unwrap();
+    assert!(m.scope_changed);
+    w.s.move_node(&inner, Some(&w.pay), Some(&w.api), |_| {})
+        .unwrap();
+
+    let removed = w.s.delete_collection(&w.backend).unwrap();
+    assert_eq!(
+        removed
+            .requests
+            .iter()
+            .map(|r| r.id.clone())
+            .collect::<Vec<_>>(),
+        vec![inner]
+    );
+    w.s.delete_project(&w.pay).unwrap();
+    let cfg = w.s.snapshot().unwrap();
+    assert!(cfg.request(&top).is_none());
+    assert!(cfg.request(&home).is_some());
+}
+
+#[test]
+fn a_save_past_the_read_cap_is_refused_and_writes_nothing() {
+    use crate::config::model::{RequestBody, RequestDefinition};
+    let (d, s) = store();
+    let big = RequestDefinition {
+        body: RequestBody::Raw {
+            text: "x".repeat(1_000_000),
+            content_type: String::new(),
+        },
+        ..RequestDefinition::default()
+    };
+    for i in 0..8 {
+        s.create_request(None, None, &format!("r{i}"), Some(&big))
+            .unwrap();
+    }
+    let before = raw(&d);
+    match s.create_request(None, None, "r8", Some(&big)) {
+        Err(ConfigError::InvalidInput(t)) => {
+            assert_eq!(t.key, Some("errors.config.fileTooLarge"));
+            assert_eq!(t.params["max"], "8 MB");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(raw(&d), before);
+    assert_eq!(s.snapshot().unwrap().nodes.len(), 8);
+}

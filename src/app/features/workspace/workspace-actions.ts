@@ -44,7 +44,16 @@ export class WorkspaceActions {
       // Its buffer cannot be saved any more: only discard or keep it.
       return this.closeMany([tab]);
     }
-    if (tab.doc && tab.modified()) {
+    if (tab.request && tab.modified()) {
+      const choice = await askEditorChoice(this.dialogs, {
+        kind: 'unsaved',
+        name: tab.request.name(),
+        host: '',
+      });
+      if (choice === 'cancel' || (choice === 'save' && !(await tab.request.save()))) {
+        return false;
+      }
+    } else if (tab.doc && tab.modified()) {
       const choice = await askEditorChoice(this.dialogs, {
         kind: 'unsaved',
         name: tab.label,
@@ -108,7 +117,7 @@ export class WorkspaceActions {
         await this.workspace.activate(next);
       } else {
         this.workspace.headingFocus.set(true);
-        await this.router.navigate(['/hosts', active.hostId]);
+        await this.router.navigate([...active.exitRoute()]);
       }
     }
     this.workspace.drop([...closing]);
@@ -117,6 +126,9 @@ export class WorkspaceActions {
 
   /** Every entry acts on the tab's own connection, whatever the active environment is now. */
   menu(tab: WorkspaceTab): TabMenuEntry[] {
+    if (tab.kind === 'request') {
+      return this.requestMenu(tab);
+    }
     const located = this.config.findHost(tab.hostId);
     const host = located?.host;
     if (!located || !host) {
@@ -177,6 +189,25 @@ export class WorkspaceActions {
         run: () => void this.launcher.open(host),
       },
     ];
+  }
+
+  /** Close entries, then the request's own (spec S2); no host entries. */
+  private requestMenu(tab: WorkspaceTab): TabMenuEntry[] {
+    const close: TabMenuEntry[] = [
+      {
+        id: 'tab-menu-close',
+        label: uiText('common.close'),
+        icon: '@tui.x',
+        run: () => void this.close(tab),
+      },
+      {
+        id: 'tab-menu-close-others',
+        label: uiText('workspace.menu.closeOthers'),
+        icon: '@tui.copy-x',
+        run: () => void this.closeOthers(tab),
+      },
+    ];
+    return [...close, ...(tab.menu?.() ?? [])];
   }
 
   /** An editor tab's file can move to the external editor once its buffer is saved. */

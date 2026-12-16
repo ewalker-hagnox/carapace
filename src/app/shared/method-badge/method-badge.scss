@@ -1,0 +1,15 @@
+:host {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+// Same width for every short label so names line up in the tree.
+[tuiBadge] {
+  min-inline-size: 2.75rem;
+  justify-content: center;
+  font-family: var(--app-font-mono);
+
+  &._full {
+    min-inline-size: 4rem;
+  }
+}

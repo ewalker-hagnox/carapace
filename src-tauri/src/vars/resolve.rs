@@ -10,7 +10,7 @@ use crate::config::model::{
 use crate::config::validate;
 use crate::text::{Localized, Text};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Level {
     Global,
     Project(String),
@@ -58,7 +58,7 @@ impl<'a> Layers<'a> {
 }
 
 /// A secret field pointing at a secret variable; its value is read from the keychain later.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SecretRef {
     pub level: Level,
     pub name: String,

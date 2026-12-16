@@ -10,6 +10,8 @@ import type {
   HostInput,
   MoveResult,
   Project,
+  RequestDefinition,
+  RequestNode,
   ResolvedHost,
   VariableInput,
   VariableScope,
@@ -43,6 +45,9 @@ export class ConfigService {
   /** The error of the last failed load, null once a load starts again. */
   readonly loadError = this._loadError.asReadonly();
   readonly hosts = computed(() => this._nodes().filter((n): n is Host => n.kind === 'host'));
+  readonly requests = computed(() =>
+    this._nodes().filter((n): n is RequestNode => n.kind === 'request'),
+  );
 
   async load(): Promise<void> {
     this._loading.set(true);
@@ -72,6 +77,11 @@ export class ConfigService {
     }
     const project = host.projectId ? this.findProject(host.projectId) : null;
     return host.projectId && !project ? null : { project, host };
+  }
+
+  findRequest(requestId: string): RequestNode | null {
+    const node = this.findNode(requestId);
+    return node?.kind === 'request' ? node : null;
   }
 
   findProject(projectId: string): Project | null {
@@ -202,10 +212,15 @@ export class ConfigService {
     return renamed;
   }
 
-  /** Recursive: the collection, its sub-collections and their hosts. */
+  /** Recursive: the collection, its sub-collections, their hosts and requests. */
   async deleteCollection(collectionId: string): Promise<DeletedNodes> {
     const deleted = await invokeCommand<DeletedNodes>('delete_collection', { collectionId });
-    const gone = new Set([collectionId, ...deleted.collectionIds, ...deleted.hostIds]);
+    const gone = new Set([
+      collectionId,
+      ...deleted.collectionIds,
+      ...deleted.hostIds,
+      ...(deleted.requestIds ?? []),
+    ]);
     this._nodes.update((list) => list.filter((n) => !gone.has(n.id)));
     return deleted;
   }
@@ -229,6 +244,47 @@ export class ConfigService {
   async deleteHost(hostId: string): Promise<void> {
     await invokeCommand<null>('delete_host', { hostId });
     this._nodes.update((list) => list.filter((n) => n.id !== hostId));
+  }
+
+  /** Without `definition`: GET, empty URL and the default settings. */
+  async createRequest(
+    projectId: string | null,
+    parentId: string | null,
+    name: string,
+    definition?: RequestDefinition,
+  ): Promise<RequestNode> {
+    const created = await invokeCommand<RequestNode>('create_request', {
+      projectId,
+      parentId,
+      name,
+      ...(definition ? { definition } : {}),
+    });
+    this._nodes.update((list) => [...list, created]);
+    return created;
+  }
+
+  async updateRequest(requestId: string, definition: RequestDefinition): Promise<RequestNode> {
+    const updated = await invokeCommand<RequestNode>('update_request', { requestId, definition });
+    this.replaceNodes([updated]);
+    return updated;
+  }
+
+  async renameRequest(requestId: string, name: string): Promise<RequestNode> {
+    const renamed = await invokeCommand<RequestNode>('rename_request', { requestId, name });
+    this.replaceNodes([renamed]);
+    return renamed;
+  }
+
+  /** Copies the saved definition next to the original. */
+  async duplicateRequest(requestId: string, name: string): Promise<RequestNode> {
+    const created = await invokeCommand<RequestNode>('duplicate_request', { requestId, name });
+    this._nodes.update((list) => [...list, created]);
+    return created;
+  }
+
+  async deleteRequest(requestId: string): Promise<void> {
+    await invokeCommand<null>('delete_request', { requestId });
+    this._nodes.update((list) => list.filter((n) => n.id !== requestId));
   }
 
   /** A move to another scope also closes the moved hosts' connections and forgets their saved secrets. */

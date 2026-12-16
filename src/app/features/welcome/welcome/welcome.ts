@@ -22,15 +22,20 @@ import { activeEnvironment } from '../../../shared/environment-kind';
 import {
   boardLookups,
   countHosts,
+  countRequests,
   countText,
   filterGroups,
+  filterRequestGroups,
   hostGroups,
   isFiltering,
   projectMatches,
   projectSummary,
+  requestGroups,
   statsText,
 } from '../../dashboard/board';
 import { HostGroups } from '../../dashboard/host-groups/host-groups';
+import { RequestGroups } from '../../dashboard/request-groups/request-groups';
+import { RequestLauncher } from '../../requests/request-launcher';
 import { HostsToolbar } from '../../dashboard/hosts-toolbar/hosts-toolbar';
 import { DataTransferActions } from '../../data-transfer/data-transfer-actions';
 import { HostLauncher } from '../../host-connection/host-launcher';
@@ -51,13 +56,14 @@ interface ProjectMenuEntry {
   readonly run: (project: Project) => void;
 }
 
-/** The Home page (`/`): the projects, then hosts and collections outside projects. */
+/** The Home page (`/`): the projects, then hosts and requests outside projects. */
 @Component({
   imports: [
     ContextMenuTarget,
     EnvMarker,
     HostGroups,
     HostsToolbar,
+    RequestGroups,
     RouterLink,
     TuiBlockStatus,
     TuiButton,
@@ -81,6 +87,7 @@ export class Welcome {
   private readonly ssh = inject(SshService);
   private readonly actions = inject(ProjectActions);
   private readonly launcher = inject(HostLauncher);
+  private readonly requests = inject(RequestLauncher);
   private readonly router = inject(Router);
   private readonly transfer = inject(DataTransferActions);
 
@@ -122,20 +129,29 @@ export class Welcome {
 
   protected readonly projectCards = computed(() => {
     const hosts = this.config.hosts();
+    const requests = this.config.requests();
     return this.projects()
       .map((project) => {
         const connected = this.counts().get(project.id) ?? 0;
         const count = hosts.filter((h) => h.projectId === project.id).length;
+        const requestCount = requests.filter((r) => r.projectId === project.id).length;
         return {
           project,
           connected,
-          summary: projectSummary(count, connected),
+          summary: projectSummary(count, connected, requestCount),
         };
       })
       .filter((card) => projectMatches(card.project, this.filter(), card.connected));
   });
 
-  private readonly groups = computed(() => hostGroups(scopeTree(this.nodes(), null), HOME));
+  private readonly tree = computed(() => scopeTree(this.nodes(), null));
+  private readonly groups = computed(() => hostGroups(this.tree(), HOME));
+  private readonly allRequestGroups = computed(() => requestGroups(this.tree(), HOME));
+  protected readonly hasRequests = computed(() => countRequests(this.allRequestGroups()) > 0);
+  /** Requests have no connection: the Connected switch hides them all. */
+  protected readonly visibleRequests = computed(() =>
+    this.connectedOnly() ? [] : filterRequestGroups(this.allRequestGroups(), this.query()),
+  );
   private readonly total = computed(() => countHosts(this.groups()));
   protected readonly hasHosts = computed(() => this.total() > 0);
   protected readonly visible = computed(() =>
@@ -154,7 +170,11 @@ export class Welcome {
     () => !this.filtering() || this.projectCards().length > 0,
   );
   protected readonly nothingVisible = computed(
-    () => this.filtering() && !this.projectCards().length && !this.visible().length,
+    () =>
+      this.filtering() &&
+      !this.projectCards().length &&
+      !this.visible().length &&
+      !this.visibleRequests().length,
   );
   protected readonly trimmedQuery = computed(() => this.query().trim());
 
@@ -201,6 +221,11 @@ export class Welcome {
     this.actions.addCollection(HOME_ROOT);
   }
 
+  protected addRequest(): void {
+    this.menuOpen.set(false);
+    this.actions.addRequest(HOME_ROOT);
+  }
+
   protected exportHome(): void {
     this.menuOpen.set(false);
     void this.transfer.exportData({ kind: 'home' });
@@ -224,6 +249,11 @@ export class Welcome {
     const host = this.visible()[0]?.hosts[0];
     if (host) {
       void this.launcher.openTerminal(host);
+      return;
+    }
+    const request = this.visibleRequests()[0]?.requests[0];
+    if (request && this.filtering()) {
+      void this.requests.open(request.id);
       return;
     }
     const card = this.projectCards()[0];

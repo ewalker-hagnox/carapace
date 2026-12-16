@@ -2,6 +2,7 @@
   "stats": {
     "hosts": "{count, plural, one {# host} other {# hosts}}",
     "noHosts": "No hosts yet",
+    "requests": "{count, plural, one {# request} other {# requests}}",
     "collections": "{count, plural, one {# collection} other {# collections}}",
     "connected": "{count} connected",
     "projects": "{count, plural, one {# project} other {# projects}}"

@@ -155,6 +155,9 @@ fn an_export_holds_no_secret_value_from_the_keychain() {
         SystemTime::now(),
     );
     assert_eq!(unknown.unwrap_err().code, "invalid_input");
+    let too_large = export_too_large();
+    assert_eq!(too_large.code, "too_large");
+    assert_eq!(too_large.key, Some("errors.dataTransfer.exportTooLarge"));
 }
 
 #[test]

@@ -118,7 +118,7 @@ describe('Welcome (Home page)', () => {
     expect(byId('home-new-host')?.textContent?.trim()).toBe('Nouvel hôte');
     expect(byId('home-menu')?.getAttribute('aria-label')).toBe('Actions de l’accueil');
     expect(byId<HTMLInputElement>('hosts-search')?.placeholder).toBe(
-      'Rechercher des hôtes et des projets',
+      'Rechercher des hôtes, des requêtes et des projets',
     );
     expect(
       byId('project-card-Payments')?.querySelector('[tuiStatus]')?.getAttribute('aria-label'),
@@ -205,7 +205,7 @@ describe('Welcome (Home page)', () => {
     expect(byId('card-host-pi-hole')).not.toBeNull();
     expect(byId('hosts-count')?.textContent).toBe('1 of 2 hosts');
     await search('zzz');
-    expect(byId('hosts-no-match')?.textContent).toContain('No host or project matches “zzz”');
+    expect(byId('hosts-no-match')?.textContent).toContain('Nothing matches “zzz”');
   });
 
   it('keeps projects with open connections under Connected', async () => {

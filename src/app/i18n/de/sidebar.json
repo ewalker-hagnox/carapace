@@ -1,5 +1,6 @@
 {
-  "filter": "Hosts filtern",
+  "filter": "Filtern",
+  "filterLabel": "Hosts und Anfragen filtern",
   "new": "Neu",
   "newHost": "Neuer Host",
   "newCollection": "Neue Sammlung",
@@ -7,10 +8,10 @@
   "loadError": "Hosts konnten nicht geladen werden",
   "retry": "Erneut versuchen",
   "empty": {
-    "home": "Noch nichts hier. Verwenden Sie +, um eine Sammlung oder ein Projekt zu erstellen.",
-    "project": "Noch keine Hosts. Verwenden Sie +, um eine Sammlung zu erstellen."
+    "home": "Noch nichts hier. Verwenden Sie +, um einen Host, eine Anfrage, eine Sammlung oder ein Projekt zu erstellen.",
+    "project": "Noch nichts hier. Verwenden Sie +, um einen Host, eine Anfrage oder eine Sammlung hinzuzufügen."
   },
-  "noMatch": "Kein Host entspricht",
+  "noMatch": "Keine Treffer für",
   "query": "„{query}“",
   "clearFilter": "Filter löschen",
   "projects": "Projekte",

@@ -1,5 +1,6 @@
 {
-  "filter": "Filtrar hosts",
+  "filter": "Filtrar",
+  "filterLabel": "Filtrar hosts e requisições",
   "new": "Novo",
   "newHost": "Novo host",
   "newCollection": "Nova coleção",
@@ -7,10 +8,10 @@
   "loadError": "Não foi possível carregar os hosts",
   "retry": "Tentar novamente",
   "empty": {
-    "home": "Nada aqui ainda. Use + para criar uma coleção ou um projeto.",
-    "project": "Nenhum host ainda. Use + para criar uma coleção."
+    "home": "Nada aqui ainda. Use + para criar um host, uma requisição, uma coleção ou um projeto.",
+    "project": "Nada aqui ainda. Use + para adicionar um host, uma requisição ou uma coleção."
   },
-  "noMatch": "Nenhum host corresponde",
+  "noMatch": "Nenhum resultado para",
   "query": "“{query}”",
   "clearFilter": "Limpar filtro",
   "projects": "Projetos",

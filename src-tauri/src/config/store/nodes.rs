@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use super::super::model::{Collection, ConfigFile, Host, HostInput, Node};
+use super::super::model::{
+    Collection, ConfigFile, Host, HostInput, Node, Request, RequestDefinition,
+};
 use super::super::validate::{self, MAX_DEPTH, MAX_NODES, collection_chain, same_name};
 use super::{ConfigError, ConfigStore, new_id};
 
@@ -10,6 +12,7 @@ use super::{ConfigError, ConfigStore, new_id};
 pub struct Removed {
     pub collections: Vec<Collection>,
     pub hosts: Vec<Host>,
+    pub requests: Vec<Request>,
 }
 
 /// `nodes` is the moved node and its subtree, after the move.
@@ -67,6 +70,22 @@ fn host_taken_in(name: &str, target: Option<&str>) -> ConfigError {
         None => crate::text!(
             "errors.config.hostTakenInHome",
             "a host named \"{name}\" already exists in Home",
+            name = name
+        ),
+    })
+}
+
+fn request_taken_in(name: &str, target: Option<&str>) -> ConfigError {
+    ConfigError::NameTaken(match target {
+        Some(target) => crate::text!(
+            "errors.config.requestTakenIn",
+            "a request named \"{name}\" already exists in {target}",
+            name = name,
+            target = target
+        ),
+        None => crate::text!(
+            "errors.config.requestTakenInHome",
+            "a request named \"{name}\" already exists in Home",
             name = name
         ),
     })
@@ -157,6 +176,21 @@ fn host_taken(
     })
 }
 
+fn request_taken(
+    cfg: &ConfigFile,
+    project_id: Option<&str>,
+    parent_id: Option<&str>,
+    name: &str,
+    except: Option<&str>,
+) -> bool {
+    cfg.nodes.iter().filter_map(Node::as_request).any(|r| {
+        Some(r.id.as_str()) != except
+            && r.project_id.as_deref() == project_id
+            && r.parent_id.as_deref() == parent_id
+            && same_name(&r.name, name)
+    })
+}
+
 /// The parent collection's name, else the project's; `None` for Home.
 fn location_name<'a>(
     cfg: &'a ConfigFile,
@@ -190,6 +224,16 @@ fn host_mut<'a>(cfg: &'a mut ConfigFile, id: &str) -> Result<&'a mut Host, Confi
             _ => None,
         })
         .ok_or(ConfigError::NotFound("host"))
+}
+
+fn request_mut<'a>(cfg: &'a mut ConfigFile, id: &str) -> Result<&'a mut Request, ConfigError> {
+    cfg.nodes
+        .iter_mut()
+        .find_map(|n| match n {
+            Node::Request(r) if r.id == id => Some(r),
+            _ => None,
+        })
+        .ok_or(ConfigError::NotFound("request"))
 }
 
 /// Applies the move to `cfg`; the bool is false for a move to the current location.
@@ -243,6 +287,10 @@ fn apply_move(
         Node::Host(h) if host_taken(cfg, project_id, parent_id, &h.name, Some(node_id)) => {
             let target = location_name(cfg, project_id, parent_id);
             return Err(host_taken_in(&h.name, target));
+        }
+        Node::Request(r) if request_taken(cfg, project_id, parent_id, &r.name, Some(node_id)) => {
+            let target = location_name(cfg, project_id, parent_id);
+            return Err(request_taken_in(&r.name, target));
         }
         _ => {}
     }
@@ -336,11 +384,13 @@ impl ConfigStore {
             let mut removed = Removed {
                 collections: Vec::new(),
                 hosts: Vec::new(),
+                requests: Vec::new(),
             };
             for n in gone {
                 match n {
                     Node::Collection(c) => removed.collections.push(c),
                     Node::Host(h) => removed.hosts.push(h),
+                    Node::Request(r) => removed.requests.push(r),
                 }
             }
             Ok(removed)
@@ -408,7 +458,108 @@ impl ConfigStore {
                 .ok_or(ConfigError::NotFound("host"))?;
             match cfg.nodes.remove(i) {
                 Node::Host(h) => Ok(h),
-                Node::Collection(_) => Err(ConfigError::NotFound("host")),
+                _ => Err(ConfigError::NotFound("host")),
+            }
+        })
+    }
+
+    /// `definition` absent: GET, empty URL, default settings.
+    pub fn create_request(
+        &self,
+        project_id: Option<&str>,
+        parent_id: Option<&str>,
+        name: &str,
+        definition: Option<&RequestDefinition>,
+    ) -> Result<Request, ConfigError> {
+        let name = validate::name(name)?;
+        let definition = definition.cloned().unwrap_or_default();
+        validate::request_definition(&definition)?;
+        self.mutate(|cfg| {
+            location_depth(cfg, project_id, parent_id)?;
+            check_room(cfg)?;
+            if request_taken(cfg, project_id, parent_id, &name, None) {
+                return Err(ConfigError::Conflict("request"));
+            }
+            let request = Request {
+                id: new_id(),
+                name,
+                project_id: project_id.map(str::to_owned),
+                parent_id: parent_id.map(str::to_owned),
+                definition,
+            };
+            cfg.nodes.push(Node::Request(request.clone()));
+            Ok(request)
+        })
+    }
+
+    /// An unchanged definition does not rewrite the file.
+    pub fn update_request(
+        &self,
+        request_id: &str,
+        definition: &RequestDefinition,
+    ) -> Result<Request, ConfigError> {
+        validate::request_definition(definition)?;
+        self.transact(|cfg| {
+            let r = request_mut(cfg, request_id)?;
+            let changed = r.definition != *definition;
+            r.definition = definition.clone();
+            Ok((r.clone(), changed))
+        })
+    }
+
+    /// Renaming to the exact current name changes nothing and does not rewrite the file.
+    pub fn rename_request(&self, request_id: &str, name: &str) -> Result<Request, ConfigError> {
+        let name = validate::name(name)?;
+        self.transact(|cfg| {
+            let r = request_mut(cfg, request_id)?.clone();
+            if r.name == name {
+                return Ok((r, false));
+            }
+            if request_taken(
+                cfg,
+                r.project_id.as_deref(),
+                r.parent_id.as_deref(),
+                &name,
+                Some(request_id),
+            ) {
+                return Err(ConfigError::Conflict("request"));
+            }
+            let r = request_mut(cfg, request_id)?;
+            r.name = name;
+            Ok((r.clone(), true))
+        })
+    }
+
+    /// A copy of the saved request, with a new id, next to it.
+    pub fn duplicate_request(&self, request_id: &str, name: &str) -> Result<Request, ConfigError> {
+        let name = validate::name(name)?;
+        self.mutate(|cfg| {
+            let source = request_mut(cfg, request_id)?.clone();
+            check_room(cfg)?;
+            let (project, parent) = (source.project_id.as_deref(), source.parent_id.as_deref());
+            if request_taken(cfg, project, parent, &name, None) {
+                return Err(ConfigError::Conflict("request"));
+            }
+            let copy = Request {
+                id: new_id(),
+                name,
+                ..source
+            };
+            cfg.nodes.push(Node::Request(copy.clone()));
+            Ok(copy)
+        })
+    }
+
+    pub fn delete_request(&self, request_id: &str) -> Result<Request, ConfigError> {
+        self.mutate(|cfg| {
+            let i = cfg
+                .nodes
+                .iter()
+                .position(|n| n.as_request().is_some_and(|r| r.id == request_id))
+                .ok_or(ConfigError::NotFound("request"))?;
+            match cfg.nodes.remove(i) {
+                Node::Request(r) => Ok(r),
+                _ => Err(ConfigError::NotFound("request")),
             }
         })
     }

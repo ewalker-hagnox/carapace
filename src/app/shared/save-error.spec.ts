@@ -91,6 +91,25 @@ describe('errorText', () => {
     );
   });
 
+  it('escapes the content, which Taiga renders as HTML, and leaves the label as text', () => {
+    const open = vi.fn(() => of(undefined));
+    const name = '<a href="https://x">x</a>';
+    notifyError(
+      { open } as unknown as TuiNotificationService,
+      new IpcError('conflict', `a request named "${name}" already exists in Home`, {
+        key: 'errors.config.requestTakenInHome',
+        params: { name },
+      }),
+      'Request not moved',
+    );
+    const [content, options] = open.mock.calls[0] as unknown as [string, { label: string }];
+    expect(content).toContain(
+      'A request named &quot;&lt;a href=&quot;https://x&quot;&gt;x&lt;/a&gt;&quot; already exists in Home.',
+    );
+    expect(content).not.toContain('<a');
+    expect(options.label).toBe('Request not moved');
+  });
+
   it('translates a keyed backend text, from an error or an event payload', () => {
     const open = vi.fn(() => of(undefined));
     const err = new IpcError('not_found', '/srv/a was not found', {

@@ -3,17 +3,23 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter, map } from 'rxjs';
 import type { EditorDoc } from '../editor/editor-docs';
+import type { RequestDoc } from '../requests/request-doc';
 import type { TerminalTab } from '../terminal/terminal-sessions';
 import type { TabStatus } from './tab-status';
+import type { TabMenuEntry } from './workspace-actions';
 
-export type TabKind = 'terminal' | 'files' | 'edit';
+export type TabKind = 'terminal' | 'files' | 'edit' | 'request';
 
 export interface WorkspaceTab {
   /** Route id: `/tabs/:id`. */
   readonly id: string;
-  /** `terminal:{hostId}:{env}:{n}`, `files:{hostId}:{env}` or `edit:{hostId}:{env}:{path}`, env `none` without one. */
+  /**
+   * `terminal:{hostId}:{env}:{n}`, `files:{hostId}:{env}`, `edit:{hostId}:{env}:{path}` (env `none`
+   * without one) or `request:{requestId}`.
+   */
   readonly key: string;
   readonly kind: TabKind;
+  /** The host id, or the request id of a request tab: closing and reveal flows match on it. */
   readonly hostId: string;
   /** The environment of the tab's connection, kept for the tab's life; null is none. */
   readonly environmentId: string | null;
@@ -26,6 +32,11 @@ export interface WorkspaceTab {
   readonly readOnly: Signal<boolean>;
   readonly terminal: TerminalTab | null;
   readonly doc: EditorDoc | null;
+  readonly request: RequestDoc | null;
+  /** Where closing the last tab goes; the host page by default. */
+  readonly exitRoute: () => readonly unknown[];
+  /** Entries of the tab's own after the close entries, built by the lazy code that opened it. */
+  readonly menu: (() => readonly TabMenuEntry[]) | null;
 }
 
 export interface TabSpec {
@@ -41,6 +52,11 @@ export interface TabSpec {
   readonly readOnly?: Signal<boolean>;
   readonly terminal?: TerminalTab | null;
   readonly doc?: EditorDoc | null;
+  readonly request?: RequestDoc | null;
+  readonly exitRoute?: () => readonly unknown[];
+  readonly menu?: () => readonly TabMenuEntry[];
+  /** Inserted right after this tab instead of after the host's last tab. */
+  readonly after?: WorkspaceTab | null;
   /** Releases what the tab holds (the shell, the buffer) when it is removed. */
   readonly dispose?: () => void;
 }
@@ -153,7 +169,7 @@ export class Workspace {
     return best;
   }
 
-  /** Inserted right after the last tab of the same host, else at the end. */
+  /** Inserted after `spec.after`, else right after the last tab of the same host, else at the end. */
   add(spec: TabSpec): WorkspaceTab {
     const tab: WorkspaceTab = {
       id: `t${this.nextId++}`,
@@ -168,27 +184,35 @@ export class Workspace {
       readOnly: spec.readOnly ?? NO,
       terminal: spec.terminal ?? null,
       doc: spec.doc ?? null,
+      request: spec.request ?? null,
+      exitRoute: spec.exitRoute ?? (() => ['/hosts', spec.hostId]),
+      menu: spec.menu ?? null,
     };
     if (spec.dispose) {
       this.disposers.set(tab.id, spec.dispose);
     }
     this._tabs.update((tabs) => {
-      let at = -1;
-      tabs.forEach((t, i) => {
-        if (t.hostId === tab.hostId) {
-          at = i;
-        }
-      });
+      let at = spec.after ? tabs.indexOf(spec.after) : -1;
+      if (at < 0) {
+        tabs.forEach((t, i) => {
+          if (t.hostId === tab.hostId) {
+            at = i;
+          }
+        });
+      }
       return at < 0 ? [...tabs, tab] : [...tabs.slice(0, at + 1), tab, ...tabs.slice(at + 1)];
     });
     return tab;
   }
 
-  /** Routes to the tab and moves the focus into its content. Resolves false if a guard refused. */
-  async activate(tab: WorkspaceTab): Promise<boolean> {
+  /**
+   * Routes to the tab and, unless `focus` is false, moves the focus into its content. Resolves
+   * false if a guard refused.
+   */
+  async activate(tab: WorkspaceTab, focus = true): Promise<boolean> {
     this.stamps.update((stamps) => new Map(stamps).set(tab.id, ++this.clock));
     const routed = this.routedId() === tab.id || (await this.router.navigate(['/tabs', tab.id]));
-    if (routed) {
+    if (routed && focus) {
       this.focusRequest.update((n) => n + 1);
     }
     return routed !== false;
@@ -207,7 +231,7 @@ export class Workspace {
         await this.activate(next);
       } else {
         this.headingFocus.set(true);
-        await this.router.navigate(['/hosts', tab.hostId]);
+        await this.router.navigate([...tab.exitRoute()]);
       }
     }
     this.drop([tab.id]);

@@ -4,11 +4,12 @@ import { provideRouter, Router } from '@angular/router';
 import { TuiDialogService, TuiNotificationService } from '@taiga-ui/core';
 import { of } from 'rxjs';
 import { ConfigService } from '../../core/ipc/config';
-import { collection, fakeConfig, host, project } from '../../core/ipc/config.fixture';
+import { collection, fakeConfig, host, project, request } from '../../core/ipc/config.fixture';
 import { EditedFiles } from '../../core/ipc/edited-files';
 import { type EditedFile, ExternalEditsIpc } from '../../core/ipc/external-edits';
 import { editedFile } from '../../core/ipc/external-edits.fixture';
 import { IpcError } from '../../core/ipc/ipc-error';
+import { RequestLauncher } from '../requests/request-launcher';
 import { SidebarState } from '../sidebar/sidebar-state';
 import type { HostDialogData } from './host-dialog/host-dialog';
 import type { NameDialogData } from './name-dialog/name-dialog';
@@ -30,6 +31,7 @@ describe('ProjectActions', () => {
   const alerts = { open: vi.fn(() => of(undefined)) };
   let affected: EditedFile[];
   const external = { affected: vi.fn(() => Promise.resolve(affected)) };
+  const launcher = { open: vi.fn(() => Promise.resolve(true)) };
 
   const dialogs = {
     open: vi.fn((_content: unknown, options: Opened) => {
@@ -68,6 +70,7 @@ describe('ProjectActions', () => {
         { provide: TuiDialogService, useValue: dialogs },
         { provide: TuiNotificationService, useValue: alerts },
         { provide: ExternalEditsIpc, useValue: external },
+        { provide: RequestLauncher, useValue: launcher },
       ],
     });
     actions = TestBed.inject(ProjectActions);
@@ -101,6 +104,33 @@ describe('ProjectActions', () => {
     expect(state.isOpen('c1')).toBe(true);
     expect(state.isOpen('new')).toBe(true);
     expect(state.focusRequest()).toBe('new');
+  });
+
+  it('creates a request where it was asked, then opens its tab', async () => {
+    actions.addRequest({ projectId: 'p1', parentId: 'c1' });
+    await settle();
+    expect(opened[0].label).toBe('New request');
+    const data = lastData<NameDialogData>();
+    expect(data.location).toBe('Payments / Backend');
+    expect(data.placeholder).toBe('Get user');
+    expect(data.conflictMessage).toBe('A request with this name already exists here.');
+    await data.save('Get user');
+    expect(config.findRequest('new-request')).toEqual(
+      expect.objectContaining({ name: 'Get user', projectId: 'p1', parentId: 'c1' }),
+    );
+    expect(TestBed.inject(SidebarState).isOpen('c1')).toBe(true);
+    expect(launcher.open).toHaveBeenCalledWith('new-request');
+  });
+
+  it('names a duplicate after the first free copy name', async () => {
+    config.nodes.update((list) => [
+      ...list,
+      request('r1', 'Get user', 'p1', 'c1'),
+      request('r2', 'Get user copy', 'p1', 'c1'),
+    ]);
+    const duplicate = vi.spyOn(config, 'duplicateRequest');
+    await actions.duplicateRequest(config.findRequest('r1')!);
+    expect(duplicate).toHaveBeenCalledWith('r1', 'Get user copy 2');
   });
 
   it('skips a same-name collection rename', async () => {

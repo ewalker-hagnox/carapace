@@ -8,6 +8,8 @@ import type {
   Host,
   MoveResult,
   Project,
+  RequestDefinition,
+  RequestNode,
   VariableView,
 } from './config.models';
 
@@ -52,6 +54,30 @@ export function host(
   };
 }
 
+export function request(
+  id: string,
+  name: string,
+  projectId: string | null = null,
+  parentId: string | null = null,
+  definition: Partial<RequestDefinition> = {},
+): RequestNode {
+  return {
+    kind: 'request',
+    id,
+    name,
+    projectId,
+    parentId,
+    method: 'GET',
+    url: '',
+    query: [],
+    headers: [],
+    body: { kind: 'none' },
+    auth: { kind: 'none' },
+    settings: { followRedirects: true, timeoutSecs: 30 },
+    ...definition,
+  };
+}
+
 /** Spec fixture: a signal-backed stand-in for `ConfigService`; specs spy on the mutations. */
 export function fakeConfig() {
   const projects = signal<Project[]>([]);
@@ -70,7 +96,12 @@ export function fakeConfig() {
     loaded,
     loadError,
     hosts: computed(() => nodes().filter((n): n is Host => n.kind === 'host')),
+    requests: computed(() => nodes().filter((n): n is RequestNode => n.kind === 'request')),
     findNode,
+    findRequest: (id: string): RequestNode | null => {
+      const node = findNode(id);
+      return node?.kind === 'request' ? node : null;
+    },
     findProject,
     findHost: (id: string) => {
       const node = findNode(id);
@@ -93,6 +124,34 @@ export function fakeConfig() {
     deleteCollection: (): Promise<DeletedNodes> =>
       Promise.resolve({ collectionIds: [], hostIds: [] }),
     deleteHost: (): Promise<void> => Promise.resolve(),
+    createRequest: (
+      projectId: string | null,
+      parentId: string | null,
+      name: string,
+    ): Promise<RequestNode> => {
+      const created = request('new-request', name, projectId, parentId);
+      nodes.update((list) => [...list, created]);
+      return Promise.resolve(created);
+    },
+    updateRequest: (id: string, definition: RequestDefinition): Promise<RequestNode> => {
+      const updated = { ...(findNode(id) as RequestNode), ...definition };
+      nodes.update((list) => list.map((n) => (n.id === id ? updated : n)));
+      return Promise.resolve(updated);
+    },
+    renameRequest: (id: string, name: string): Promise<RequestNode> => {
+      const renamed = { ...(findNode(id) as RequestNode), name };
+      nodes.update((list) => list.map((n) => (n.id === id ? renamed : n)));
+      return Promise.resolve(renamed);
+    },
+    duplicateRequest: (id: string, name: string): Promise<RequestNode> => {
+      const copy = { ...(findNode(id) as RequestNode), id: `${id}-copy`, name };
+      nodes.update((list) => [...list, copy]);
+      return Promise.resolve(copy);
+    },
+    deleteRequest: (id: string): Promise<void> => {
+      nodes.update((list) => list.filter((n) => n.id !== id));
+      return Promise.resolve();
+    },
     moveNode: (): Promise<MoveResult> => Promise.resolve({ nodes: [], scopeChanged: false }),
     setActiveEnvironment: (projectId: string, environmentId: string | null): Promise<void> => {
       projects.update((list) =>

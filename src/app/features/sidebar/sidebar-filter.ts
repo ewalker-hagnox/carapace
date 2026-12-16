@@ -1,9 +1,16 @@
 import { computed, inject, linkedSignal, Service, signal } from '@angular/core';
 import { ConfigService } from '../../core/ipc/config';
 import { CurrentScope } from '../../shared/current-scope';
-import { byName, filterTree, firstHost, hostMatches, scopeTree } from '../project-tree/node-tree';
+import {
+  byName,
+  filterTree,
+  firstLeaf,
+  hostMatches,
+  requestMatches,
+  scopeTree,
+} from '../project-tree/node-tree';
 
-/** The sidebar filter query and what the tree shows with it: matching hosts and their collections. */
+/** The sidebar filter query and what the tree shows: matching hosts, requests and their collections. */
 @Service()
 export class SidebarFilter {
   private readonly config = inject(ConfigService);
@@ -18,7 +25,13 @@ export class SidebarFilter {
 
   readonly visibleItems = computed(() => {
     const query = this.query();
-    return this.active() ? filterTree(this.items(), (h) => hostMatches(h, query)) : this.items();
+    return this.active()
+      ? filterTree(
+          this.items(),
+          (h) => hostMatches(h, query),
+          (r) => requestMatches(r, query),
+        )
+      : this.items();
   });
   /** Projects listed at Home; filtered by name. */
   readonly visibleProjects = computed(() => {
@@ -31,14 +44,15 @@ export class SidebarFilter {
   readonly noMatch = computed(
     () => this.active() && !this.visibleItems().length && !this.visibleProjects().length,
   );
-  readonly firstMatch = computed(() => firstHost(this.visibleItems()));
+  /** The first host or request in tree order. */
+  readonly firstMatch = computed(() => firstLeaf(this.visibleItems()));
 
-  /** Disabled while loading, and when the scope holds neither a host nor (at Home) a project. */
+  /** Disabled while loading, and when the scope holds no host, no request and (at Home) no project. */
   readonly enabled = computed(() => {
     const projectId = this.scope.projectId();
     return (
       this.config.loaded() &&
-      (this.config.hosts().some((h) => h.projectId === projectId) ||
+      (this.config.nodes().some((n) => n.kind !== 'collection' && n.projectId === projectId) ||
         (this.scope.isHome() && this.projects().length > 0))
     );
   });

@@ -2,7 +2,7 @@ use sha2::{Digest, Sha256};
 
 use super::super::model::ConfigFile;
 use super::super::validate;
-use super::{ConfigError, ConfigStore, FILE_NAME, Probe, TMP_NAME, VERSION, parse_data};
+use super::{ConfigError, ConfigStore, FILE_NAME, Probe, TMP_NAME, VERSION, parse_data, serialize};
 
 /// Identity of the bytes of `data.json` (SHA-256; an absent file has its own value).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,12 +66,12 @@ impl ConfigStore {
         let (mut new, output) = build(&cfg)?;
         new.version = VERSION;
         validate::structure(&new).map_err(ConfigError::InvalidInput)?;
+        let json = serialize(&new)?;
         let raw = match raw {
             Some(r) => r,
             None => serde_json::to_vec_pretty(&cfg).map_err(|_| ConfigError::Io)?,
         };
         let before = before_save(&raw, &output)?;
-        let json = serde_json::to_vec_pretty(&new).map_err(|_| ConfigError::Io)?;
         self.write_atomic(FILE_NAME, TMP_NAME, &json)?;
         Ok(Replaced {
             output,
@@ -159,6 +159,47 @@ mod tests {
         assert!(store.snapshot().unwrap().projects.is_empty());
         assert_eq!(store.snapshot_revision().unwrap().1, done.revision);
         assert_eq!(cfg.projects.len(), 1);
+    }
+
+    #[test]
+    fn replace_refuses_data_past_the_read_cap_before_running_before_save() {
+        use crate::config::model::{Node, Request, RequestBody, RequestDefinition};
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(dir.path().to_path_buf());
+        store.create_project("A").unwrap();
+        let (_, rev) = store.snapshot_revision().unwrap();
+        let before = std::fs::read(dir.path().join(FILE_NAME)).unwrap();
+        let big = |i: usize| {
+            Node::Request(Request {
+                id: super::super::new_id(),
+                name: format!("r{i}"),
+                project_id: None,
+                parent_id: None,
+                definition: RequestDefinition {
+                    body: RequestBody::Raw {
+                        text: "x".repeat(1_000_000),
+                        content_type: String::new(),
+                    },
+                    ..RequestDefinition::default()
+                },
+            })
+        };
+        let err = store
+            .replace_data(
+                &rev,
+                |c| {
+                    let mut c = c.clone();
+                    c.nodes.extend((0..9).map(big));
+                    Ok((c, ()))
+                },
+                |_, _| -> Result<(), ConfigError> { panic!("before_save must not run") },
+            )
+            .unwrap_err();
+        match err {
+            ConfigError::InvalidInput(t) => assert_eq!(t.key, Some("errors.config.fileTooLarge")),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(std::fs::read(dir.path().join(FILE_NAME)).unwrap(), before);
     }
 
     #[test]

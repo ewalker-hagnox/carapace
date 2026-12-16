@@ -1,0 +1,24 @@
+[[permission]]
+identifier = "allow-create-request"
+description = "Allows the create_request command."
+commands.allow = ["create_request"]
+
+[[permission]]
+identifier = "allow-update-request"
+description = "Allows the update_request command."
+commands.allow = ["update_request"]
+
+[[permission]]
+identifier = "allow-rename-request"
+description = "Allows the rename_request command."
+commands.allow = ["rename_request"]
+
+[[permission]]
+identifier = "allow-duplicate-request"
+description = "Allows the duplicate_request command."
+commands.allow = ["duplicate_request"]
+
+[[permission]]
+identifier = "allow-delete-request"
+description = "Allows the delete_request command."
+commands.allow = ["delete_request"]

@@ -21,3 +21,7 @@ The binary embeds the frontend, so rerun `e2e:build` after any change in `src/` 
 
 Each session starts with an empty temporary `CARAPACE_HOME`, so the real `~/.carapace` is never touched.
 Screenshots are written to `e2e/.work/screenshots/` (git-ignored).
+
+`requests.e2e.ts` sends to a small Node HTTP server (`helpers/http-server.ts`) that the launcher starts on
+`127.0.0.1:39123` before the first session and stops at the end; the run refuses to start when that port is
+taken. It needs no Docker.

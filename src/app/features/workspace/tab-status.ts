@@ -1,12 +1,16 @@
 import type { ConnectionState, EndReason } from '../../core/ipc/ssh.models';
 import { uiText } from '../../shared/ui-text';
 
-export type TabStatusKind = 'connecting' | 'connected' | 'lost' | 'ended';
+/** Request tabs use `idle`, `sending` and `failed`. */
+export type TabStatusKind =
+  'connecting' | 'connected' | 'lost' | 'ended' | 'idle' | 'sending' | 'failed';
 
 export interface TabStatus {
   readonly kind: TabStatusKind;
   /** English word, also the identifier `statusWord` translates. */
   readonly word: string;
+  /** Why a request failed, already translated. */
+  readonly reason?: string;
 }
 
 export type TerminalRunState = 'opening' | 'open' | 'ended';
@@ -72,8 +76,24 @@ const WORD_KEYS: Readonly<Record<string, string>> = {
   'Saving…': 'saving',
 };
 
+export const REQUEST_IDLE: TabStatus = { kind: 'idle', word: '' };
+export const REQUEST_SENDING: TabStatus = { kind: 'sending', word: 'Sending…' };
+
+export function requestFailed(reason: string): TabStatus {
+  return { kind: 'failed', word: 'Failed', reason };
+}
+
 /** The status word in the active language; `word` stays the English identifier. */
 export function statusWord(status: TabStatus): string {
+  if (status.kind === 'idle') {
+    return '';
+  }
+  if (status.kind === 'sending') {
+    return uiText('requests.tab.sending');
+  }
+  if (status.kind === 'failed') {
+    return uiText('requests.tab.failed', { reason: status.reason ?? '' });
+  }
   const key = WORD_KEYS[status.word];
   return key ? uiText(`workspace.status.${key}`) : status.word;
 }

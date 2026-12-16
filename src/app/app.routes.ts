@@ -30,6 +30,13 @@ export const routes: Routes = [
           import('./features/project-home/project-hosts/project-hosts').then((m) => m.ProjectHosts),
       },
       {
+        path: 'requests',
+        loadComponent: () =>
+          import('./features/project-home/project-requests/project-requests').then(
+            (m) => m.ProjectRequests,
+          ),
+      },
+      {
         path: 'variables',
         loadComponent: () =>
           import('./features/variables/project-variables/project-variables').then(

@@ -1,5 +1,7 @@
 @if (tab(); as tab) {
-  @if (target(); as target) {
+  @if (tab.request; as request) {
+    <app-request-panel [doc]="request" />
+  } @else if (target(); as target) {
     @switch (tab.kind) {
       @case ('terminal') {
         @if (tab.terminal; as terminal) {

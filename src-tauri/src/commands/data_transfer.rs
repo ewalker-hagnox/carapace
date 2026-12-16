@@ -166,7 +166,7 @@ fn read_error(e: &io::Error) -> CommandError {
     }
 }
 
-fn write_error(e: &io::Error) -> CommandError {
+pub(super) fn write_error(e: &io::Error) -> CommandError {
     match e.kind() {
         ErrorKind::PermissionDenied => CommandError::new(
             "permission_denied",
@@ -186,7 +186,9 @@ fn write_error(e: &io::Error) -> CommandError {
     }
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Res<T> + Send + 'static) -> Res<T> {
+pub(super) async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Res<T> + Send + 'static,
+) -> Res<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|_| {
         CommandError::new(
             "io",
@@ -787,7 +789,20 @@ pub(super) fn export_bytes(
         app_version,
     };
     let file = export::build(&cfg, &input).ok_or_else(unknown_project)?;
-    Ok((format::to_bytes(&file), export::counts(&file)))
+    let bytes =
+        format::to_bytes_within(&file, format::MAX_FILE_BYTES).ok_or_else(export_too_large)?;
+    Ok((bytes, export::counts(&file)))
+}
+
+pub(super) fn export_too_large() -> CommandError {
+    CommandError::new(
+        "too_large",
+        crate::text!(
+            "errors.dataTransfer.exportTooLarge",
+            "The export would be larger than {max} MB, more than Carapace can import. Export one project at a time.",
+            max = format::MAX_FILE_BYTES / (1024 * 1024)
+        ),
+    )
 }
 
 enum Dialog {

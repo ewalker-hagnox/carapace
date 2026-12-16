@@ -19,7 +19,7 @@
       "plain": "Comum",
       "secret": "Secreta"
     },
-    "empty": "Nenhuma variável ainda. Adicione uma para usá-la nos campos do host como {example}.",
+    "empty": "Nenhuma variável ainda. Adicione uma para usá-la nos campos de hosts e requisições como {example}.",
     "rowError": "Linha {row}, {field}: {message}",
     "fields": {
       "name": "nome",
@@ -37,8 +37,8 @@
     "secretLabel": "Valor secreto"
   },
   "page": {
-    "projectWins": "Os campos do host as usam como {example}. As variáveis do projeto têm prioridade sobre as globais.",
-    "globalOverride": "Os campos do host as usam como {example}. Os projetos e seus ambientes podem substituí-las.",
+    "projectWins": "Os campos de hosts e requisições as usam como {example}. As variáveis do projeto têm prioridade sobre as globais.",
+    "globalOverride": "Os campos de hosts e requisições as usam como {example}. Os projetos e seus ambientes podem substituí-las.",
     "globalTitle": "Variáveis globais",
     "projectSection": "Variáveis do projeto",
     "discard": {
@@ -56,9 +56,9 @@
     "newEnvironment": "Novo ambiente",
     "active": "Ativo",
     "projectTitle": "Variáveis do projeto",
-    "projectSubtitle": "Usadas por todos os hosts de {project}. Os ambientes podem substituí-las.",
+    "projectSubtitle": "Usadas por todos os hosts e requisições de {project}. Os ambientes podem substituí-las.",
     "kindActive": "{kind} · ativo",
-    "envSubtitle": "Estes valores têm prioridade sobre as variáveis do projeto e as globais para todos os hosts quando {name} está ativo.",
+    "envSubtitle": "Estes valores têm prioridade sobre as variáveis do projeto e as globais para todos os hosts e requisições quando {name} está ativo.",
     "envSection": "Variáveis de {name}",
     "makeActive": "Ativar",
     "menu": "Ações de {name}",
@@ -73,7 +73,7 @@
   },
   "missing": {
     "others": "Definidas em outros ambientes, mas não aqui: {names}.",
-    "nowhere": "Usadas por hosts, mas não definidas em lugar nenhum: {names}.",
+    "nowhere": "Usadas por hosts e requisições, mas não definidas em lugar nenhum: {names}.",
     "add": "Adicionar todas",
     "duplicateSecrets": "Os valores secretos não foram copiados. Defina-os aqui ou eles serão pedidos ao conectar."
   },

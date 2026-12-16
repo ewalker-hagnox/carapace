@@ -39,6 +39,7 @@
   },
   "unsaved": {
     "names": "{more, plural, other {{shown} e mais #}}",
+    "request": "{name} (requisição)",
     "closeTitle": "Fechar abas com alterações não salvas?",
     "closeContent": "Alterações não salvas em {names}.",
     "closeYes": "Fechar sem salvar",

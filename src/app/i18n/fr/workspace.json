@@ -39,6 +39,7 @@
   },
   "unsaved": {
     "names": "{more, plural, one {{shown} et # autre} other {{shown} et # autres}}",
+    "request": "{name} (requête)",
     "closeTitle": "Fermer les onglets avec des modifications non enregistrées ?",
     "closeContent": "Modifications non enregistrées dans {names}.",
     "closeYes": "Fermer sans enregistrer",

@@ -63,7 +63,12 @@ impl TemplateError {
 /// which must open a valid reference: a typo such as `${user` is reported instead of being
 /// sent to the server as text.
 pub fn parse(template: &str) -> Result<Vec<Segment<'_>>, TemplateError> {
-    if template.chars().count() > MAX_TEMPLATE_CHARS {
+    parse_capped(template, MAX_TEMPLATE_CHARS)
+}
+
+/// As `parse`, with another length limit (request URLs and bodies are longer than host fields).
+pub fn parse_capped(template: &str, max_chars: usize) -> Result<Vec<Segment<'_>>, TemplateError> {
+    if template.len() > max_chars && template.chars().count() > max_chars {
         return Err(TemplateError::TooLong);
     }
     let mut out = Vec::new();

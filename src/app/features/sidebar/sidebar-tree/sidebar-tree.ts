@@ -29,7 +29,13 @@ import { TuiChevron, TuiStatus } from '@taiga-ui/kit';
 import { TuiBlockStatus, TuiNavigation } from '@taiga-ui/layout';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { ConfigService } from '../../../core/ipc/config';
-import type { Collection, ConfigNode, Host, Project } from '../../../core/ipc/config.models';
+import type {
+  Collection,
+  ConfigNode,
+  Host,
+  Project,
+  RequestNode,
+} from '../../../core/ipc/config.models';
 import { hostTarget, type ConnectionTarget } from '../../../core/ipc/connection';
 import { SshService } from '../../../core/ipc/ssh';
 import type { ConnectionState } from '../../../core/ipc/ssh.models';
@@ -44,6 +50,8 @@ import { HostLauncher } from '../../host-connection/host-launcher';
 import { MoveLauncher } from '../../project-tree/move-launcher';
 import { ancestors, type Container, type TreeItem } from '../../project-tree/node-tree';
 import { ProjectActions } from '../../project-tree/project-actions';
+import { RequestLauncher } from '../../requests/request-launcher';
+import { MethodBadge } from '../../../shared/method-badge/method-badge';
 import { otherConnections, type OtherConnection } from '../../../shared/other-connections';
 import { errorText, notifyError } from '../../../shared/save-error';
 import { uiText } from '../../../shared/ui-text';
@@ -67,6 +75,7 @@ interface Row extends VisibleRow {
 type MenuTarget =
   | { readonly kind: 'collection'; readonly collection: Collection }
   | { readonly kind: 'host'; readonly host: Host }
+  | { readonly kind: 'request'; readonly request: RequestNode }
   | { readonly kind: 'project'; readonly project: Project };
 
 interface MenuEntry {
@@ -85,6 +94,7 @@ export function projectKey(projectId: string): string {
 /** The hierarchy of the current scope as nested Taiga aside groups, plus the projects at Home. */
 @Component({
   imports: [
+    MethodBadge,
     NewMenu,
     NgTemplateOutlet,
     RouterLink,
@@ -122,6 +132,7 @@ export class SidebarTree implements OnInit {
   private readonly ssh = inject(SshService);
   private readonly connector = inject(HostConnector);
   private readonly launcher = inject(HostLauncher);
+  private readonly requests = inject(RequestLauncher);
   private readonly actions = inject(ProjectActions);
   private readonly moves = inject(MoveLauncher);
   private readonly scope = inject(CurrentScope);
@@ -181,7 +192,7 @@ export class SidebarTree implements OnInit {
     });
   });
 
-  /** The host of the host page or of the active tab: its row is marked selected. */
+  /** The host of the host page or of the active tab (a request tab's request): its row is selected. */
   protected readonly selectedHost = this.scope.hostId;
 
   /** Collections above the open host, so a collapsed one can show it holds the selection. */
@@ -205,7 +216,8 @@ export class SidebarTree implements OnInit {
             walk(item.children, index);
           }
         } else {
-          rows.push({ key: item.id, node: item.host, project: null, parent, expanded: null });
+          const node = item.kind === 'host' ? item.host : item.request;
+          rows.push({ key: item.id, node, project: null, parent, expanded: null });
         }
       }
     };
@@ -290,6 +302,12 @@ export class SidebarTree implements OnInit {
             run: () => this.addHost(inside),
           },
           {
+            id: 'menu-add-request',
+            label: uiText('requests.newHere'),
+            icon: '@tui.globe',
+            run: () => this.actions.addRequest(inside),
+          },
+          {
             id: 'menu-add-collection',
             label: uiText('sidebar.menu.newCollectionHere'),
             icon: '@tui.folder-plus',
@@ -297,6 +315,26 @@ export class SidebarTree implements OnInit {
           },
           move,
           rename,
+          remove,
+        ];
+      }
+      case 'request': {
+        const { request } = target;
+        return [
+          {
+            id: 'menu-open-request',
+            label: uiText('requests.menu.open'),
+            icon: '@tui.square-arrow-out-up-right',
+            run: () => this.openRequest(request, true),
+          },
+          {
+            id: 'menu-duplicate',
+            label: uiText('requests.menu.duplicate'),
+            icon: '@tui.copy',
+            run: () => void this.actions.duplicateRequest(request),
+          },
+          rename,
+          move,
           remove,
         ];
       }
@@ -571,6 +609,15 @@ export class SidebarTree implements OnInit {
     this.actions.addHost(container);
   }
 
+  protected addRequest(container: Container): void {
+    this.actions.addRequest(container);
+  }
+
+  /** A single click keeps the focus on the row, so arrows go on working (spec H2). */
+  protected openRequest(request: RequestNode, focus: boolean): void {
+    void this.requests.open(request.id, focus);
+  }
+
   protected addCollection(container: Container): void {
     this.actions.addCollection(container);
   }
@@ -584,6 +631,8 @@ export class SidebarTree implements OnInit {
       this.actions.renameProject(target.project);
     } else if (target.kind === 'collection') {
       this.actions.renameCollection(target.collection);
+    } else if (target.kind === 'request') {
+      this.actions.renameRequest(target.request);
     } else {
       this.actions.editHost(target.host);
     }
@@ -594,6 +643,8 @@ export class SidebarTree implements OnInit {
       void this.actions.deleteProject(target.project);
     } else if (target.kind === 'collection') {
       void this.actions.deleteCollection(target.collection);
+    } else if (target.kind === 'request') {
+      void this.actions.deleteRequest(target.request);
     } else {
       void this.actions.deleteHost(target.host);
     }
@@ -604,6 +655,8 @@ export class SidebarTree implements OnInit {
       void this.moves.openDialog(target.collection);
     } else if (target.kind === 'host') {
       void this.moves.openDialog(target.host);
+    } else if (target.kind === 'request') {
+      void this.moves.openDialog(target.request);
     }
   }
 
@@ -681,6 +734,10 @@ export class SidebarTree implements OnInit {
           this.enterProject(target.project);
           return true;
         }
+        if (target.kind === 'request') {
+          this.openRequest(target.request, true);
+          return true;
+        }
         return false;
       case 'F2':
         this.rename(target);
@@ -701,9 +758,14 @@ export class SidebarTree implements OnInit {
       return { kind: 'project', project: row.project };
     }
     const node = row.node as ConfigNode;
-    return node.kind === 'collection'
-      ? { kind: 'collection', collection: node }
-      : { kind: 'host', host: node };
+    switch (node.kind) {
+      case 'collection':
+        return { kind: 'collection', collection: node };
+      case 'request':
+        return { kind: 'request', request: node };
+      default:
+        return { kind: 'host', host: node };
+    }
   }
 
   /** The focused collection, else the focused item's container. */

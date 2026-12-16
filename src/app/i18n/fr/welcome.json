@@ -13,10 +13,10 @@
   "newCollection": "Nouvelle collection",
   "importFile": "Importer depuis un fichier",
   "actions": "Actions de l’accueil",
-  "search": "Rechercher des hôtes et des projets",
+  "search": "Rechercher des hôtes, des requêtes et des projets",
   "noMatch": {
-    "title": "Aucun hôte ni projet ne correspond à « {query} »",
-    "text": "La recherche porte sur les noms d’hôtes, les adresses et les noms de collections.",
+    "title": "Rien ne correspond à « {query} »",
+    "text": "La recherche porte sur les noms d’hôtes et de requêtes, les adresses, les URL et les noms de collections.",
     "clear": "Effacer la recherche"
   },
   "noneConnected": {

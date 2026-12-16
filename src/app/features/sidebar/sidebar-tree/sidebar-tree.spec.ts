@@ -327,7 +327,7 @@ describe('SidebarTree', () => {
       const ids = [...rootMenu()!.querySelectorAll('[tuiOption]')].map((o) =>
         o.getAttribute('data-testid'),
       );
-      expect(ids).toEqual(['new-host', 'new-collection', 'new-project']);
+      expect(ids).toEqual(['new-host', 'new-request', 'new-collection', 'new-project']);
       byId('new-collection')!.click();
       await settle();
       expect(actions.addCollection).toHaveBeenCalledWith({ projectId: null, parentId: null });
@@ -462,7 +462,7 @@ describe('SidebarTree', () => {
     it('shows the no-match state and clears the filter from it', async () => {
       filter.set('zzz');
       await settle();
-      expect(byId('sidebar-no-match')?.textContent).toContain('No host matches “zzz”');
+      expect(byId('sidebar-no-match')?.textContent).toContain('Nothing matches “zzz”');
       const before = filter.fieldFocus();
       byId('sidebar-clear-filter')!.click();
       await settle();
@@ -475,7 +475,7 @@ describe('SidebarTree', () => {
       TestBed.inject(TranslocoService).setActiveLang('fr');
       filter.set('zzz');
       await settle();
-      expect(byId('sidebar-no-match')?.textContent).toContain('Aucun hôte ne correspond à « zzz »');
+      expect(byId('sidebar-no-match')?.textContent).toContain('Rien ne correspond à « zzz »');
       expect(byId('sidebar-clear-filter')?.textContent?.trim()).toBe('Effacer le filtre');
     });
 

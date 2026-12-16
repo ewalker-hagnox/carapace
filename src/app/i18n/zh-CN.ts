@@ -16,6 +16,7 @@ import hostTest from './zh-CN/host-test.json';
 import keys from './zh-CN/keys.json';
 import projectHome from './zh-CN/project-home.json';
 import projectTree from './zh-CN/project-tree.json';
+import requests from './zh-CN/requests.json';
 import settings from './zh-CN/settings.json';
 import shell from './zh-CN/shell.json';
 import sidebar from './zh-CN/sidebar.json';
@@ -44,6 +45,7 @@ export default {
   keys,
   projectHome,
   projectTree,
+  requests,
   settings,
   shell,
   sidebar,

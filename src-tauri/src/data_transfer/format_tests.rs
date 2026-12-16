@@ -78,6 +78,14 @@ fn the_spec_example_parses_and_writes_back_the_same() {
 }
 
 #[test]
+fn an_export_past_the_import_cap_is_not_produced() {
+    let file = parse_value(&base()).unwrap();
+    let len = to_bytes(&file).len() as u64;
+    assert_eq!(to_bytes_within(&file, len), Some(to_bytes(&file)));
+    assert_eq!(to_bytes_within(&file, len - 1), None);
+}
+
+#[test]
 fn unknown_keys_and_a_bom_are_accepted() {
     let v = edit(|v| {
         v["future"] = json!({"x": 1});
@@ -109,13 +117,14 @@ fn encoding_syntax_format_and_version_errors() {
         assert_eq!(err(&v), ParseError::Format, "{v}");
     }
     assert_eq!(ParseError::Format.code(), "import_format");
-    let newer = err(&edit(|v| v["version"] = json!(2)));
-    assert_eq!(newer, ParseError::Version(2));
+    assert!(parse_value(&edit(|v| v["version"] = json!(2))).is_ok());
+    let newer = err(&edit(|v| v["version"] = json!(3)));
+    assert_eq!(newer, ParseError::Version(3));
     assert_eq!(newer.code(), "import_version");
-    assert!(newer.text().message.contains("format version 2"));
+    assert!(newer.text().message.contains("format version 3"));
     let t = newer.text();
     assert_eq!(t.key, Some("errors.dataTransfer.newerVersion"));
-    assert_eq!(t.params["version"], 2);
+    assert_eq!(t.params["version"], 3);
     assert_eq!(t.params["supported"], VERSION);
     let t = syntax.text();
     assert_eq!(
@@ -486,4 +495,29 @@ fn environment_rules_apply() {
             "a project holds at most {MAX_ENVIRONMENTS} environments"
         )]
     );
+}
+
+#[test]
+fn requests_in_a_version_1_file_are_refused() {
+    let request = json!({"kind": "request", "id": id(9), "name": "r", "projectId": null,
+        "parentId": null, "method": "GET", "url": "https://a.example/", "query": [],
+        "headers": [], "body": {"kind": "none"}, "auth": {"kind": "none"},
+        "settings": {"followRedirects": true, "timeoutSecs": 30}});
+    let v1 = edit(|v| v["nodes"].as_array_mut().unwrap().push(request.clone()));
+    match err(&v1) {
+        e @ ParseError::Invalid(_) => {
+            assert_eq!(e.code(), "import_invalid");
+            let ParseError::Invalid(m) = e else {
+                unreachable!()
+            };
+            assert_eq!(m[0].key, Some("errors.dataTransfer.requestsNeedVersion"));
+            assert_eq!(m[0].params["needed"], 2);
+        }
+        other => panic!("{other:?}"),
+    }
+    let v2 = edit(|v| {
+        v["version"] = json!(2);
+        v["nodes"].as_array_mut().unwrap().push(request);
+    });
+    assert_eq!(parse_value(&v2).unwrap().nodes.len(), 3);
 }

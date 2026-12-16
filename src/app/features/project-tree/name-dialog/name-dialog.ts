@@ -32,6 +32,8 @@ export interface NameDialogData {
   readonly placeholder?: string;
   /** Field error when the name is taken; defaults to the shared message for `noun`. */
   readonly conflictMessage?: string;
+  /** "Home / Backend": where the new item goes, shown above the field. */
+  readonly location?: string;
 }
 
 @Component({
@@ -48,6 +50,7 @@ export interface NameDialogData {
     TranslocoPipe,
   ],
   selector: 'app-name-dialog',
+  styleUrl: './name-dialog.scss',
   templateUrl: './name-dialog.html',
 })
 export class NameDialog {

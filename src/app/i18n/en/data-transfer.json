@@ -9,6 +9,7 @@
     "environment": "{count, plural, one {# environment} other {# environments}}",
     "collection": "{count, plural, one {# collection} other {# collections}}",
     "host": "{count, plural, one {# host} other {# hosts}}",
+    "request": "{count, plural, one {# request} other {# requests}}",
     "variable": "{count, plural, one {# variable} other {# variables}}",
     "key": "{count, plural, one {# SSH key} other {# SSH keys}}",
     "globalVariable": "{count, plural, one {# global variable} other {# global variables}}",
@@ -19,6 +20,7 @@
     "environment": "Environments",
     "collection": "Collections",
     "host": "Hosts",
+    "request": "Requests",
     "variable": "Variables",
     "key": "SSH keys"
   },
@@ -92,10 +94,12 @@
     "more": "and {count} more"
   },
   "needsSecret": {
-    "line": "{name} ({scope}) — used by {count, plural, one {# host} other {# hosts}}"
+    "line": "{name} ({scope}) — used by {count, plural, one {# host} other {# hosts}}",
+    "lineUses": "{name} ({scope}) — used by {uses}"
   },
   "undefined": {
     "part": "{name} (used by {count, plural, one {# host} other {# hosts}})",
+    "partUses": "{name} (used by {uses})",
     "line": "Not defined anywhere: {list}."
   },
   "detail": {
@@ -104,13 +108,16 @@
     "authKeyPassphrase": "{auth} {path}, passphrase {ref}",
     "global": "Global",
     "address": "Address: {from} → {to}",
+    "url": "URL: {from} → {to}",
+    "method": "Method: {from} → {to}",
+    "definition": "Definition changed",
     "location": "Moves from {from} to {to}",
     "name": "Renamed: {from} → {to}",
     "value": "Value: {from} → {to}",
     "auth": "Authentication: {from} → {to}",
     "kind": "Kind: {from} → {to}",
     "sameId": "Same id",
-    "sameName": "Same name as {kind, select, project {a project} collection {a collection} host {a host} variable {a variable} environment {an environment} other {an SSH key}} here",
+    "sameName": "Same name as {kind, select, project {a project} collection {a collection} host {a host} request {a request} variable {a variable} environment {an environment} other {an SSH key}} here",
     "keptSecret": "Kept as secret on this computer",
     "becomesSecret": "Becomes secret, no value",
     "variableExists": "Skipped: a variable with this name exists here",

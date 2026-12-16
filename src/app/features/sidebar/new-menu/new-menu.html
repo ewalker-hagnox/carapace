@@ -19,6 +19,16 @@
     tuiOption
     type="button"
     role="menuitem"
+    iconStart="@tui.globe"
+    data-testid="new-request"
+    (click)="newRequest()"
+  >
+    {{ 'requests.new' | transloco }}
+  </button>
+  <button
+    tuiOption
+    type="button"
+    role="menuitem"
     iconStart="@tui.folder-plus"
     data-testid="new-collection"
     (click)="newCollection()"

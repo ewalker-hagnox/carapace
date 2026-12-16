@@ -45,7 +45,9 @@
             [ngTemplateOutlet]="statusIcon"
             [ngTemplateOutletContext]="{ $implicit: status }"
           />
-          @if (t.environment; as env) {
+          @if (t.method; as method) {
+            <app-method-badge [method]="method" />
+          } @else if (t.environment; as env) {
             <app-env-marker [environment]="env" [compact]="true" [hint]="false" />
           } @else if (t.deletedEnvironment; as env) {
             <app-env-marker [environment]="env" [compact]="true" [hint]="false" [deleted]="true" />
@@ -54,9 +56,13 @@
             <span class="path" data-testid="tab-path">{{ t.path }}</span>
             <span class="separator" aria-hidden="true">/</span>
           }
-          <span class="host">{{ t.host }}</span>
-          <span class="separator" aria-hidden="true">·</span>
-          <span class="label">{{ t.label }}</span>
+          @if (tab.kind === 'request') {
+            <span class="label">{{ t.label }}</span>
+          } @else {
+            <span class="host">{{ t.host }}</span>
+            <span class="separator" aria-hidden="true">·</span>
+            <span class="label">{{ t.label }}</span>
+          }
           @if (tab.readOnly()) {
             <tui-icon icon="@tui.lock" class="lock" data-testid="tab-readonly" />
           }
@@ -84,7 +90,7 @@
     type="button"
     class="new"
     data-testid="tabs-new"
-    [disabled]="!active()"
+    [disabled]="!canOpenTerminal()"
     [tuiHint]="newHint()"
     [attr.aria-label]="newHint()"
     (click)="newTerminal()"
@@ -115,7 +121,9 @@
           [ngTemplateOutlet]="statusIcon"
           [ngTemplateOutletContext]="{ $implicit: tab.status() }"
         />
-        @if (t.environment; as env) {
+        @if (t.method; as method) {
+          <app-method-badge [method]="method" />
+        } @else if (t.environment; as env) {
           <app-env-marker [environment]="env" [compact]="true" [hint]="false" />
         } @else if (t.deletedEnvironment; as env) {
           <app-env-marker [environment]="env" [compact]="true" [hint]="false" [deleted]="true" />
@@ -136,6 +144,23 @@
 
 <ng-template #statusIcon let-status>
   @switch (status.kind) {
+    @case ('idle') {}
+    @case ('sending') {
+      <tui-loader
+        size="xs"
+        class="status"
+        data-testid="tab-status"
+        [attr.data-state]="status.kind"
+      />
+    }
+    @case ('failed') {
+      <tui-icon
+        icon="@tui.triangle-alert"
+        class="status _lost"
+        data-testid="tab-status"
+        [attr.data-state]="status.kind"
+      />
+    }
     @case ('connecting') {
       <tui-loader
         size="xs"

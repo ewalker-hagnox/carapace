@@ -197,6 +197,19 @@
                   >
                     <span class="label" tuiHintOverflow>{{ 'sidebar.addHost' | transloco }}</span>
                   </button>
+                  <button
+                    tuiAsideItem
+                    appearance="flat-grayscale"
+                    iconStart="@tui.globe"
+                    type="button"
+                    tabindex="-1"
+                    [attr.data-testid]="'empty-add-request-' + item.collection.name"
+                    (click)="addRequest(inside(item.collection))"
+                  >
+                    <span class="label" tuiHintOverflow>{{
+                      'requests.addRequest' | transloco
+                    }}</span>
+                  </button>
                 }
               </div>
             </ng-template>
@@ -212,6 +225,44 @@
           </span>
         </div>
       </tui-aside-group>
+    } @else if (item.kind === 'request') {
+      @let request = item.request;
+      <div
+        class="row"
+        tuiDropdownContext
+        tuiDropdownAlign="start"
+        tuiDropdownAppearance=""
+        [class._selected]="selectedHost() === request.id"
+        [class._menu]="buttonMenu() === item.id"
+        [attr.data-testid]="'tree-request-' + request.name"
+        [tuiDropdown]="contextMenu"
+        (contextmenu)="openContextMenu(item.id)"
+      >
+        <button
+          tuiAsideItem
+          type="button"
+          class="item"
+          draggable="true"
+          [attr.data-item]="item.id"
+          [attr.tabindex]="tabindex(item.id)"
+          [class._active]="selectedHost() === request.id"
+          [attr.data-testid]="'open-request-' + request.name"
+          (dragstart)="startDrag($event, request)"
+          (click)="openRequest(request, false)"
+          (dblclick)="openRequest(request, true)"
+        >
+          <app-method-badge [method]="request.method" />
+          <span class="label" tuiHintOverflow>{{ request.name }}</span>
+        </button>
+        <span class="actions">
+          <ng-container
+            *ngTemplateOutlet="
+              menuButton;
+              context: { key: item.id, name: request.name, kind: 'request' }
+            "
+          />
+        </span>
+      </div>
     } @else {
       @let host = item.host;
       @let state = status(host);
@@ -228,6 +279,7 @@
       >
         <a
           tuiAsideItem
+          iconStart="@tui.server"
           class="item"
           draggable="true"
           [attr.data-item]="item.id"
@@ -238,6 +290,7 @@
           (dragstart)="startDrag($event, host)"
           (dblclick)="openTerminal(host)"
         >
+          <span class="label" tuiHintOverflow>{{ host.name }}</span>
           @if (state.loading) {
             <tui-loader
               size="xs"
@@ -256,7 +309,6 @@
               [tuiHint]="state.label"
             ></span>
           }
-          <span class="label" tuiHintOverflow>{{ host.name }}</span>
           @if (alsoOpen(host); as also) {
             <tui-icon
               icon="@tui.layers"

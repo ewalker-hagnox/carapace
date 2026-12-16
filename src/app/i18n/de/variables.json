@@ -19,7 +19,7 @@
       "plain": "Einfach",
       "secret": "Geheim"
     },
-    "empty": "Noch keine Variablen. Fügen Sie eine hinzu, um sie in Host-Feldern als {example} zu verwenden.",
+    "empty": "Noch keine Variablen. Fügen Sie eine hinzu, um sie in Host- und Anfragefeldern als {example} zu verwenden.",
     "rowError": "Zeile {row}, {field}: {message}",
     "fields": {
       "name": "Name",
@@ -37,8 +37,8 @@
     "secretLabel": "Geheimer Wert"
   },
   "page": {
-    "projectWins": "Host-Felder verwenden sie als {example}. Projektvariablen haben Vorrang vor globalen.",
-    "globalOverride": "Host-Felder verwenden sie als {example}. Projekte und ihre Umgebungen können sie überschreiben.",
+    "projectWins": "Host- und Anfragefelder verwenden sie als {example}. Projektvariablen haben Vorrang vor globalen.",
+    "globalOverride": "Host- und Anfragefelder verwenden sie als {example}. Projekte und ihre Umgebungen können sie überschreiben.",
     "globalTitle": "Globale Variablen",
     "projectSection": "Projektvariablen",
     "discard": {
@@ -56,9 +56,9 @@
     "newEnvironment": "Neue Umgebung",
     "active": "Aktiv",
     "projectTitle": "Projektvariablen",
-    "projectSubtitle": "Gelten für alle Hosts von {project}. Umgebungen können sie überschreiben.",
+    "projectSubtitle": "Gelten für alle Hosts und Anfragen von {project}. Umgebungen können sie überschreiben.",
     "kindActive": "{kind} · aktiv",
-    "envSubtitle": "Diese Werte haben für alle Hosts Vorrang vor Projekt- und globalen Variablen, wenn {name} aktiv ist.",
+    "envSubtitle": "Diese Werte haben für alle Hosts und Anfragen Vorrang vor Projekt- und globalen Variablen, wenn {name} aktiv ist.",
     "envSection": "Variablen von {name}",
     "makeActive": "Aktivieren",
     "menu": "Aktionen für {name}",
@@ -73,7 +73,7 @@
   },
   "missing": {
     "others": "In anderen Umgebungen festgelegt, aber nicht hier: {names}.",
-    "nowhere": "Von Hosts verwendet, aber nirgends festgelegt: {names}.",
+    "nowhere": "Von Hosts und Anfragen verwendet, aber nirgends festgelegt: {names}.",
     "add": "Alle hinzufügen",
     "duplicateSecrets": "Geheime Werte wurden nicht kopiert. Legen Sie sie hier fest oder geben Sie sie beim Verbinden ein."
   },

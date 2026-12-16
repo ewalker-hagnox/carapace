@@ -69,7 +69,7 @@ export class CurrentScope {
     const route = this.route();
     return route.kind === 'tab' ? this.workspace.find(route.tabId) : null;
   });
-  /** The host the route is about: its host page or one of its tabs. */
+  /** The host the route is about (its host page or one of its tabs), or the request of a request tab. */
   readonly hostId = computed(() => {
     const route = this.route();
     return route.kind === 'host' ? route.hostId : (this.tab()?.hostId ?? null);
@@ -105,8 +105,8 @@ export class CurrentScope {
           return this.config.findProject(route.projectId) ? route.projectId : null;
         case 'host':
         case 'tab': {
-          const host = hostId ? this.config.findNode(hostId) : null;
-          return host?.kind === 'host' ? host.projectId : kept;
+          const node = hostId ? this.config.findNode(hostId) : null;
+          return node && node.kind !== 'collection' ? node.projectId : kept;
         }
         default:
           return kept;

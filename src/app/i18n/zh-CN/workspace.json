@@ -39,6 +39,7 @@
   },
   "unsaved": {
     "names": "{more, plural, other {{shown} 等另外 # 项}}",
+    "request": "{name}（请求）",
     "closeTitle": "关闭包含未保存更改的标签页？",
     "closeContent": "{names} 中有未保存的更改。",
     "closeYes": "关闭且不保存",

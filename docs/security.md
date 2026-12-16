@@ -50,6 +50,12 @@ Limitation: the host key is checked on the first key exchange of a connection on
 
 Copies of files opened in an [external editor](external-editor.md) are stored in owner-only folders in the data folder and deleted when you stop editing. Before each upload Carapace checks that the host still presents the host key and address it had when the file was opened, so a save is never sent to a different server.
 
+## HTTP requests
+
+A request stores `${name}` references, never secret values. Secret variables are resolved in the backend when the request is sent, and the interface only ever sees `••••••` in their place, in what was sent and in the response. A secret cannot be used in the URL's host or path, which end up in server and proxy logs. On a redirect to another origin, `Authorization`, `Cookie`, `Proxy-Authorization` and headers that used a secret are dropped.
+
+HTTPS certificates are verified against the operating system's trust store, with no option to bypass it. Responses stay in memory and are not logged; the log records nothing about a request. **Save body…** writes the body as received, so a secret value the server echoed back is in the saved file. See [HTTP requests](http-requests.md).
+
 ## What Carapace never stores or sends
 
 - Passwords and passphrases anywhere outside the keychain.

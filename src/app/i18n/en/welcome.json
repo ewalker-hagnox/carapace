@@ -13,10 +13,10 @@
   "newCollection": "New collection",
   "importFile": "Import from a file",
   "actions": "Home actions",
-  "search": "Search hosts and projects",
+  "search": "Search hosts, requests and projects",
   "noMatch": {
-    "title": "No host or project matches “{query}”",
-    "text": "Search looks at host names, addresses and collection names.",
+    "title": "Nothing matches “{query}”",
+    "text": "Search looks at host and request names, addresses, URLs and collection names.",
     "clear": "Clear search"
   },
   "noneConnected": {

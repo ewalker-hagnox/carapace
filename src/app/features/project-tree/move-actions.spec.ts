@@ -2,8 +2,9 @@ import { TestBed } from '@angular/core/testing';
 import { TuiDialogService, TuiNotificationService } from '@taiga-ui/core';
 import { of } from 'rxjs';
 import { ConfigService } from '../../core/ipc/config';
-import { collection, fakeConfig, host, project } from '../../core/ipc/config.fixture';
+import { collection, fakeConfig, host, project, request } from '../../core/ipc/config.fixture';
 import { IpcError } from '../../core/ipc/ipc-error';
+import { escapeHtml } from '../../shared/path-breaks';
 import { SidebarState } from '../sidebar/sidebar-state';
 import { conflictText, MoveActions } from './move-actions';
 import type { MoveUndoData } from './move-undo/move-undo';
@@ -100,8 +101,51 @@ describe('MoveActions', () => {
     expect(alerts.open).not.toHaveBeenCalled();
     await moves.move(api, { projectId: null, parentId: null }, false);
     expect(alerts.open).toHaveBeenCalledWith(
-      conflictText(conflict),
+      escapeHtml(conflictText(conflict)),
       expect.objectContaining({ label: 'Host not moved' }),
     );
+  });
+
+  describe('with a name holding markup', () => {
+    const NAME = '<a href="https://x">x</a>';
+
+    beforeEach(() => {
+      config.nodes.update((list) => [
+        ...list,
+        host('h2', NAME, 'p1'),
+        request('r1', NAME, 'p1', 'c1'),
+      ]);
+    });
+
+    it('escapes it in the moved toast, which Taiga renders as HTML', async () => {
+      vi.spyOn(config, 'moveNode').mockResolvedValue({ nodes: [], scopeChanged: true });
+      await moves.drop(config.findNode('h2')!, { projectId: null, parentId: null });
+      const [content] = alerts.open.mock.calls[0] as unknown as [string];
+      expect(content).toContain('&lt;a href=&quot;https://x&quot;&gt;x&lt;/a&gt;');
+      expect(content).not.toContain('<a');
+    });
+
+    it('escapes it in a conflict toast', async () => {
+      vi.spyOn(config, 'moveNode').mockRejectedValue(
+        new IpcError('conflict', `a request named "${NAME}" already exists in Home`, {
+          key: 'errors.config.requestTakenInHome',
+          params: { name: NAME },
+        }),
+      );
+      await moves.move(config.findNode('r1')!, { projectId: null, parentId: null }, false);
+      const [content, options] = alerts.open.mock.calls[0] as unknown as [
+        string,
+        { label: string },
+      ];
+      expect(content).toContain('&lt;a href=&quot;https://x&quot;&gt;x&lt;/a&gt;');
+      expect(content).not.toContain('<a');
+      expect(options.label).toBe('Request not moved');
+    });
+
+    it('escapes it in the Move dialog title', async () => {
+      await moves.openDialog(config.findNode('r1')!);
+      const options = (dialogs.open.mock.calls[0] as unknown[])[1] as { label: string };
+      expect(options.label).toBe('Move “&lt;a href=&quot;https://x&quot;&gt;x&lt;/a&gt;”');
+    });
   });
 });

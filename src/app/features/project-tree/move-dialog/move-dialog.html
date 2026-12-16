@@ -45,7 +45,12 @@
   }
 
   @if (warning(); as warning) {
-    <div tuiNotification appearance="warning" size="s" data-testid="move-warning">
+    <div
+      tuiNotification
+      size="s"
+      [appearance]="warning.info ? 'info' : 'warning'"
+      [attr.data-testid]="warning.info ? 'move-info' : 'move-warning'"
+    >
       <div tuiTitle>
         {{ warning.title }}
         <div tuiSubtitle>

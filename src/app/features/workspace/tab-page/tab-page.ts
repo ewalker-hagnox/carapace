@@ -18,13 +18,14 @@ import { connectionTarget, hostTarget } from '../../../core/ipc/connection';
 import { ConfigService } from '../../../core/ipc/config';
 import { EditorPanel } from '../../editor/editor-panel/editor-panel';
 import { FilesPanel } from '../../files/files-panel/files-panel';
+import { RequestPanel } from '../../requests/request-panel/request-panel';
 import { TerminalPanel } from '../../terminal/terminal-panel/terminal-panel';
 import { TAB_PANEL_ID, tabElementId } from '../tab-strip/tab-strip';
 import { Workspace } from '../workspace';
 
 /** `/tabs/:tabId`: the content of the active workspace tab, filling the rest of the window. */
 @Component({
-  imports: [EditorPanel, FilesPanel, TerminalPanel],
+  imports: [EditorPanel, FilesPanel, RequestPanel, TerminalPanel],
   selector: 'app-tab-page',
   styleUrl: './tab-page.scss',
   templateUrl: './tab-page.html',
@@ -47,6 +48,7 @@ export class TabPage {
 
   private readonly terminal = viewChild(TerminalPanel);
   private readonly editor = viewChild(EditorPanel);
+  private readonly request = viewChild(RequestPanel);
   protected readonly panelId = TAB_PANEL_ID;
   protected readonly top = signal(0);
   protected readonly tab = computed(() => this.workspace.find(this.tabId()));
@@ -110,6 +112,8 @@ export class TabPage {
       this.terminal()?.focus();
     } else if (kind === 'edit') {
       this.editor()?.focus();
+    } else if (kind === 'request') {
+      this.request()?.focus();
     } else if (kind === 'files') {
       const target =
         this.host.querySelector<HTMLElement>('[data-testid="pane-remote"] [tabindex="0"]') ??

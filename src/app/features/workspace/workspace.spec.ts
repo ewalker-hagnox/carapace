@@ -1,7 +1,8 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { collection, environment, host, project } from '../../core/ipc/config.fixture';
+import { collection, environment, host, project, request } from '../../core/ipc/config.fixture';
+import type { RequestDoc } from '../requests/request-doc';
 import type { TabStatus } from './tab-status';
 import { tabTitles, unsavedNames } from './tab-titles';
 import { type TabSpec, tabKey, Workspace } from './workspace';
@@ -146,6 +147,9 @@ describe('tabTitles', () => {
       readOnly: signal(false),
       terminal: null,
       doc: null,
+      request: null,
+      exitRoute: () => [],
+      menu: null,
     }) as const;
 
   it('formats titles, disambiguates repeated names and adds the full path', () => {
@@ -195,6 +199,21 @@ describe('tabTitles', () => {
     );
     expect(titles.get('t2')?.environment).toBeNull();
     expect(titles.get('t2')?.hint).toBe('Shop / api · Terminal 2 — No environment — Connected');
+  });
+
+  it('shows the draft method of a request tab, not the saved one', () => {
+    const node = request('r1', 'Get user', 'p1', 'c1', { method: 'GET' });
+    const draft = signal<{ method: string }>({ method: 'GET' });
+    const requestTab = {
+      ...tab('t1', 'r1', 'terminal', 'Get user'),
+      kind: 'request' as const,
+      request: { draft } as unknown as RequestDoc,
+    };
+    const titles = () => tabTitles([requestTab], [], [project('p1', 'Payments')], [...nodes, node]);
+    expect(titles().get('t1')?.method).toBe('GET');
+    draft.set({ method: 'DELETE' });
+    expect(titles().get('t1')?.method).toBe('DELETE');
+    expect(titles().get('t1')?.hint).toContain('Payments / clavis / DELETE Get user');
   });
 
   it('lists unsaved files, five at most', () => {

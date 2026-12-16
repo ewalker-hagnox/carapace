@@ -1,5 +1,6 @@
 {
-  "filter": "Filter hosts",
+  "filter": "Filter",
+  "filterLabel": "Filter hosts and requests",
   "new": "New",
   "newHost": "New host",
   "newCollection": "New collection",
@@ -7,10 +8,10 @@
   "loadError": "Hosts could not be loaded",
   "retry": "Try again",
   "empty": {
-    "home": "Nothing here yet. Use + for a collection or a project.",
-    "project": "No hosts yet. Use + for a collection."
+    "home": "Nothing here yet. Use + for a host, a request, a collection or a project.",
+    "project": "Nothing here yet. Use + to add a host, a request or a collection."
   },
-  "noMatch": "No host matches",
+  "noMatch": "Nothing matches",
   "query": "“{query}”",
   "clearFilter": "Clear filter",
   "projects": "Projects",

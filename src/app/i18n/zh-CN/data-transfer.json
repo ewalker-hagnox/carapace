@@ -9,6 +9,7 @@
     "environment": "{count, plural, other {# 个环境}}",
     "collection": "{count, plural, other {# 个集合}}",
     "host": "{count, plural, other {# 个主机}}",
+    "request": "{count, plural, other {# 个请求}}",
     "variable": "{count, plural, other {# 个变量}}",
     "key": "{count, plural, other {# 个 SSH 密钥}}",
     "globalVariable": "{count, plural, other {# 个全局变量}}",
@@ -19,6 +20,7 @@
     "environment": "环境",
     "collection": "集合",
     "host": "主机",
+    "request": "请求",
     "variable": "变量",
     "key": "SSH 密钥"
   },
@@ -92,10 +94,12 @@
     "more": "以及另外 {count} 项"
   },
   "needsSecret": {
-    "line": "{name}（{scope}）— 被 {count, plural, other {# 个主机}}使用"
+    "line": "{name}（{scope}）— 被 {count, plural, other {# 个主机}}使用",
+    "lineUses": "{name}（{scope}）— 被 {uses} 使用"
   },
   "undefined": {
     "part": "{name}（被 {count, plural, other {# 个主机}}使用）",
+    "partUses": "{name}（被 {uses} 使用）",
     "line": "未在任何位置定义：{list}。"
   },
   "detail": {
@@ -104,13 +108,16 @@
     "authKeyPassphrase": "{auth} {path}，密码短语 {ref}",
     "global": "全局",
     "address": "地址：{from} → {to}",
+    "url": "URL：{from} → {to}",
+    "method": "方法：{from} → {to}",
+    "definition": "定义已更改",
     "location": "从 {from} 移动到 {to}",
     "name": "已重命名：{from} → {to}",
     "value": "值：{from} → {to}",
     "auth": "认证：{from} → {to}",
     "kind": "类型：{from} → {to}",
     "sameId": "ID 相同",
-    "sameName": "与此处的{kind, select, project {某个项目} collection {某个集合} host {某个主机} variable {某个变量} environment {某个环境} other {某个 SSH 密钥}}同名",
+    "sameName": "与此处的{kind, select, project {某个项目} collection {某个集合} host {某个主机} request {某个请求} variable {某个变量} environment {某个环境} other {某个 SSH 密钥}}同名",
     "keptSecret": "在此电脑上保留为机密",
     "becomesSecret": "变为机密，无值",
     "variableExists": "已跳过：此处已存在同名变量",

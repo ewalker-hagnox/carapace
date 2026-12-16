@@ -7,7 +7,7 @@ use super::export::references;
 use super::format::{self, DataFile, FileEnvironment, FileProject, FileScope, FileVariable};
 use crate::config::model::{
     AuthMethod, ConfigFile, Environment, EnvironmentKind, Host, KeyEntry, KeyOrigin, Node, Project,
-    Variable, VariableKind,
+    Request, RequestDefinition, Variable, VariableKind,
 };
 use crate::config::same_path;
 use crate::config::validate::{
@@ -15,7 +15,7 @@ use crate::config::validate::{
 };
 use crate::keys::KeyInfo;
 use crate::text::{Localized, Text};
-use crate::vars::{Layers, Level, resolve_host};
+use crate::vars::{Layers, Level, request_references, resolve_host, resolve_request};
 
 const MAX_ITEMS: usize = 500;
 const MAX_NAME: usize = 100;
@@ -51,19 +51,29 @@ pub enum ItemKind {
     Environment,
     Collection,
     Host,
+    Request,
     Variable,
     Key,
 }
 
 impl ItemKind {
-    const ALL: [ItemKind; 6] = [
+    const ALL: [ItemKind; 7] = [
         ItemKind::Project,
         ItemKind::Environment,
         ItemKind::Collection,
         ItemKind::Host,
+        ItemKind::Request,
         ItemKind::Variable,
         ItemKind::Key,
     ];
+
+    fn of(n: &Node) -> Self {
+        match n {
+            Node::Collection(_) => Self::Collection,
+            Node::Host(_) => Self::Host,
+            Node::Request(_) => Self::Request,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -106,6 +116,10 @@ pub enum Field {
     Auth,
     Value,
     Kind,
+    Method,
+    Url,
+    /// Query, headers, body, auth or settings of a request; `from` and `to` are empty.
+    Definition,
 }
 
 /// Plain data only: names, raw templates, plain values, kinds.
@@ -218,6 +232,7 @@ pub struct NeedsSecret {
     pub scope: SecretScope,
     pub name: String,
     pub host_count: usize,
+    pub request_count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -225,6 +240,7 @@ pub struct NeedsSecret {
 pub struct Undefined {
     pub name: String,
     pub host_count: usize,
+    pub request_count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -252,12 +268,21 @@ pub struct ImportPlan {
     pub blocking: Vec<Text>,
 }
 
-/// `from` / `to`: resolved `user@host:port`, plain values only; `from` is null for a host, or
-/// an environment of its project, that does not exist here, or that did not resolve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SentBy {
+    Host,
+    Request,
+}
+
+/// `from` / `to`: resolved `user@host:port` for a host, the origin `scheme://host[:port]` for
+/// a request, plain values only; `from` is null for an item, or an environment of its project,
+/// that does not exist here, or that did not resolve. `host` is the item's name.
 /// `environment`: the environment name the connection is made under, null for none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretSent {
+    pub kind: SentBy,
     pub host: String,
     pub location: Vec<String>,
     pub environment: Option<String>,
@@ -573,10 +598,7 @@ impl<'a> Builder<'a> {
             }
         }
         for n in &ctx.file.nodes {
-            if local
-                .node(n.id())
-                .is_some_and(|l| l.is_collection() == n.is_collection())
-            {
+            if local.node(n.id()).is_some_and(|l| l.same_kind(n)) {
                 matched.insert(n.id().to_owned());
             }
         }
@@ -1138,22 +1160,17 @@ impl<'a> Builder<'a> {
             .parent_id()
             .and_then(|p| self.node_map.get(p))
             .cloned();
-        let collection = fnode.is_collection();
-        let kind = if collection {
-            ItemKind::Collection
-        } else {
-            ItemKind::Host
-        };
+        let kind = ItemKind::of(fnode);
         let by_id = ctx
             .local
             .node(fnode.id())
-            .filter(|l| l.is_collection() == collection)
+            .filter(|l| l.same_kind(fnode))
             .map(|l| (l, Reason::SameId));
         let found = by_id.or_else(|| {
             ctx.local
                 .nodes
                 .iter()
-                .filter(|l| l.is_collection() == collection && !self.matched.contains(l.id()))
+                .filter(|l| l.same_kind(fnode) && !self.matched.contains(l.id()))
                 .filter(|l| l.project_id() == project.as_deref())
                 .filter(|l| l.parent_id() == parent.as_deref())
                 .find(|l| same_name(l.name(), fnode.name()))
@@ -1244,11 +1261,7 @@ impl<'a> Builder<'a> {
         let doomed_ids: HashSet<String> = doomed.iter().map(|n| n.id().to_owned()).collect();
         self.result.nodes.retain(|n| !doomed_ids.contains(n.id()));
         for n in &doomed {
-            let kind = if n.is_collection() {
-                ItemKind::Collection
-            } else {
-                ItemKind::Host
-            };
+            let kind = ItemKind::of(n);
             self.row(kind).removed += 1;
             let location = place(ctx.local, &local_index, n.project_id(), n.parent_id());
             self.item(PlanItem {
@@ -1340,8 +1353,7 @@ impl<'a> Builder<'a> {
     /// in file order, then nodes that followed a moved parent.
     fn claims(&mut self, cascaded: &[String]) {
         let mut projects: HashSet<String> = HashSet::new();
-        let mut collections = SiblingNames::new();
-        let mut hosts = SiblingNames::new();
+        let mut names = NodeNames::default();
         for p in &self.result.projects {
             if !self.touched_ids.contains(&p.id) {
                 projects.insert(lower(&p.name));
@@ -1352,7 +1364,7 @@ impl<'a> Builder<'a> {
             if self.touched_ids.contains(n.id()) || later.contains(n.id()) {
                 continue;
             }
-            claim_node(&mut collections, &mut hosts, n);
+            names.of(n).insert(lower(n.name()));
         }
         let touched = std::mem::take(&mut self.touched);
         let mut suffixed: Vec<(usize, String)> = Vec::new();
@@ -1366,8 +1378,7 @@ impl<'a> Builder<'a> {
                         .iter()
                         .find(|n| n.id() == t.id)
                         .expect("placed");
-                    let set = namespace(&mut collections, &mut hosts, n);
-                    claim(set, &t.desired, MAX_NAME)
+                    claim(names.of(n), &t.desired, MAX_NAME)
                 }
             };
             self.set_name(t.slot, &t.id, &name);
@@ -1385,8 +1396,7 @@ impl<'a> Builder<'a> {
                 .find(|n| n.id() == id)
                 .expect("placed")
                 .clone();
-            let set = namespace(&mut collections, &mut hosts, &n);
-            let (name, renamed) = claim(set, n.name(), MAX_NAME);
+            let (name, renamed) = claim(names.of(&n), n.name(), MAX_NAME);
             if renamed {
                 self.set_name(Slot::Node, id, &name);
             }
@@ -1410,10 +1420,7 @@ impl<'a> Builder<'a> {
             }
             Slot::Node => {
                 if let Some(n) = self.result.nodes.iter_mut().find(|n| n.id() == id) {
-                    match n {
-                        Node::Collection(c) => c.name = name.to_owned(),
-                        Node::Host(h) => h.name = name.to_owned(),
-                    }
+                    n.set_name(name.to_owned());
                 }
             }
         }
@@ -1441,6 +1448,39 @@ impl<'a> Builder<'a> {
                     field: Field::Auth,
                     from: auth_view(&a.auth),
                     to: auth_view(&b.auth),
+                });
+            }
+        }
+        if let (Node::Request(a), Node::Request(b)) = (before, after) {
+            let (a, b) = (&a.definition, &b.definition);
+            if a.method != b.method {
+                out.push(Change {
+                    field: Field::Method,
+                    from: a.method.as_str().to_owned().into(),
+                    to: b.method.as_str().to_owned().into(),
+                });
+            }
+            if a.url != b.url {
+                out.push(Change {
+                    field: Field::Url,
+                    from: a.url.clone().into(),
+                    to: b.url.clone().into(),
+                });
+            }
+            let rest = |d: &RequestDefinition| {
+                (
+                    d.query.clone(),
+                    d.headers.clone(),
+                    d.body.clone(),
+                    d.auth.clone(),
+                    d.settings,
+                )
+            };
+            if rest(a) != rest(b) {
+                out.push(Change {
+                    field: Field::Definition,
+                    from: String::new().into(),
+                    to: String::new().into(),
                 });
             }
         }
@@ -1533,11 +1573,7 @@ impl<'a> Builder<'a> {
             else {
                 continue;
             };
-            let kind = if after.is_collection() {
-                ItemKind::Collection
-            } else {
-                ItemKind::Host
-            };
+            let kind = ItemKind::of(after);
             let renamed = (before.name() != after.name()).then(|| after.name().to_owned());
             let changes = self.node_changes(before, after, &places);
             items.push(PlanItem {
@@ -1718,7 +1754,14 @@ impl<'a> Builder<'a> {
         let mut sent = Vec::new();
         let mut moves: Vec<(Vec<String>, String, String)> = Vec::new();
         for node in &snapshot.nodes {
-            let Node::Host(h) = node else { continue };
+            let h = match node {
+                Node::Host(h) => h,
+                Node::Request(r) => {
+                    self.request_sent(node, r, &snapshot, &places, &deleted, &mut sent);
+                    continue;
+                }
+                Node::Collection(_) => continue,
+            };
             let before = local.host(&h.id);
             for env in connections(&snapshot, h) {
                 let Some(to) = target(&snapshot, h, env) else {
@@ -1736,6 +1779,7 @@ impl<'a> Builder<'a> {
                         && (self.ctx.has_value)(&account)
                     {
                         sent.push(SecretSent {
+                            kind: SentBy::Host,
                             host: h.name.clone(),
                             location: places.result(node),
                             environment: env.map(|e| e.name.clone()),
@@ -1890,35 +1934,52 @@ impl<'a> Builder<'a> {
         out
     }
 
-    /// Secret variables the placed hosts use that have no value here, without an environment
-    /// and under each environment of their project (environment winners only there, so a
-    /// project or global secret is listed once); and names no layer defines, environments
-    /// included.
+    /// Secret variables the placed hosts and requests use that have no value here, without an
+    /// environment and under each environment of their project (environment winners only
+    /// there, so a project or global secret is listed once); and names no layer defines,
+    /// environments included. For a host only its secret fields count; a request may send a
+    /// secret from any value it resolves.
     fn secrets(&self) -> (Vec<NeedsSecret>, Vec<Undefined>) {
         let mut needs: Vec<NeedsSecret> = Vec::new();
         let mut undefined: Vec<Undefined> = Vec::new();
         let deleted: HashSet<&VarAccount> = self.keychain.variables.iter().collect();
         let mut known: HashMap<VarAccount, bool> = HashMap::new();
         for t in self.touched.iter().filter(|t| t.slot == Slot::Node) {
-            let Some(h) = self.result.host(&t.id) else {
-                continue;
-            };
-            let project = h.project_id.as_deref().and_then(|p| self.result.project(p));
-            let secret_fields: Vec<&str> = match &h.auth {
-                AuthMethod::Password { password } => password.iter().collect(),
-                AuthMethod::Key { passphrase, .. } => passphrase.iter().collect(),
-                AuthMethod::Agent => Vec::new(),
-            }
-            .into_iter()
-            .filter_map(|t| crate::vars::single_reference(t))
-            .collect();
-            let mut names: Vec<&str> = Vec::new();
-            for name in references(h) {
-                if !names.contains(&name) {
-                    names.push(name);
+            let (project_id, names, secret_fields, request) = match self.result.node(&t.id) {
+                Some(Node::Host(h)) => {
+                    let secret_fields: Vec<&str> = match &h.auth {
+                        AuthMethod::Password { password } => password.iter().collect(),
+                        AuthMethod::Key { passphrase, .. } => passphrase.iter().collect(),
+                        AuthMethod::Agent => Vec::new(),
+                    }
+                    .into_iter()
+                    .filter_map(|t| crate::vars::single_reference(t))
+                    .collect();
+                    let mut names: Vec<&str> = Vec::new();
+                    for name in references(h) {
+                        if !names.contains(&name) {
+                            names.push(name);
+                        }
+                    }
+                    (h.project_id.as_deref(), names, Some(secret_fields), false)
                 }
-            }
-            for env in connections(&self.result, h) {
+                Some(Node::Request(r)) => (
+                    r.project_id.as_deref(),
+                    request_references(&r.definition, false),
+                    None,
+                    true,
+                ),
+                _ => continue,
+            };
+            let count = |host: &mut usize, req: &mut usize| {
+                if request {
+                    *req += 1;
+                } else {
+                    *host += 1;
+                }
+            };
+            let project = project_id.and_then(|p| self.result.project(p));
+            for env in environments_of(&self.result, project_id) {
                 let layers = Layers::of(&self.result, project, env);
                 for &name in &names {
                     let Some((level, v)) = layers.lookup(name) else {
@@ -1929,16 +1990,22 @@ impl<'a> Builder<'a> {
                         });
                         if env.is_none() && !in_env {
                             match undefined.iter_mut().find(|u| u.name == name) {
-                                Some(u) => u.host_count += 1,
-                                None => undefined.push(Undefined {
-                                    name: name.to_owned(),
-                                    host_count: 1,
-                                }),
+                                Some(u) => count(&mut u.host_count, &mut u.request_count),
+                                None => {
+                                    let mut u = Undefined {
+                                        name: name.to_owned(),
+                                        host_count: 0,
+                                        request_count: 0,
+                                    };
+                                    count(&mut u.host_count, &mut u.request_count);
+                                    undefined.push(u);
+                                }
                             }
                         }
                         continue;
                     };
-                    if v.kind != VariableKind::Secret || !secret_fields.contains(&name) {
+                    let counted = secret_fields.as_ref().is_none_or(|f| f.contains(&name));
+                    if v.kind != VariableKind::Secret || !counted {
                         continue;
                     }
                     let project_name = || project.map(|p| p.name.clone()).unwrap_or_default();
@@ -1952,9 +2019,9 @@ impl<'a> Builder<'a> {
                             },
                         ),
                         (Level::Environment(id), Some(e)) => (
-                            Owner::Environment(h.project_id.as_deref().unwrap_or_default(), id),
+                            Owner::Environment(project_id.unwrap_or_default(), id),
                             SecretScope::Environment {
-                                project_id: h.project_id.clone().unwrap_or_default(),
+                                project_id: project_id.unwrap_or_default().to_owned(),
                                 project_name: project_name(),
                                 environment_id: id.clone(),
                                 environment_name: e.name.clone(),
@@ -1975,24 +2042,75 @@ impl<'a> Builder<'a> {
                         .iter_mut()
                         .find(|n| n.scope == scope && n.name == name)
                     {
-                        Some(n) => n.host_count += 1,
-                        None => needs.push(NeedsSecret {
-                            scope,
-                            name: name.to_owned(),
-                            host_count: 1,
-                        }),
+                        Some(n) => count(&mut n.host_count, &mut n.request_count),
+                        None => {
+                            let mut n = NeedsSecret {
+                                scope,
+                                name: name.to_owned(),
+                                host_count: 0,
+                                request_count: 0,
+                            };
+                            count(&mut n.host_count, &mut n.request_count);
+                            needs.push(n);
+                        }
                     }
                 }
             }
         }
         (needs, undefined)
     }
+
+    /// The request's secrets that would go to an origin they do not go to today (new request,
+    /// new origin, or another secret variable), per environment; same rules as hosts.
+    fn request_sent(
+        &self,
+        node: &Node,
+        r: &Request,
+        result: &ConfigFile,
+        places: &Places<'_>,
+        deleted: &HashSet<VarAccount>,
+        sent: &mut Vec<SecretSent>,
+    ) {
+        let local = self.ctx.local;
+        let before = local.request(&r.id);
+        for env in environments_of(result, r.project_id.as_deref()) {
+            let Some((to, accounts)) = request_target(result, r, env) else {
+                continue;
+            };
+            let old = before.and_then(|l| {
+                let le = same_environment(local, l.project_id.as_deref(), env)?;
+                request_target(local, l, le)
+            });
+            for account in accounts {
+                let same = old
+                    .as_ref()
+                    .is_some_and(|(from, had)| *from == to && had.contains(&account));
+                if !same
+                    && !self.is_fresh(&account)
+                    && !deleted.contains(&account)
+                    && (self.ctx.has_value)(&account)
+                {
+                    sent.push(SecretSent {
+                        kind: SentBy::Request,
+                        host: r.name.clone(),
+                        location: places.result(node),
+                        environment: env.map(|e| e.name.clone()),
+                        variable: account.name.clone(),
+                        from: old.as_ref().map(|(from, _)| from.clone()),
+                        to: to.clone(),
+                    });
+                }
+            }
+        }
+    }
 }
 
-/// The connections a host can be opened as: without an environment, then under each
-/// environment of its project in `cfg`.
-fn connections<'c>(cfg: &'c ConfigFile, h: &Host) -> Vec<Option<&'c Environment>> {
-    let project = h.project_id.as_deref().and_then(|p| cfg.project(p));
+/// No environment, then each environment of the project `project_id` in `cfg`.
+fn environments_of<'c>(
+    cfg: &'c ConfigFile,
+    project_id: Option<&str>,
+) -> Vec<Option<&'c Environment>> {
+    let project = project_id.and_then(|p| cfg.project(p));
     std::iter::once(None)
         .chain(
             project
@@ -2000,6 +2118,51 @@ fn connections<'c>(cfg: &'c ConfigFile, h: &Host) -> Vec<Option<&'c Environment>
                 .flat_map(|p| p.environments.iter().map(Some)),
         )
         .collect()
+}
+
+/// The environment with `env`'s id in the local project `project_id`: `Some(None)` for no
+/// environment, `None` when the local project does not have it.
+fn same_environment<'c>(
+    local: &'c ConfigFile,
+    project_id: Option<&str>,
+    env: Option<&Environment>,
+) -> Option<Option<&'c Environment>> {
+    let Some(e) = env else {
+        return Some(None);
+    };
+    let project = project_id.and_then(|p| local.project(p))?;
+    project.environment(&e.id).map(Some)
+}
+
+/// The origin a request sends to and the secret variable accounts it sends, when it resolves.
+fn request_target(
+    cfg: &ConfigFile,
+    r: &Request,
+    env: Option<&Environment>,
+) -> Option<(String, Vec<VarAccount>)> {
+    let project = r.project_id.as_deref().and_then(|p| cfg.project(p));
+    let resolved = resolve_request(&r.definition, Layers::of(cfg, project, env)).ok()?;
+    let origin = crate::http::target::origin_of(&resolved.url)?;
+    let project_id = r.project_id.as_deref().unwrap_or_default();
+    let mut accounts: Vec<VarAccount> = Vec::new();
+    for s in resolved.secret_refs() {
+        let owner = match &s.level {
+            Level::Global => Owner::Global,
+            Level::Project(id) => Owner::Project(id),
+            Level::Environment(id) => Owner::Environment(project_id, id),
+        };
+        let account = owner.account(&s.name);
+        if !accounts.contains(&account) {
+            accounts.push(account);
+        }
+    }
+    Some((origin, accounts))
+}
+
+/// The connections a host can be opened as: without an environment, then under each
+/// environment of its project in `cfg`.
+fn connections<'c>(cfg: &'c ConfigFile, h: &Host) -> Vec<Option<&'c Environment>> {
+    environments_of(cfg, h.project_id.as_deref())
 }
 
 /// The local host `l` under the environment with `env`'s id, when its project has it here.
@@ -2094,36 +2257,34 @@ fn address_references(h: &Host) -> Vec<&str> {
 }
 
 fn set_id(node: &mut Node, id: &str) {
-    match node {
-        Node::Collection(c) => c.id = id.to_owned(),
-        Node::Host(h) => h.id = id.to_owned(),
-    }
+    node.set_id(id.to_owned());
 }
 
-/// Lowercased names per (project, parent). Collections and hosts use separate maps: a host may
-/// share a collection's name.
+/// Lowercased names per (project, parent).
 type SiblingNames = HashMap<(Option<String>, Option<String>), HashSet<String>>;
 
-fn namespace<'n>(
-    collections: &'n mut SiblingNames,
-    hosts: &'n mut SiblingNames,
-    n: &Node,
-) -> &'n mut HashSet<String> {
-    let names = if n.is_collection() {
-        collections
-    } else {
-        hosts
-    };
-    names
-        .entry((
-            n.project_id().map(str::to_owned),
-            n.parent_id().map(str::to_owned),
-        ))
-        .or_default()
+/// One name set per node kind: a host may share a collection's or a request's name.
+#[derive(Default)]
+struct NodeNames {
+    collections: SiblingNames,
+    hosts: SiblingNames,
+    requests: SiblingNames,
 }
 
-fn claim_node(collections: &mut SiblingNames, hosts: &mut SiblingNames, n: &Node) {
-    namespace(collections, hosts, n).insert(lower(n.name()));
+impl NodeNames {
+    fn of(&mut self, n: &Node) -> &mut HashSet<String> {
+        let names = match n {
+            Node::Collection(_) => &mut self.collections,
+            Node::Host(_) => &mut self.hosts,
+            Node::Request(_) => &mut self.requests,
+        };
+        names
+            .entry((
+                n.project_id().map(str::to_owned),
+                n.parent_id().map(str::to_owned),
+            ))
+            .or_default()
+    }
 }
 
 struct Places<'a> {

@@ -24,7 +24,7 @@ export class FakeEditor implements CodeEditor {
     this.language = options.language;
     this.readOnly = options.readOnly;
     this.wrap = options.wrap;
-    this.element.setAttribute('data-testid', 'editor-content');
+    this.element.setAttribute('data-testid', options.testId ?? 'editor-content');
     this.emit();
   }
 

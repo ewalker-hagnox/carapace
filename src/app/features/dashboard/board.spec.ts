@@ -1,12 +1,15 @@
 import { TestBed } from '@angular/core/testing';
 import { TranslocoService } from '@jsverse/transloco';
-import { collection, host, project } from '../../core/ipc/config.fixture';
+import { collection, host, project, request } from '../../core/ipc/config.fixture';
 import type { Host } from '../../core/ipc/config.models';
 import { scopeTree } from '../project-tree/node-tree';
 import {
+  countRequests,
   countText,
   filterGroups,
+  filterRequestGroups,
   hostGroups,
+  requestGroups,
   projectMatches,
   projectSummary,
   statsText,
@@ -93,6 +96,37 @@ describe('board', () => {
     expect(countText(5, 12)).toBe('5 of 12 hosts');
     expect(projectSummary(20, 2)).toBe('20 hosts · 2 connected');
     expect(projectSummary(1, 0)).toBe('1 host');
+    expect(projectSummary(0, 0, 3)).toBe('3 requests');
+    expect(projectSummary(2, 0, 3)).toBe('2 hosts · 3 requests');
+    expect(statsText({ hosts: 12, requests: 5, collections: 3, connected: 2 })).toBe(
+      '12 hosts · 5 requests · 3 collections · 2 connected',
+    );
+    expect(statsText({ hosts: 0, requests: 1, collections: 0, connected: 0 })).toBe('1 request');
+    expect(projectSummary(20, 2, 4)).toBe('20 hosts · 4 requests · 2 connected');
+  });
+
+  it('groups requests like hosts and searches name, URL, method and collections', () => {
+    const nodes = [
+      ...NODES,
+      request('r1', 'Health', 'p1', null, { url: 'https://${base}/health' }),
+      request('r2', 'Create user', 'p1', 'b', { method: 'POST', url: '/users' }),
+      request('r3', 'Old ping', 'p1', 'l'),
+    ];
+    const all = requestGroups(scopeTree(nodes, 'p1'), 'Payments');
+    expect(all.map((g) => [g.testId, g.requests.map((r) => r.name)])).toEqual([
+      ['request-group-Payments', ['Health']],
+      ['request-group-Payments/Backend', ['Create user']],
+      ['request-group-Payments/Backend/Legacy', ['Old ping']],
+    ]);
+    expect(countRequests(all)).toBe(3);
+    const names = (query: string) =>
+      filterRequestGroups(all, query).flatMap((g) => g.requests.map((r) => r.name));
+    expect(names('post')).toEqual(['Create user']);
+    expect(names('health')).toEqual(['Health']);
+    expect(names('base')).toEqual(['Health']);
+    expect(names('legacy')).toEqual(['Old ping']);
+    expect(names('  ')).toEqual(['Health', 'Create user', 'Old ping']);
+    expect(names('zzz')).toEqual([]);
   });
 
   it('writes stats, counts and the root label in French', () => {

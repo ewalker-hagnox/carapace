@@ -1,0 +1,37 @@
+{
+  "missingVariables": "{count, plural, one {{names} sin definir en {env}} other {{names} sin definir en {env}}}",
+  "missingVariablesNone": "{count, plural, one {{names} sin definir} other {{names} sin definir}}",
+  "secretNotSet": "el secreto {name} no tiene valor en {env} en este equipo",
+  "secretNotSetNone": "el secreto {name} no tiene valor en este equipo",
+  "invalidUrl": "la URL no es válida tras resolver sus variables",
+  "invalidScheme": "la URL debe usar http o https",
+  "secretInUrl": "{count, plural, one {el secreto {names} está en la URL} other {los secretos {names} están en la URL}}; usa un encabezado o un parámetro de consulta",
+  "network": {
+    "dns": "No se pudo resolver el nombre {host}.",
+    "refused": "{host} rechazó la conexión.",
+    "reset": "Se restableció la conexión con {host}.",
+    "unreachable": "{host} no es accesible.",
+    "other": "Falló la conexión con {host}."
+  },
+  "tls": {
+    "untrusted": "el certificado de {host} no es de confianza",
+    "expired": "el certificado de {host} ha expirado",
+    "nameMismatch": "el certificado de {host} es para otro nombre",
+    "version": "el servidor no admite una versión segura de TLS",
+    "other": "falló la conexión segura con {host}"
+  },
+  "timeout": "sin respuesta en {seconds} s",
+  "tooManyRedirects": "demasiadas redirecciones",
+  "protocol": "no se pudo leer la respuesta",
+  "cancelled": "se canceló la solicitud",
+  "responseGone": "la respuesta ya no está disponible; vuelve a enviar la solicitud",
+  "environmentInHome": "las solicitudes de Inicio no tienen entorno",
+  "headerName": "el encabezado {row} tiene un nombre no válido",
+  "headerReserved": "{name} se establece automáticamente",
+  "headerValue": "el valor de {name} no es un valor de encabezado válido",
+  "sendRunning": "esta solicitud ya se está enviando",
+  "unresolved": "no se pudo preparar la solicitud",
+  "urlHost": "la URL no tiene host",
+  "urlUserinfo": "pon las credenciales en Autenticación, no en la URL",
+  "tooManySends": "se están enviando demasiadas solicitudes; espera a que termine una"
+}

@@ -1,4 +1,10 @@
-import type { Collection, ConfigNode, Host, Project } from '../../core/ipc/config.models';
+import type {
+  Collection,
+  ConfigNode,
+  Host,
+  Project,
+  RequestNode,
+} from '../../core/ipc/config.models';
 import { uiText } from '../../shared/ui-text';
 
 /** Home's name in test ids and data; `scopeLabel` is the one shown. */
@@ -29,9 +35,15 @@ export interface TreeHost {
   readonly host: Host;
 }
 
-export type TreeItem = TreeCollection | TreeHost;
+export interface TreeRequest {
+  readonly kind: 'request';
+  readonly id: string;
+  readonly request: RequestNode;
+}
 
-/** Collections first, then hosts, each sorted by name. */
+export type TreeItem = TreeCollection | TreeHost | TreeRequest;
+
+/** Collections first, then hosts, then requests, each sorted by name. */
 export function scopeTree(nodes: readonly ConfigNode[], projectId: string | null): TreeItem[] {
   const children = new Map<string | null, ConfigNode[]>();
   for (const node of nodes) {
@@ -54,7 +66,10 @@ export function scopeTree(nodes: readonly ConfigNode[], projectId: string | null
     const hosts = list
       .filter((n): n is Host => n.kind === 'host')
       .map<TreeItem>((host) => ({ kind: 'host', id: host.id, host }));
-    return [...collections, ...hosts];
+    const requests = list
+      .filter((n): n is RequestNode => n.kind === 'request')
+      .map<TreeItem>((request) => ({ kind: 'request', id: request.id, request }));
+    return [...collections, ...hosts, ...requests];
   };
   return build(null, new Set());
 }
@@ -103,25 +118,43 @@ export function hostsOf(nodes: readonly ConfigNode[], node: ConfigNode): Host[] 
   return descendants(nodes, node.id).filter((n): n is Host => n.kind === 'host');
 }
 
+/** Every request inside the collection, at any depth. */
+export function requestsOf(nodes: readonly ConfigNode[], node: ConfigNode): RequestNode[] {
+  if (node.kind === 'request') {
+    return [node];
+  }
+  if (node.kind === 'host') {
+    return [];
+  }
+  return descendants(nodes, node.id).filter((n): n is RequestNode => n.kind === 'request');
+}
+
 export interface Counts {
   readonly collections: number;
   readonly hosts: number;
+  readonly requests?: number;
 }
 
 export function countNodes(list: readonly ConfigNode[]): Counts {
   const hosts = list.filter((n) => n.kind === 'host').length;
-  return { collections: list.length - hosts, hosts };
+  const requests = list.filter((n) => n.kind === 'request').length;
+  return { collections: list.length - hosts - requests, hosts, requests };
 }
 
-/** "2 collections and 12 hosts"; a part with 0 is left out. */
-export function countText({ collections, hosts }: Counts): string {
-  if (collections && hosts) {
-    return uiText('projectTree.counts.both', { collections, hosts });
+/** "2 collections, 12 hosts and 5 requests"; a part with 0 is left out. */
+export function countText({ collections, hosts, requests = 0 }: Counts): string {
+  const parts = [
+    collections ? uiText('projectTree.counts.collections', { count: collections }) : '',
+    hosts ? uiText('projectTree.counts.hosts', { count: hosts }) : '',
+    requests ? uiText('projectTree.counts.requests', { count: requests }) : '',
+  ].filter(Boolean);
+  if (parts.length < 2) {
+    return parts[0] ?? '';
   }
-  if (collections) {
-    return uiText('projectTree.counts.collections', { count: collections });
-  }
-  return hosts ? uiText('projectTree.counts.hosts', { count: hosts }) : '';
+  return uiText('projectTree.counts.list', {
+    head: parts.slice(0, -1).join(', '),
+    last: parts[parts.length - 1],
+  });
 }
 
 export function scopeName(projects: readonly Project[], projectId: string | null): string {
@@ -160,7 +193,7 @@ export function canMoveInto(
   node: ConfigNode,
   target: Container,
 ): boolean {
-  if (node.kind === 'host' || !target.parentId) {
+  if (node.kind !== 'collection' || !target.parentId) {
     return true;
   }
   if (target.parentId === node.id) {
@@ -175,16 +208,30 @@ export function hostMatches(host: Host, query: string): boolean {
   return host.name.toLowerCase().includes(q) || host.hostname.toLowerCase().includes(q);
 }
 
-/** The items keeping only matching hosts and the collections above them. */
-export function filterTree(items: readonly TreeItem[], keep: (host: Host) => boolean): TreeItem[] {
+/** Case-insensitive substring on the request name or its raw URL. */
+export function requestMatches(request: RequestNode, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  return request.name.toLowerCase().includes(q) || request.url.toLowerCase().includes(q);
+}
+
+/** The items keeping only matching hosts and requests, and the collections above them. */
+export function filterTree(
+  items: readonly TreeItem[],
+  keep: (host: Host) => boolean,
+  keepRequest: (request: RequestNode) => boolean = () => false,
+): TreeItem[] {
   const result: TreeItem[] = [];
   for (const item of items) {
     if (item.kind === 'host') {
       if (keep(item.host)) {
         result.push(item);
       }
+    } else if (item.kind === 'request') {
+      if (keepRequest(item.request)) {
+        result.push(item);
+      }
     } else {
-      const children = filterTree(item.children, keep);
+      const children = filterTree(item.children, keep, keepRequest);
       if (children.length) {
         result.push({ ...item, children });
       }
@@ -204,4 +251,17 @@ export function firstHost(items: readonly TreeItem[]): Host | null {
     }
   }
   return items.find((i): i is TreeHost => i.kind === 'host')?.host ?? null;
+}
+
+/** The first host or request in display order. */
+export function firstLeaf(items: readonly TreeItem[]): TreeHost | TreeRequest | null {
+  for (const item of items) {
+    if (item.kind === 'collection') {
+      const found = firstLeaf(item.children);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return items.find((i): i is TreeHost | TreeRequest => i.kind !== 'collection') ?? null;
 }

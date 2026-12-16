@@ -54,7 +54,7 @@ fn v4(environments: serde_json::Value, active: Option<&str>) -> serde_json::Valu
 }
 
 #[test]
-fn a_v3_file_loads_without_environments_and_is_written_back_as_v4() {
+fn a_v3_file_loads_without_environments_and_is_written_back_as_v5() {
     let (dir, s) = store();
     let v3 = serde_json::json!({"version":3,"projects":[{"id":P,"name":"P","variables":[]}],
         "nodes":[host(H, Some(P))]});
@@ -68,7 +68,7 @@ fn a_v3_file_loads_without_environments_and_is_written_back_as_v4() {
     s.create_environment(P, "Prod", EnvironmentKind::Production)
         .unwrap();
     let saved = raw(&dir);
-    assert_eq!(saved["version"], 4);
+    assert_eq!(saved["version"], 5);
     assert_eq!(saved["projects"][0]["environments"][0]["name"], "Prod");
     assert_eq!(
         saved["projects"][0]["environments"][0]["kind"],

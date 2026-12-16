@@ -5,6 +5,7 @@ import { type BackendText, isBackendText, isRecord, textParts } from '../core/ip
 import type { IpcErrorCode } from '../core/ipc/config.models';
 import { IpcError } from '../core/ipc/ipc-error';
 import { textOf } from './backend-text';
+import { escapeHtml } from './path-breaks';
 import { uiText } from './ui-text';
 
 /** Error codes with a "what to do next" text (`common.error.next.<code>`). */
@@ -52,6 +53,12 @@ const NEXT_STEPS: Readonly<Record<IpcErrorCode, true>> = {
   import_malformed: true,
   import_invalid: true,
   import_secret_value: true,
+  secret_not_set: true,
+  invalid_url: true,
+  secret_in_url: true,
+  tls: true,
+  too_many_redirects: true,
+  protocol: true,
   update_unavailable: true,
   signature_invalid: true,
   install_failed: true,
@@ -105,9 +112,13 @@ export function missingVariableNames(err: unknown): { names: string; count: numb
   return { names, count: names.split(',').length };
 }
 
-/** `label` names what failed ("Connection failed", "Folder not deleted"). */
+/**
+ * `label` names what failed ("Connection failed", "Folder not deleted"). Taiga renders alert
+ * content as HTML and backend texts carry names the user typed, so the content is escaped; the
+ * label is interpolated as text by Taiga and stays as is.
+ */
 export function notifyError(alerts: TuiNotificationService, err: unknown, label: string): void {
-  alerts.open(errorText(err), { label, appearance: 'negative' }).subscribe();
+  alerts.open(escapeHtml(errorText(err)), { label, appearance: 'negative' }).subscribe();
 }
 
 /**

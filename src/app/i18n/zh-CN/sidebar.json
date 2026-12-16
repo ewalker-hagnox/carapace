@@ -1,5 +1,6 @@
 {
-  "filter": "筛选主机",
+  "filter": "筛选",
+  "filterLabel": "筛选主机和请求",
   "new": "新建",
   "newHost": "新建主机",
   "newCollection": "新建集合",
@@ -7,10 +8,10 @@
   "loadError": "无法加载主机",
   "retry": "重试",
   "empty": {
-    "home": "这里还没有内容。使用 + 新建集合或项目。",
-    "project": "暂无主机。使用 + 新建集合。"
+    "home": "这里还没有内容。使用 + 新建主机、请求、集合或项目。",
+    "project": "这里还没有内容。使用 + 添加主机、请求或集合。"
   },
-  "noMatch": "没有匹配的主机",
+  "noMatch": "没有匹配项",
   "query": "“{query}”",
   "clearFilter": "清除筛选",
   "projects": "项目",

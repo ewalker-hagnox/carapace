@@ -21,6 +21,10 @@ export class HostsToolbar {
   readonly placeholder = input<string | null>(null);
   /** Shown only while a search or the Connected switch is active. */
   readonly count = input<string | null>(null);
+  /** The Requests tab searches only: requests have no connection state. */
+  readonly connectedSwitch = input(true);
+  /** Prefix of the search and count test ids. */
+  readonly testPrefix = input('hosts');
   /** Enter in the search. */
   readonly submitted = output();
 

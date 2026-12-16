@@ -167,7 +167,9 @@ export async function createProject(name: string): Promise<void> {
   });
 }
 
-export async function newFromAside(option: 'new-host' | 'new-collection' | 'new-project') {
+export async function newFromAside(
+  option: 'new-host' | 'new-request' | 'new-collection' | 'new-project',
+) {
   await waitGone('new-collection');
   await clickId('aside-new');
   await clickId(option);

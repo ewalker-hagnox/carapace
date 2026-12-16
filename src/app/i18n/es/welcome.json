@@ -13,10 +13,10 @@
   "newCollection": "Nueva colección",
   "importFile": "Importar desde un archivo",
   "actions": "Acciones de Inicio",
-  "search": "Buscar hosts y proyectos",
+  "search": "Buscar hosts, solicitudes y proyectos",
   "noMatch": {
-    "title": "Ningún host ni proyecto coincide con “{query}”",
-    "text": "La búsqueda incluye nombres de host, direcciones y nombres de colección.",
+    "title": "Nada coincide con “{query}”",
+    "text": "La búsqueda incluye nombres de host y de solicitud, direcciones, URL y nombres de colección.",
     "clear": "Borrar la búsqueda"
   },
   "noneConnected": {

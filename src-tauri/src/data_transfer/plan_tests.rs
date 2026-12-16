@@ -916,7 +916,8 @@ fn secrets_to_set_and_undefined_variables_are_listed_once_per_variable() {
             NeedsSecret {
                 scope: SecretScope::Global,
                 name: "pw".into(),
-                host_count: 2
+                host_count: 2,
+                request_count: 0
             },
             NeedsSecret {
                 scope: SecretScope::Project {
@@ -924,7 +925,8 @@ fn secrets_to_set_and_undefined_variables_are_listed_once_per_variable() {
                     project_name: "P".into()
                 },
                 name: "ppw".into(),
-                host_count: 1
+                host_count: 1,
+                request_count: 0
             },
         ]
     );
@@ -932,7 +934,8 @@ fn secrets_to_set_and_undefined_variables_are_listed_once_per_variable() {
         out.plan.undefined_variables,
         vec![Undefined {
             name: "nope".into(),
-            host_count: 1
+            host_count: 1,
+            request_count: 0
         }]
     );
     let with_value = run_with(&here, &f, &[], &[], true, Strategy::Merge);
@@ -1283,3 +1286,6 @@ fn auth_changes_show_references_only() {
 
 #[path = "plan_env_tests.rs"]
 mod environments;
+
+#[path = "plan_request_tests.rs"]
+mod requests;

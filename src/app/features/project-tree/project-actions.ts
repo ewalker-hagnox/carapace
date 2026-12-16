@@ -11,13 +11,16 @@ import type {
   Host,
   HostInput,
   Project,
+  RequestNode,
 } from '../../core/ipc/config.models';
 import { CurrentScope } from '../../shared/current-scope';
 import { confirmDestructive } from '../../shared/destructive-confirm/confirm-destructive';
 import { deleteLines } from '../external-editor/edited-view';
+import { RequestLauncher } from '../requests/request-launcher';
 import { SidebarState } from '../sidebar/sidebar-state';
 import { Workspace } from '../workspace/workspace';
 import type { HostDialogData } from './host-dialog/host-dialog';
+import type { MoveUndoData } from './move-undo/move-undo';
 import type { NameDialogData } from './name-dialog/name-dialog';
 import {
   ancestors,
@@ -32,13 +35,20 @@ import { notifyError } from '../../shared/save-error';
 import { uiText } from '../../shared/ui-text';
 
 const T = 'projectTree.actions';
+const UNDO_DELAY = 5000;
+
+const KIND_ORDER: Readonly<Record<ConfigNode['kind'], number>> = {
+  collection: 0,
+  host: 1,
+  request: 2,
+};
 
 /** `sidebarFocus: false` when the action comes from outside the sidebar, which keeps its own focus. */
 export interface HostActionOptions {
   readonly sidebarFocus?: boolean;
 }
 
-/** Create, edit and delete flows for projects, collections and hosts. */
+/** Create, edit and delete flows for projects, collections, hosts and requests. */
 @Service()
 export class ProjectActions {
   private readonly config = inject(ConfigService);
@@ -50,6 +60,7 @@ export class ProjectActions {
   private readonly workspace = inject(Workspace);
   private readonly external = inject(ExternalEditsIpc);
   private readonly edited = inject(EditedFiles);
+  private readonly requests = inject(RequestLauncher);
 
   createProject(): void {
     void this.openNameDialog({
@@ -209,6 +220,91 @@ export class ProjectActions {
     return deleted;
   }
 
+  /** Created with GET and an empty URL, then opened with the focus in its URL field (spec H1). */
+  addRequest(container: Container): void {
+    void this.openNameDialog({
+      label: uiText('requests.dialog.newTitle'),
+      noun: 'request',
+      initial: '',
+      location: this.locationText(container),
+      placeholder: uiText('requests.dialog.placeholder'),
+      conflictMessage: uiText('requests.dialog.nameTaken'),
+      save: async (name) => {
+        const created = await this.config.createRequest(
+          container.projectId,
+          container.parentId,
+          name,
+        );
+        this.reveal(created, false);
+        await this.requests.open(created.id);
+      },
+    });
+  }
+
+  /** The draft of an open tab is kept: only the name changes. */
+  renameRequest(request: RequestNode, { sidebarFocus = true }: HostActionOptions = {}): void {
+    void this.openNameDialog({
+      label: uiText('requests.dialog.renameTitle'),
+      noun: 'request',
+      initial: request.name,
+      conflictMessage: uiText('requests.dialog.nameTaken'),
+      save: async (name) => {
+        if (name !== request.name) {
+          await this.config.renameRequest(request.id, name);
+        }
+        if (sidebarFocus) {
+          this.sidebar.focus(request.id);
+        }
+      },
+    });
+  }
+
+  /** Copies the saved definition as "{name} copy" next to it, with Undo; the copy is not opened. */
+  async duplicateRequest(request: RequestNode): Promise<void> {
+    try {
+      const copy = await this.config.duplicateRequest(request.id, this.copyName(request));
+      this.reveal(copy, false);
+      const { MoveUndo } = await import('./move-undo/move-undo');
+      this.alerts
+        .open(new PolymorpheusComponent(MoveUndo), {
+          appearance: 'positive',
+          autoClose: UNDO_DELAY,
+          data: {
+            text: uiText('requests.duplicate.toast', { name: request.name }),
+            undo: () => void this.undoDuplicate(copy, request),
+          } satisfies MoveUndoData,
+        })
+        .subscribe();
+    } catch (err) {
+      notifyError(this.alerts, err, uiText('requests.duplicate.failed'));
+    }
+  }
+
+  /** Resolves true when the request was deleted; its tab closes and a send in flight stops. */
+  async deleteRequest(
+    request: RequestNode,
+    { sidebarFocus = true }: HostActionOptions = {},
+  ): Promise<boolean> {
+    const next = this.focusAfterDelete(request);
+    const tab = this.workspace.byKey(`request:${request.id}`);
+    const lost = tab?.modified()
+      ? ` ${uiText('requests.delete.unsaved', { name: request.name })}`
+      : '';
+    const deleted = await this.confirmDelete(
+      uiText('requests.delete.title'),
+      uiText('requests.delete.body', { name: request.name }) + lost,
+      uiText('requests.delete.failed'),
+      () => this.config.deleteRequest(request.id),
+    );
+    if (deleted) {
+      await this.leaveDeleted(new Set([request.id]), request.projectId);
+      if (next && sidebarFocus) {
+        this.sidebar.focus(next);
+      }
+    }
+    return deleted;
+  }
+
   /** "Home / Backend": where a new host or collection goes. */
   locationText(container: Container): string {
     return containerPath(this.config.nodes(), this.config.projects(), container).join(' / ');
@@ -225,7 +321,7 @@ export class ProjectActions {
     const siblings = this.config
       .nodes()
       .filter((n) => n.projectId === node.projectId && n.parentId === node.parentId)
-      .sort((a, b) => (a.kind === b.kind ? byName(a, b) : a.kind === 'collection' ? -1 : 1));
+      .sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || byName(a, b));
     const index = siblings.findIndex((n) => n.id === node.id);
     return siblings[index + 1]?.id ?? siblings[index - 1]?.id ?? node.parentId;
   }
@@ -245,11 +341,47 @@ export class ProjectActions {
     if (!tabs.length) {
       return '';
     }
-    const modified = tabs.filter((t) => t.modified()).map((t) => t.label);
+    const modified = tabs.filter((t) => t.modified()).map((t) => t.request?.name() ?? t.label);
     const lost = modified.length
       ? ` ${uiText(`${T}.unsaved`, { names: modified.join(', ') })}`
       : '';
     return ` ${uiText(`${T}.tabs`, { count: tabs.length })}${lost}`;
+  }
+
+  /** "Get user copy", then "Get user copy 2" and so on, unique among its siblings. */
+  private copyName(request: RequestNode): string {
+    const taken = new Set(
+      this.config
+        .nodes()
+        .filter(
+          (n) =>
+            n.kind === 'request' &&
+            n.projectId === request.projectId &&
+            n.parentId === request.parentId,
+        )
+        .map((n) => n.name.toLocaleLowerCase()),
+    );
+    const first = uiText('requests.duplicate.name', { name: request.name });
+    if (!taken.has(first.toLocaleLowerCase())) {
+      return first;
+    }
+    for (let n = 2; ; n++) {
+      const name = uiText('requests.duplicate.nameN', { name: request.name, n });
+      if (!taken.has(name.toLocaleLowerCase())) {
+        return name;
+      }
+    }
+  }
+
+  private async undoDuplicate(copy: RequestNode, original: RequestNode): Promise<void> {
+    try {
+      await this.config.deleteRequest(copy.id);
+      this.closeTabs(new Set([copy.id]));
+      this.sidebar.focus(original.id);
+      this.alerts.open(uiText('requests.duplicate.undone'), { appearance: 'info' }).subscribe();
+    } catch (err) {
+      notifyError(this.alerts, err, uiText('requests.delete.failed'));
+    }
   }
 
   private closeTabs(ids: ReadonlySet<string>): void {

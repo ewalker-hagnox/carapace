@@ -3,7 +3,8 @@
   "counts": {
     "collections": "{count, plural, one {# collection} other {# collections}}",
     "hosts": "{count, plural, one {# host} other {# hosts}}",
-    "both": "{collections, plural, one {# collection} other {# collections}} and {hosts, plural, one {# host} other {# hosts}}"
+    "requests": "{count, plural, one {# request} other {# requests}}",
+    "list": "{head} and {last}"
   },
   "validation": {
     "required": "{label} is required",

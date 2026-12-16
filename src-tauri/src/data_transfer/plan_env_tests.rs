@@ -477,6 +477,7 @@ fn environment_values_count_as_defined_and_environment_secrets_are_listed() {
             },
             name: "pw".into(),
             host_count: 1,
+            request_count: 0,
         }]
     );
     let json = serde_json::to_value(&out.plan.needs_secret[0].scope).unwrap();

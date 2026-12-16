@@ -22,6 +22,7 @@ pub struct Counts {
     pub environments: usize,
     pub collections: usize,
     pub hosts: usize,
+    pub requests: usize,
     /// Plain and secret, every scope (environments included).
     pub variables: usize,
     pub secret_variables: usize,
@@ -49,7 +50,8 @@ pub fn counts(file: &DataFile) -> Counts {
         projects: file.projects.len(),
         environments: file.projects.iter().map(|p| p.envs().len()).sum(),
         collections: file.nodes.iter().filter(|n| n.is_collection()).count(),
-        hosts: file.nodes.iter().filter(|n| !n.is_collection()).count(),
+        hosts: file.nodes.iter().filter_map(Node::as_host).count(),
+        requests: file.nodes.iter().filter_map(Node::as_request).count(),
         variables,
         secret_variables,
         keys: file.keys.len(),
@@ -217,9 +219,11 @@ pub fn build(cfg: &ConfigFile, input: &ExportInput<'_>) -> Option<DataFile> {
                 .collect();
             let (variables, used_keys) = if input.include_shared {
                 let hosts: Vec<&Host> = nodes.iter().filter_map(Node::as_host).collect();
+                let requests = nodes.iter().filter_map(Node::as_request);
                 let names: HashSet<&str> = hosts
                     .iter()
                     .flat_map(|h| references(h))
+                    .chain(requests.flat_map(|r| vars::request_references(&r.definition, true)))
                     .filter(|r| !p.variables.iter().any(|v| v.name == *r))
                     .collect();
                 let globals: Vec<_> = cfg

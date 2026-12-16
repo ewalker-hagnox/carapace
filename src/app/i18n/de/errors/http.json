@@ -1,0 +1,37 @@
+{
+  "missingVariables": "{count, plural, one {{names} ist nicht in {env} definiert} other {{names} sind nicht in {env} definiert}}",
+  "missingVariablesNone": "{count, plural, one {{names} ist nicht definiert} other {{names} sind nicht definiert}}",
+  "secretNotSet": "das Secret {name} hat in {env} auf diesem Computer keinen Wert",
+  "secretNotSetNone": "das Secret {name} hat auf diesem Computer keinen Wert",
+  "invalidUrl": "die URL ist nach dem Auflösen ihrer Variablen ungültig",
+  "invalidScheme": "die URL muss http oder https verwenden",
+  "secretInUrl": "{count, plural, one {das Secret {names} steht in der URL} other {die Secrets {names} stehen in der URL}}; verwenden Sie einen Header oder einen Query-Parameter",
+  "network": {
+    "dns": "Der Name {host} konnte nicht aufgelöst werden.",
+    "refused": "{host} hat die Verbindung abgelehnt.",
+    "reset": "Die Verbindung zu {host} wurde zurückgesetzt.",
+    "unreachable": "{host} ist nicht erreichbar.",
+    "other": "Die Verbindung zu {host} ist fehlgeschlagen."
+  },
+  "tls": {
+    "untrusted": "dem Zertifikat von {host} wird nicht vertraut",
+    "expired": "das Zertifikat von {host} ist abgelaufen",
+    "nameMismatch": "das Zertifikat von {host} gilt für einen anderen Namen",
+    "version": "der Server unterstützt keine sichere TLS-Version",
+    "other": "die sichere Verbindung zu {host} ist fehlgeschlagen"
+  },
+  "timeout": "keine Antwort innerhalb von {seconds} s",
+  "tooManyRedirects": "zu viele Weiterleitungen",
+  "protocol": "die Antwort konnte nicht gelesen werden",
+  "cancelled": "die Anfrage wurde abgebrochen",
+  "responseGone": "die Antwort ist nicht mehr verfügbar; senden Sie die Anfrage erneut",
+  "environmentInHome": "Anfragen in Start haben keine Umgebung",
+  "headerName": "Header {row} hat einen ungültigen Namen",
+  "headerReserved": "{name} wird automatisch gesetzt",
+  "headerValue": "der Wert von {name} ist kein gültiger Header-Wert",
+  "sendRunning": "diese Anfrage wird bereits gesendet",
+  "unresolved": "die Anfrage konnte nicht vorbereitet werden",
+  "urlHost": "die URL hat keinen Host",
+  "urlUserinfo": "Zugangsdaten gehören in Auth, nicht in die URL",
+  "tooManySends": "es werden zu viele Anfragen gesendet; warten Sie, bis eine fertig ist"
+}

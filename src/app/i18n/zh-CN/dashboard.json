@@ -2,6 +2,7 @@
   "stats": {
     "hosts": "{count, plural, other {# 个主机}}",
     "noHosts": "还没有主机",
+    "requests": "{count, plural, other {# 个请求}}",
     "collections": "{count, plural, other {# 个集合}}",
     "connected": "{count} 个已连接",
     "projects": "{count, plural, other {# 个项目}}"

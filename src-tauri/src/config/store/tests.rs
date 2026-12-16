@@ -92,10 +92,10 @@ fn secret(name: &str) -> Variable {
 }
 
 #[test]
-fn missing_file_is_empty_v4() {
+fn missing_file_is_empty_v5() {
     let (_d, s) = store();
     let cfg = s.snapshot().unwrap();
-    assert_eq!(cfg.version, 4);
+    assert_eq!(cfg.version, 5);
     assert!(cfg.projects.is_empty() && cfg.variables.is_empty());
 }
 
@@ -112,7 +112,7 @@ fn corrupt_file_is_reported_and_preserved() {
 #[test]
 fn unsupported_version_is_corrupt() {
     let (d, s) = store();
-    for raw in [r#"{"version":5,"projects":[]}"#, r#"{"projects":[]}"#] {
+    for raw in [r#"{"version":6,"projects":[]}"#, r#"{"projects":[]}"#] {
         fs::write(d.path().join(FILE_NAME), raw).unwrap();
         assert!(matches!(s.snapshot(), Err(ConfigError::Corrupt)));
         assert_eq!(fs::read_to_string(d.path().join(FILE_NAME)).unwrap(), raw);
@@ -200,7 +200,7 @@ fn round_trip_and_disk_format() {
     assert_eq!(cfg.nodes, vec![Node::Host(h)]);
     let raw: serde_json::Value =
         serde_json::from_slice(&fs::read(d.path().join(FILE_NAME)).unwrap()).unwrap();
-    assert_eq!(raw["version"], 4);
+    assert_eq!(raw["version"], 5);
     assert_eq!(
         raw["variables"][0],
         serde_json::json!({"name":"user","kind":"plain","value":"me"})
@@ -733,7 +733,7 @@ fn expected_v3(v2: &serde_json::Value) -> serde_json::Value {
         k["origin"] = "imported".into();
     }
     serde_json::json!({
-        "version": 4,
+        "version": 5,
         "variables": v2["variables"],
         "projects": projects,
         "nodes": nodes,
@@ -867,7 +867,7 @@ fn v2_fields_are_copied_one_by_one() {
     );
     fs::write(d.path().join(LEGACY_NAME), &v2).unwrap();
     let cfg = s.snapshot().unwrap();
-    assert_eq!(cfg.version, 4);
+    assert_eq!(cfg.version, 5);
     assert_eq!(cfg.variables, vec![plain("g", "1")]);
     let project = &cfg.projects[0];
     assert_eq!((project.id.as_str(), project.name.as_str()), (p, "P"));
@@ -1573,4 +1573,34 @@ fn host_field_errors_name_the_field_by_code() {
     assert_eq!(t.key, Some("errors.config.secretFieldReference"));
     assert_eq!(t.params["field"], "password");
     assert!(!serde_json::to_string(&t).unwrap().contains("hunter2"));
+}
+
+#[test]
+fn a_v4_file_loads_and_is_written_back_as_v5() {
+    let (d, s) = store();
+    let v4 = r#"{"version":4,"variables":[],"projects":[],"nodes":[],"keys":[]}"#;
+    fs::write(d.path().join(FILE_NAME), v4).unwrap();
+    assert_eq!(s.snapshot().unwrap().version, 5);
+    assert_eq!(fs::read_to_string(d.path().join(FILE_NAME)).unwrap(), v4);
+    s.create_request(None, None, "r", None).unwrap();
+    let raw: serde_json::Value =
+        serde_json::from_slice(&fs::read(d.path().join(FILE_NAME)).unwrap()).unwrap();
+    assert_eq!(raw["version"], 5);
+    assert_eq!(raw["nodes"][0]["kind"], "request");
+}
+
+#[test]
+fn an_unknown_request_body_or_auth_kind_is_corrupt() {
+    let (d, s) = store();
+    for (body, auth) in [("none", "none"), ("file", "none"), ("none", "digest")] {
+        let raw = format!(
+            r#"{{"version":5,"nodes":[{{"kind":"request","id":"00000000-0000-4000-8000-000000000001","name":"r","projectId":null,"parentId":null,"method":"GET","url":"","body":{{"kind":"{body}"}},"auth":{{"kind":"{auth}"}}}}]}}"#
+        );
+        fs::write(d.path().join(FILE_NAME), &raw).unwrap();
+        if body == auth {
+            assert_eq!(s.snapshot().unwrap().nodes.len(), 1);
+            continue;
+        }
+        assert!(matches!(s.snapshot(), Err(ConfigError::Corrupt)), "{raw}");
+    }
 }

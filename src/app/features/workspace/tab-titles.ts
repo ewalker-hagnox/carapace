@@ -1,4 +1,11 @@
-import type { ConfigNode, EnvironmentView, Host, Project } from '../../core/ipc/config.models';
+import type {
+  ConfigNode,
+  EnvironmentView,
+  Host,
+  HttpMethod,
+  Project,
+  RequestNode,
+} from '../../core/ipc/config.models';
 import type { DeletedEnvironment } from '../../shared/deleted-environments/deleted-environments';
 import { environmentLabel, findEnvironment } from '../../shared/environment-kind';
 import { ancestors } from '../project-tree/node-tree';
@@ -29,7 +36,9 @@ export interface TabTitle {
   readonly environment: EnvironmentView | null;
   /** The tab's environment when it was deleted while the tab was open. */
   readonly deletedEnvironment: DeletedEnvironment | null;
-  /** `{path} / {host} · {label}`. */
+  /** The draft method of a request tab, shown as its badge. */
+  readonly method: HttpMethod | null;
+  /** `{path} / {host} · {label}`, `{path} / {name}` for a request. */
   readonly title: string;
   /** Scope, path, title, environment, status word, and for editors `host:/path`. */
   readonly hint: string;
@@ -60,6 +69,10 @@ export function tabTitles(
   }
   const titles = new Map<string, TabTitle>();
   for (const tab of tabs) {
+    if (tab.kind === 'request') {
+      titles.set(tab.id, requestTitle(tab, projects, nodes));
+      continue;
+    }
     const host = byId.get(tab.hostId);
     const hostName = host?.name ?? uiText('workspace.tab.unknownHost');
     const repeated = (editorNames.get(`${tab.hostId}\n${tab.label}`) ?? 0) > 1;
@@ -92,19 +105,14 @@ export function tabTitles(
     const where = tab.path ? `, ${hostName}:${tab.path}` : '';
     const status = statusWord(tab.status());
     const hint = `${scope ? `${scope} / ` : ''}${title}${envText ? ` — ${envText}` : ''} — ${status}${where}`;
-    const extra = [
-      tab.modified() ? uiText('workspace.tab.modified') : '',
-      tab.readOnly() ? uiText('workspace.tab.readOnly') : '',
-    ]
-      .filter(Boolean)
-      .map((part) => `, ${part}`)
-      .join('');
+    const extra = modifiedSuffix(tab);
     titles.set(tab.id, {
       path,
       host: hostName,
       label,
       environment,
       deletedEnvironment: gone,
+      method: null,
       title,
       hint,
       aria: `${hint}${extra}`,
@@ -113,12 +121,63 @@ export function tabTitles(
   return titles;
 }
 
-/** "nginx.conf (vps), app.env (db-1)", at most five names, then "and N more". */
+function modifiedSuffix(tab: WorkspaceTab): string {
+  return [
+    tab.modified() ? uiText('workspace.tab.modified') : '',
+    tab.readOnly() ? uiText('workspace.tab.readOnly') : '',
+  ]
+    .filter(Boolean)
+    .map((part) => `, ${part}`)
+    .join('');
+}
+
+/** `{scope} / {path} / {method} {name} — {status}`; no environment, the header carries it. */
+function requestTitle(
+  tab: WorkspaceTab,
+  projects: readonly Project[],
+  nodes: readonly ConfigNode[],
+): TabTitle {
+  const node = nodes.find((n): n is RequestNode => n.id === tab.hostId && n.kind === 'request');
+  const name = node?.name ?? tab.label;
+  const path = node
+    ? ancestors(nodes, node.id)
+        .map((c) => c.name)
+        .join(' / ')
+    : '';
+  const project = node?.projectId ? projects.find((p) => p.id === node.projectId) : null;
+  const scope = !node
+    ? ''
+    : node.projectId
+      ? (project?.name ?? uiText('workspace.tab.unknownProject'))
+      : uiText('common.home');
+  const title = `${path ? `${path} / ` : ''}${name}`;
+  const status = statusWord(tab.status());
+  // The draft's method, what Send will use; the sidebar and cards show the saved one (spec S2).
+  const method = tab.request?.draft().method ?? node?.method ?? null;
+  const hint = `${scope ? `${scope} / ` : ''}${path ? `${path} / ` : ''}${method ? `${method} ` : ''}${name}${status ? ` — ${status}` : ''}`;
+  return {
+    path,
+    host: '',
+    label: name,
+    environment: null,
+    deletedEnvironment: null,
+    method,
+    title,
+    hint,
+    aria: `${hint}${modifiedSuffix(tab)}`,
+  };
+}
+
+/** "nginx.conf (vps), Get user (request)", at most five names, then "and N more". */
 export function unsavedNames(
   tabs: readonly WorkspaceTab[],
   hostName: (hostId: string) => string,
 ): string {
-  const names = tabs.map((t) => `${t.label} (${hostName(t.hostId)})`);
+  const names = tabs.map((t) =>
+    t.kind === 'request'
+      ? uiText('workspace.unsaved.request', { name: t.request?.name() ?? t.label })
+      : `${t.label} (${hostName(t.hostId)})`,
+  );
   const shown = names.slice(0, 5).join(', ');
   return names.length > 5
     ? uiText('workspace.unsaved.names', { shown, more: names.length - 5 })

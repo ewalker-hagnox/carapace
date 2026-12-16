@@ -26,12 +26,18 @@ const KINDS: readonly ItemKind[] = [
   'environment',
   'collection',
   'host',
+  'request',
   'variable',
   'key',
 ];
 
 /** Grammatical gender of each noun in French; English ignores it. */
-const FEMININE: ReadonlySet<ItemKind> = new Set<ItemKind>(['collection', 'variable', 'key']);
+const FEMININE: ReadonlySet<ItemKind> = new Set<ItemKind>([
+  'collection',
+  'request',
+  'variable',
+  'key',
+]);
 
 /** `ms`, `mp`, `fs` or `fp`: how a French participle agrees with a list of counted nouns. */
 function agreement(kinds: readonly ItemKind[], total: number): string {
@@ -48,6 +54,7 @@ export const KIND_ICONS: Readonly<Record<ItemKind, string>> = {
   environment: '@tui.layers',
   collection: '@tui.folder',
   host: '@tui.server',
+  request: '@tui.globe',
   variable: '@tui.variable',
   key: '@tui.key-round',
 };
@@ -188,6 +195,7 @@ function joinAnd(t: Translate, parts: readonly string[]): string {
 
 const SENTENCE_KINDS: readonly ItemKind[] = [
   'host',
+  'request',
   'collection',
   'project',
   'environment',
@@ -319,18 +327,37 @@ export function secretScopeName(t: Translate, entry: NeedsSecret): string {
   }
 }
 
-/** "db_pw (Payments) — used by 4 hosts" */
+/** "4 hosts and 2 requests"; zero parts left out. */
+function usesText(t: Translate, hosts: number, requests: number): string {
+  return joinAnd(
+    t,
+    [
+      hosts ? countOf(t, 'host', hosts) : '',
+      requests ? countOf(t, 'request', requests) : '',
+    ].filter(Boolean),
+  );
+}
+
+/** "db_pw (Payments) — used by 4 hosts", "… used by 4 hosts and 2 requests" */
 export function needsSecretLine(t: Translate, entry: NeedsSecret): string {
-  return t('dataTransfer.needsSecret.line', {
-    name: entry.name,
-    scope: secretScopeName(t, entry),
-    count: entry.hostCount,
-  });
+  const scope = secretScopeName(t, entry);
+  return entry.requestCount
+    ? t('dataTransfer.needsSecret.lineUses', {
+        name: entry.name,
+        scope,
+        uses: usesText(t, entry.hostCount, entry.requestCount),
+      })
+    : t('dataTransfer.needsSecret.line', { name: entry.name, scope, count: entry.hostCount });
 }
 
 export function undefinedLine(t: Translate, list: ImportPlan['undefinedVariables']): string {
   const parts = list.map((v) =>
-    t('dataTransfer.undefined.part', { name: v.name, count: v.hostCount }),
+    v.requestCount
+      ? t('dataTransfer.undefined.partUses', {
+          name: v.name,
+          uses: usesText(t, v.hostCount, v.requestCount),
+        })
+      : t('dataTransfer.undefined.part', { name: v.name, count: v.hostCount }),
   );
   return t('dataTransfer.undefined.line', { list: parts.join(', ') });
 }
@@ -547,6 +574,7 @@ export function exportCountsText(t: Translate, counts: DataCounts): string {
     ['environment', counts.environments],
     ['collection', counts.collections],
     ['host', counts.hosts],
+    ['request', counts.requests ?? 0],
     ['variable', counts.variables],
     ['key', counts.keys],
   ];

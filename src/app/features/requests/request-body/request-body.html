@@ -1,0 +1,110 @@
+@let current = body();
+<div class="head">
+  <tui-segmented
+    size="s"
+    data-testid="req-body-kind"
+    [activeItemIndex]="kindIndex()"
+    [attr.aria-label]="'requests.body.kindLabel' | transloco"
+  >
+    @for (kind of kinds; track kind) {
+      <label [attr.data-testid]="'req-body-kind-' + kind">
+        <input
+          type="radio"
+          name="body-kind"
+          [value]="kind"
+          [checked]="current.kind === kind"
+          (change)="setKind(kind)"
+        />
+        {{ 'requests.body.kind.' + kind | transloco }}
+      </label>
+    }
+  </tui-segmented>
+  @if (current.kind === 'json') {
+    <button
+      tuiButton
+      appearance="flat-grayscale"
+      size="xs"
+      type="button"
+      data-testid="req-body-format"
+      [disabled]="jsonLine() !== null || !text().trim()"
+      [tuiHint]="jsonLine() !== null ? ('requests.body.formatBlocked' | transloco) : null"
+      (click)="format()"
+    >
+      {{ 'requests.body.format' | transloco }}
+    </button>
+  }
+</div>
+
+@switch (current.kind) {
+  @case ('none') {
+    <p class="note" data-testid="req-body-none">{{ 'requests.body.none' | transloco }}</p>
+  }
+  @case ('form') {
+    <div class="rows">
+      <app-kv-table
+        kind="field"
+        [rows]="current.fields"
+        [layers]="doc().layers()"
+        [envName]="envName()"
+        (rowsChange)="setRows($event)"
+      />
+    </div>
+  }
+  @case ('multipart') {
+    <div class="rows">
+      <div tuiNotification appearance="neutral" size="s" data-testid="req-part-note">
+        {{ 'requests.body.filePartsLater' | transloco }}
+      </div>
+      <app-kv-table
+        kind="part"
+        [rows]="current.parts"
+        [layers]="doc().layers()"
+        [envName]="envName()"
+        (rowsChange)="setRows($event)"
+      />
+    </div>
+  }
+  @default {
+    @if (current.kind === 'raw') {
+      <label tuiLabel class="content-type">
+        {{ 'requests.body.contentType' | transloco }}
+        <tui-textfield tuiTextfieldSize="s" [tuiTextfieldCleaner]="false">
+          <input
+            tuiInput
+            class="mono"
+            autocomplete="off"
+            spellcheck="false"
+            data-testid="req-body-content-type"
+            [value]="current.contentType"
+            (input)="setContentType($any($event.target).value)"
+          />
+        </tui-textfield>
+      </label>
+    }
+    <app-code-frame
+      class="editor"
+      testId="req-body-editor"
+      [template]="true"
+      [text]="text()"
+      [language]="current.kind === 'json' ? 'json' : 'plain'"
+      [label]="'requests.body.editor' | transloco"
+      (textChange)="setText($event)"
+      (send)="send()"
+      (save)="save()"
+    />
+    <p class="note foot">
+      @if (jsonLine(); as line) {
+        <span data-testid="req-body-json-hint">{{
+          'requests.body.invalidJson' | transloco: { line }
+        }}</span>
+      }
+      <span class="size" [class._error]="tooLarge()" data-testid="req-body-size">
+        @if (tooLarge()) {
+          {{ 'requests.body.tooLarge' | transloco }}
+        } @else {
+          {{ size() }}
+        }
+      </span>
+    </p>
+  }
+}

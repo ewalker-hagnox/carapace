@@ -405,3 +405,61 @@ fn the_backup_holds_the_previous_bytes_and_restores_them() {
     assert_eq!(restored.nodes.len(), 3);
     assert_eq!(std::fs::read(dir.path().join("data.json")).unwrap(), before);
 }
+
+#[test]
+fn a_project_export_carries_the_globals_its_requests_use() {
+    use crate::config::model::{RequestDefinition, Row};
+    let a = tempfile::tempdir().unwrap();
+    let store = ConfigStore::new(a.path().to_path_buf());
+    let p = store.create_project("Api").unwrap();
+    store
+        .set_variables(
+            &VariableScope::Global,
+            &[
+                Variable {
+                    name: "base".into(),
+                    kind: VariableKind::Plain,
+                    value: Some("a.example".into()),
+                },
+                Variable {
+                    name: "off".into(),
+                    kind: VariableKind::Plain,
+                    value: Some("x".into()),
+                },
+                Variable {
+                    name: "unused".into(),
+                    kind: VariableKind::Plain,
+                    value: Some("y".into()),
+                },
+            ],
+        )
+        .unwrap();
+    let definition = RequestDefinition {
+        url: "https://${base}/".into(),
+        headers: vec![Row {
+            name: "X".into(),
+            value: "${off}".into(),
+            enabled: false,
+        }],
+        ..RequestDefinition::default()
+    };
+    store
+        .create_request(Some(&p.id), None, "r", Some(&definition))
+        .unwrap();
+    let cfg = store.snapshot().unwrap();
+    let scope = ExportScope::Project(p.id.clone());
+    let input = ExportInput {
+        scope: &scope,
+        include_shared: true,
+        home: None,
+        exported_at: String::new(),
+        app_version: "0",
+    };
+    let file = build(&cfg, &input).unwrap();
+    let names: Vec<&str> = file.variables.iter().map(|v| v.name.as_str()).collect();
+    assert_eq!(names, vec!["base", "off"]);
+    let c = counts(&file);
+    assert_eq!((c.hosts, c.requests), (0, 1));
+    let back = format::parse(&format::to_bytes(&file)).unwrap();
+    assert_eq!(back.nodes, file.nodes);
+}

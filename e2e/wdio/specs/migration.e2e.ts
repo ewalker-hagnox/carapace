@@ -41,7 +41,7 @@ describe('migration from a v2 config', () => {
     await saveConsentDefaults();
   });
 
-  it('splits the file into data.json (v4, no environments) and settings.toml, keeping a v2 backup', () => {
+  it('splits the file into data.json (v5, no environments) and settings.toml, keeping a v2 backup', () => {
     const backup = homeFile('config.json.v2.bak');
     expect(existsSync(backup)).toBe(true);
     const original = JSON.parse(readFileSync(backup, 'utf8'));
@@ -64,7 +64,7 @@ describe('migration from a v2 config', () => {
       'variables',
       'version',
     ]);
-    expect(migrated.version).toBe(4);
+    expect(migrated.version).toBe(5);
     expect(migrated.nodes.every((n: { kind: string }) => n.kind === 'host')).toBe(true);
     expect(migrated.nodes.length).toBe(6);
     for (const project of migrated.projects) {

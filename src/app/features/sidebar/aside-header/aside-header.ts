@@ -4,12 +4,13 @@ import { TuiButton, TuiDropdown, TuiHint, TuiInput, TuiTextfield } from '@taiga-
 import { TranslocoPipe } from '@jsverse/transloco';
 import { ConfigService } from '../../../core/ipc/config';
 import { HostLauncher } from '../../host-connection/host-launcher';
+import { RequestLauncher } from '../../requests/request-launcher';
 import { ancestors } from '../../project-tree/node-tree';
 import { NewMenu } from '../new-menu/new-menu';
 import { SidebarFilter } from '../sidebar-filter';
 import { SidebarState } from '../sidebar-state';
 
-/** Aside `<header>` content: the host filter and the New menu. */
+/** Aside `<header>` content: the filter of hosts and requests, and the New menu. */
 @Component({
   imports: [NewMenu, TranslocoPipe, TuiButton, TuiDropdown, TuiHint, TuiInput, TuiTextfield],
   selector: 'app-aside-header',
@@ -20,6 +21,7 @@ import { SidebarState } from '../sidebar-state';
 export class AsideHeader {
   private readonly config = inject(ConfigService);
   private readonly launcher = inject(HostLauncher);
+  private readonly requests = inject(RequestLauncher);
   private readonly state = inject(SidebarState);
   private readonly router = inject(Router);
   protected readonly filter = inject(SidebarFilter);
@@ -95,11 +97,15 @@ export class AsideHeader {
     if (!this.filter.active()) {
       return;
     }
-    const host = this.filter.firstMatch();
-    if (host) {
+    const match = this.filter.firstMatch();
+    if (match) {
       this.filter.clear();
-      this.state.expand(ancestors(this.config.nodes(), host.id).map((c) => c.id));
-      void this.launcher.openTerminal(host);
+      this.state.expand(ancestors(this.config.nodes(), match.id).map((c) => c.id));
+      if (match.kind === 'host') {
+        void this.launcher.openTerminal(match.host);
+      } else {
+        void this.requests.open(match.id);
+      }
       return;
     }
     const project = this.filter.visibleProjects()[0];

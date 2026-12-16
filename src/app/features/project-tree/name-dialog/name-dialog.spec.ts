@@ -53,6 +53,14 @@ describe('NameDialog', () => {
   it('prefills the initial name', async () => {
     const { el } = await setup('prod');
     expect(el.querySelector('input')!.value).toBe('prod');
+    expect(el.querySelector('[data-testid="name-location"]')).toBeNull();
+  });
+
+  it('shows where the new item goes', async () => {
+    const { el } = await setup('', { location: 'Payments / Users' });
+    expect(el.querySelector('[data-testid="name-location"]')?.textContent?.trim()).toBe(
+      'In: Payments / Users',
+    );
   });
 
   it('renders in French after a language switch', async () => {

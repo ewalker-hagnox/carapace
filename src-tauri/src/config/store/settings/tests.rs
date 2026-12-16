@@ -115,7 +115,7 @@ fn a_config_json_is_split_and_moved_aside() {
         .collect();
     keys.sort_unstable();
     assert_eq!(keys, ["keys", "nodes", "projects", "variables", "version"]);
-    assert_eq!(data["version"], 4);
+    assert_eq!(data["version"], 5);
     assert_eq!(data["projects"][0]["name"], "P");
     let toml = text(d.path(), SETTINGS_NAME);
     assert!(

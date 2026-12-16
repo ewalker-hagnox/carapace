@@ -26,7 +26,21 @@
         ></p>
       </hgroup>
       <aside tuiAccessories class="accessories">
-        @if (!empty() || !current) {
+        @if (onRequests()) {
+          @if (hasRequests()) {
+            <button
+              tuiButton
+              appearance="primary"
+              size="s"
+              iconStart="@tui.globe"
+              type="button"
+              data-testid="project-home-new-request"
+              (click)="newRequest()"
+            >
+              {{ 'requests.new' | transloco }}
+            </button>
+          }
+        } @else if (!empty() || !current) {
           <button
             tuiButton
             appearance="primary"
@@ -70,6 +84,9 @@
       >
         {{ 'projectHome.hosts' | transloco }}
       </a>
+      <a tuiTab routerLink="requests" routerLinkActive data-testid="project-tab-requests">
+        {{ 'requests.dashboard.tab' | transloco }}
+      </a>
       <a tuiTab routerLink="variables" routerLinkActive data-testid="project-tab-variables">
         {{ 'projectHome.variables' | transloco }}
       </a>
@@ -112,6 +129,16 @@
         {{ 'projectHome.menu.newCollection' | transloco }}
       </button>
     }
+    <button
+      tuiOption
+      type="button"
+      role="menuitem"
+      iconStart="@tui.globe"
+      data-testid="project-new-request"
+      (click)="newRequestFromMenu()"
+    >
+      {{ 'requests.new' | transloco }}
+    </button>
     <button
       tuiOption
       type="button"

@@ -19,9 +19,14 @@ import { uiText } from '../../shared/ui-text';
 const UNDO_DELAY = 5000;
 
 function failureLabel(node: ConfigNode): string {
-  return uiText(
-    node.kind === 'host' ? 'projectTree.move.hostFailed' : 'projectTree.move.collectionFailed',
-  );
+  switch (node.kind) {
+    case 'host':
+      return uiText('projectTree.move.hostFailed');
+    case 'request':
+      return uiText('requests.move.failed');
+    default:
+      return uiText('projectTree.move.collectionFailed');
+  }
 }
 
 /** "A host named "ui" already exists in Payments. Rename one of them first." */
@@ -32,7 +37,7 @@ export function conflictText(err: IpcError): string {
   });
 }
 
-/** Moves of hosts and collections: the Move to… dialog, drops in the sidebar and Undo. */
+/** Moves of hosts, requests and collections: the Move to… dialog, drops in the sidebar and Undo. */
 @Service()
 export class MoveActions {
   private readonly config = inject(ConfigService);
@@ -44,7 +49,8 @@ export class MoveActions {
     const { MoveDialog } = await import('./move-dialog/move-dialog');
     this.dialogs
       .open<void>(new PolymorpheusComponent(MoveDialog), {
-        label: uiText('projectTree.move.title', { name: node.name }),
+        // Dialog labels are rendered as HTML.
+        label: uiText('projectTree.move.title', { name: escapeHtml(node.name) }),
         size: 'm',
         data: {
           node,
@@ -59,7 +65,7 @@ export class MoveActions {
     return !sameContainer(node, target) && canMoveInto(this.config.nodes(), node, target);
   }
 
-  /** A drop in the sidebar: confirmed first when it leaves the scope. */
+  /** A drop in the sidebar: confirmed first when it takes hosts out of their scope. */
   async drop(node: ConfigNode, target: Container): Promise<void> {
     if (!this.canDrop(node, target)) {
       return;
@@ -71,7 +77,7 @@ export class MoveActions {
       node,
       target,
     );
-    if (warning) {
+    if (warning && !warning.info) {
       const confirmed = await firstValueFrom(
         this.dialogs.open<boolean>(TUI_CONFIRM, {
           label: warning.question,
@@ -98,6 +104,14 @@ export class MoveActions {
    */
   async move(node: ConfigNode, target: Container, inline: boolean): Promise<string | null> {
     const from: Container = { projectId: node.projectId, parentId: node.parentId };
+    const requestsOnly =
+      crossScopeWarning(
+        this.config.nodes(),
+        this.config.projects(),
+        this.config.variables(),
+        node,
+        target,
+      )?.info ?? false;
     try {
       const result = await this.config.moveNode(node.id, target.projectId, target.parentId);
       this.reveal(node.id);
@@ -112,8 +126,8 @@ export class MoveActions {
         destination: to,
         kind: node.kind,
       });
-      if (result.scopeChanged) {
-        this.alerts.open(text, { appearance: 'positive' }).subscribe();
+      if (result.scopeChanged && !requestsOnly) {
+        this.alerts.open(escapeHtml(text), { appearance: 'positive' }).subscribe();
       } else {
         void this.offerUndo(node, from, text);
       }
@@ -124,7 +138,10 @@ export class MoveActions {
           return conflictText(err);
         }
         this.alerts
-          .open(conflictText(err), { label: failureLabel(node), appearance: 'negative' })
+          .open(escapeHtml(conflictText(err)), {
+            label: failureLabel(node),
+            appearance: 'negative',
+          })
           .subscribe();
         return '';
       }

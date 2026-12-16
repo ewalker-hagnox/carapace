@@ -8,7 +8,7 @@
           type="text"
           autocomplete="off"
           aria-keyshortcuts="Control+F"
-          data-testid="hosts-search"
+          [attr.data-testid]="testPrefix() + '-search'"
           [placeholder]="placeholder() ?? ('dashboard.toolbar.search' | transloco)"
           [attr.aria-label]="placeholder() ?? ('dashboard.toolbar.search' | transloco)"
           [value]="query()"
@@ -18,37 +18,39 @@
       </tui-textfield>
     </fieldset>
     <fieldset>
-      <tui-segmented
-        size="s"
-        role="radiogroup"
-        [attr.aria-label]="'dashboard.toolbar.show' | transloco"
-        [activeItemIndex]="connectedOnly() ? 1 : 0"
-      >
-        <label>
-          <input
-            type="radio"
-            value="all"
-            data-testid="hosts-filter-all"
-            [name]="name"
-            [checked]="!connectedOnly()"
-            (change)="connectedOnly.set(false)"
-          />
-          {{ 'dashboard.toolbar.all' | transloco }}
-        </label>
-        <label>
-          <input
-            type="radio"
-            value="connected"
-            data-testid="hosts-filter-connected"
-            [name]="name"
-            [checked]="connectedOnly()"
-            (change)="connectedOnly.set(true)"
-          />
-          {{ 'dashboard.toolbar.connected' | transloco }}
-        </label>
-      </tui-segmented>
+      @if (connectedSwitch()) {
+        <tui-segmented
+          size="s"
+          role="radiogroup"
+          [attr.aria-label]="'dashboard.toolbar.show' | transloco"
+          [activeItemIndex]="connectedOnly() ? 1 : 0"
+        >
+          <label>
+            <input
+              type="radio"
+              value="all"
+              data-testid="hosts-filter-all"
+              [name]="name"
+              [checked]="!connectedOnly()"
+              (change)="connectedOnly.set(false)"
+            />
+            {{ 'dashboard.toolbar.all' | transloco }}
+          </label>
+          <label>
+            <input
+              type="radio"
+              value="connected"
+              data-testid="hosts-filter-connected"
+              [name]="name"
+              [checked]="connectedOnly()"
+              (change)="connectedOnly.set(true)"
+            />
+            {{ 'dashboard.toolbar.connected' | transloco }}
+          </label>
+        </tui-segmented>
+      }
       @if (count(); as count) {
-        <span role="status" data-testid="hosts-count">{{ count }}</span>
+        <span role="status" [attr.data-testid]="testPrefix() + '-count'">{{ count }}</span>
       }
     </fieldset>
   </form>

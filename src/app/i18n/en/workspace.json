@@ -39,6 +39,7 @@
   },
   "unsaved": {
     "names": "{more, plural, other {{shown} and # more}}",
+    "request": "{name} (request)",
     "closeTitle": "Close tabs with unsaved changes?",
     "closeContent": "Unsaved changes in {names}.",
     "closeYes": "Close without saving",

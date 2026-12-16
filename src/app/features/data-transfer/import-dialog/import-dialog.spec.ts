@@ -221,6 +221,7 @@ describe('ImportDialog', () => {
   describe('secrets sent to new servers', () => {
     const targets = [
       {
+        kind: 'host' as const,
         host: 'api-1',
         location: ['Payments'],
         environment: null,
@@ -229,6 +230,7 @@ describe('ImportDialog', () => {
         to: 'deploy@10.9.9.9:22',
       },
       {
+        kind: 'host' as const,
         host: 'web',
         location: ['Payments'],
         environment: 'Prod',

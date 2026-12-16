@@ -1,0 +1,49 @@
+@let list = headers();
+<tui-accordion size="s">
+  <button tuiAccordion type="button" data-testid="req-headers-auto">
+    {{ 'requests.headers.auto' | transloco: { count: list.length } }}
+  </button>
+  <tui-expand>
+    <ng-container *tuiItem>
+      <p class="note">{{ 'requests.headers.autoNote' | transloco }}</p>
+      <table tuiTable size="s" class="table">
+        <thead tuiThead>
+          <tr>
+            <th tuiTh class="col-name">{{ 'requests.response.headerName' | transloco }}</th>
+            <th tuiTh>{{ 'requests.response.headerValue' | transloco }}</th>
+          </tr>
+        </thead>
+        <tbody tuiTbody>
+          @for (h of list; track h.name) {
+            <tr
+              [attr.data-testid]="'req-header-auto-' + h.name"
+              [attr.data-overridden]="h.overridden"
+              [class._overridden]="h.overridden"
+            >
+              <td tuiTd class="mono">{{ h.name }}</td>
+              <td tuiTd>
+                <span class="cell">
+                  @if (h.value !== null) {
+                    <span class="mono value">{{ h.value }}</span>
+                  } @else {
+                    <span class="note">{{
+                      (h.hint === 'host'
+                        ? 'requests.headers.autoHost'
+                        : 'requests.headers.autoLength'
+                      ) | transloco
+                    }}</span>
+                  }
+                  @if (h.overridden) {
+                    <span tuiBadge appearance="neutral" size="s">{{
+                      'requests.headers.overridden' | transloco
+                    }}</span>
+                  }
+                </span>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </ng-container>
+  </tui-expand>
+</tui-accordion>

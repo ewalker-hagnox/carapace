@@ -13,10 +13,10 @@
   "newCollection": "新建集合",
   "importFile": "从文件导入",
   "actions": "主页操作",
-  "search": "搜索主机和项目",
+  "search": "搜索主机、请求和项目",
   "noMatch": {
-    "title": "没有与“{query}”匹配的主机或项目",
-    "text": "搜索范围包括主机名、地址和集合名。",
+    "title": "没有与“{query}”匹配的结果",
+    "text": "搜索范围包括主机名和请求名、地址、URL 和集合名。",
     "clear": "清除搜索"
   },
   "noneConnected": {

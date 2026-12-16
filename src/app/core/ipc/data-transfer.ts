@@ -8,7 +8,8 @@ export type DataScope =
   | { readonly kind: 'home' }
   | { readonly kind: 'project'; readonly projectId: string };
 
-export type ItemKind = 'project' | 'environment' | 'collection' | 'host' | 'variable' | 'key';
+export type ItemKind =
+  'project' | 'environment' | 'collection' | 'host' | 'request' | 'variable' | 'key';
 
 /** `duplicate` is "Keep both". */
 export type Strategy = 'merge' | 'replace' | 'duplicate';
@@ -20,6 +21,8 @@ export interface DataCounts {
   readonly environments: number;
   readonly collections: number;
   readonly hosts: number;
+  /** Absent from files and builds without HTTP requests. */
+  readonly requests?: number;
   /** Plain and secret, environment variables included. */
   readonly variables: number;
   readonly secretVariables: number;
@@ -63,10 +66,12 @@ export type PlanReason =
   | 'redirects_hosts';
 
 export interface PlanChange {
-  readonly field: 'name' | 'address' | 'location' | 'auth' | 'value' | 'kind';
+  readonly field:
+    'name' | 'address' | 'url' | 'method' | 'definition' | 'location' | 'auth' | 'value' | 'kind';
   /**
    * Plain data only (raw templates, plain values, paths), never a secret. An `AuthMethod` (with
-   * `${name}` references) when `field` is `auth`.
+   * `${name}` references) when `field` is `auth`. Empty for `definition` (query, headers, body,
+   * auth or settings of a request differ; the definition is not shown).
    */
   readonly from: string | AuthMethod;
   readonly to: string | AuthMethod;
@@ -111,16 +116,22 @@ export interface NeedsSecret {
   readonly scope: SecretScope;
   readonly name: string;
   readonly hostCount: number;
+  /** Requests using it; absent counts as none. */
+  readonly requestCount?: number;
 }
 
-/** A host whose secret variable would be sent to a target it does not reach today. */
+/**
+ * A host or a request whose secret variable would be sent to a target it does not reach today.
+ * For a request, `host` is its name and `from` / `to` are origins (`https://api.example.com`).
+ */
 export interface SecretTarget {
+  readonly kind: 'host' | 'request';
   readonly host: string;
   readonly location: readonly string[];
   /** The environment the connection is made under; null for none. */
   readonly environment: string | null;
   readonly variable: string;
-  /** `user@host:port` today; null for a new host. */
+  /** `user@host:port` (a request: its origin) today; null for a new item. */
   readonly from: string | null;
   readonly to: string;
 }
@@ -147,7 +158,11 @@ export interface ImportPlan {
   readonly secretValuesDeleted: number;
   readonly savedSecretHosts: number;
   readonly needsSecret: readonly NeedsSecret[];
-  readonly undefinedVariables: readonly { readonly name: string; readonly hostCount: number }[];
+  readonly undefinedVariables: readonly {
+    readonly name: string;
+    readonly hostCount: number;
+    readonly requestCount?: number;
+  }[];
   /** Per project the plan touches; projects without environments on either side are left out. */
   readonly environments: readonly EnvironmentRow[];
   /** Environments that disappear; the backend closes their connections. */
