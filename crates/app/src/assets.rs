@@ -16,10 +16,12 @@ icon_assets!(
         House,
         KeyRound,
         LayoutDashboard,
+        Plug,
         Server,
         SquareTerminal,
         SunMoon,
         TriangleAlert,
+        Unplug,
         Variable,
         X,
     ]

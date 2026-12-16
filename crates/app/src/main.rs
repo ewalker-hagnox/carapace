@@ -39,6 +39,7 @@ fn main() {
             i18n::init(cx);
             theme::init(cx);
             model::init(cx);
+            connect::init(cx);
             shell::init(cx);
             shell::open_main_window(cx);
         });

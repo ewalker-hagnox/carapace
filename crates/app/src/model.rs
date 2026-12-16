@@ -1,7 +1,7 @@
 //! The app-wide state views read: the configuration snapshot and the current scope (Home or a
 //! project). Views observe the [`AppModel`] entity and re-render when it notifies.
 
-use carapace_core::config::{ConfigFile, Node, Project};
+use carapace_core::config::{ConfigFile, Host, Node, Project};
 use carapace_core::error::CommandError;
 use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, Task};
 
@@ -118,5 +118,16 @@ impl AppModel {
 
     pub fn node(&self, id: &str) -> Option<&Node> {
         self.config.as_ref()?.nodes.iter().find(|n| n.id() == id)
+    }
+
+    pub fn host(&self, id: &str) -> Option<&Host> {
+        self.config.as_ref()?.host(id)
+    }
+
+    /// The environment a host connects under unless a screen picks one: its project's active
+    /// environment; none for a Home host or an unknown one.
+    pub fn active_environment(&self, host_id: &str) -> Option<String> {
+        let project_id = self.host(host_id)?.project_id.as_deref()?;
+        self.project(project_id)?.active_environment_id.clone()
     }
 }
