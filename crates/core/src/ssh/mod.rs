@@ -7,12 +7,12 @@ pub mod test_server;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_sftp;
 
-pub use ends::{ConnectionEnd, ConnectionEvent};
+pub use ends::{ConnectionEnd, ConnectionEvent, EndReason};
 pub use error::SshError;
 #[cfg(test)]
 pub use manager::MAX_EXTRAS;
 pub use manager::{
-    ChannelError, ConnectEvent, Connected, ConnectionInfo, Credential, Emit, HostIdentity,
-    HostTestResult, IsCurrent, Lease, RegisteredKey, SessionEnd, SessionRef, SshManager, Target,
-    TargetAuth, TestTicket, connection_id, split_connection_id,
+    ChannelError, ConnectEvent, ConnectState, Connected, ConnectionInfo, Credential, Emit,
+    HostIdentity, HostTestResult, IsCurrent, Lease, RegisteredKey, SessionEnd, SessionRef,
+    SshManager, Target, TargetAuth, TestTicket, connection_id, split_connection_id,
 };
