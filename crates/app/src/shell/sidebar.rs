@@ -32,8 +32,8 @@ impl Sidebar {
         let workspace = Workspace::global(cx);
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
-        let filter = cx
-            .new(|cx| InputState::new(window, cx).placeholder(t("sidebar.filter", "Filter hosts")));
+        let filter =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t("sidebar.filter", "Filter")));
         cx.subscribe(&filter, |this, input, event: &InputEvent, cx| {
             if let InputEvent::Change = event {
                 this.query = input.read(cx).value().trim().to_lowercase();
@@ -200,7 +200,7 @@ impl Render for Sidebar {
                         SidebarMenuItem::new(if self.query.is_empty() {
                             t("sidebar.emptyTree", "Nothing here yet")
                         } else {
-                            t("sidebar.noMatch", "No host matches")
+                            t("sidebar.noMatch", "Nothing matches")
                         })
                         .disable(true),
                     )

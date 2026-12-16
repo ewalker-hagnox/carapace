@@ -34,6 +34,7 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             cx.set_global(backend);
+            i18n::init(cx);
             theme::init(cx);
             model::init(cx);
             shell::init(cx);
