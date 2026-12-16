@@ -1,6 +1,7 @@
 pub mod analytics;
 pub mod config;
 pub mod data_transfer;
+pub mod error;
 pub mod external;
 pub mod files;
 pub mod fsutil;
@@ -9,6 +10,7 @@ pub mod keys;
 pub mod localfs;
 pub mod native_text;
 pub mod quit;
+pub mod resolve;
 pub mod secrets;
 pub mod sftp;
 pub mod ssh;

@@ -108,6 +108,18 @@ impl From<UpdateError> for CommandError {
     }
 }
 
+impl From<crate::data_transfer::format::ParseError> for CommandError {
+    fn from(e: crate::data_transfer::format::ParseError) -> Self {
+        Self::new(e.code(), e.text())
+    }
+}
+
+impl From<crate::external::EditError> for CommandError {
+    fn from(e: crate::external::EditError) -> Self {
+        Self::new(e.code(), e.text())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,7 +1,7 @@
 use serde::Serialize;
 
-use super::error::CommandError;
 use crate::config::{ConfigFile, ConfigStore, Environment, Host, HostInput, Project};
+use crate::error::CommandError;
 use crate::secrets::{KeyPassKey, SavedKey, SecretError, VarKey};
 use crate::ssh::{RegisteredKey, Target, TargetAuth};
 use crate::text::Text;
@@ -9,7 +9,7 @@ use crate::vars::{Layers, Level, Resolution, ResolvedAuth, ResolvedHost, SecretR
 
 type Res<T> = Result<T, CommandError>;
 
-pub(super) fn required(name: &str, value: &str) -> Res<()> {
+pub fn required(name: &str, value: &str) -> Res<()> {
     if value.trim().is_empty() {
         return Err(CommandError::new(
             "invalid_input",
@@ -24,7 +24,7 @@ fn not_found(what: &'static str) -> CommandError {
     crate::config::ConfigError::NotFound(what).into()
 }
 
-pub(super) struct Located<'a> {
+pub struct Located<'a> {
     pub config: &'a ConfigFile,
     pub project: Option<&'a Project>,
     pub environment: Option<&'a Environment>,
@@ -42,7 +42,7 @@ impl Located<'_> {
 
 /// The environment `environment_id` of `project` only: an id of another project's environment
 /// is `not_found`, never resolved there. Home (`project` None) has no environments.
-pub(super) fn environment_in<'a>(
+pub fn environment_in<'a>(
     project: Option<&'a Project>,
     environment_id: Option<&str>,
 ) -> Res<Option<&'a Environment>> {
@@ -67,7 +67,7 @@ pub(super) fn environment_in<'a>(
 
 /// Finds the host by id and derives its scope from the host itself; `environment_id` must be
 /// an environment of that scope.
-pub(super) fn locate<'a>(
+pub fn locate<'a>(
     config: &'a ConfigFile,
     host_id: &str,
     environment_id: Option<&str>,
@@ -87,7 +87,7 @@ pub(super) fn locate<'a>(
     })
 }
 
-pub(super) fn var_key(level: &Level, name: &str) -> Result<VarKey, SecretError> {
+pub fn var_key(level: &Level, name: &str) -> Result<VarKey, SecretError> {
     match level {
         Level::Global => VarKey::global(name),
         Level::Project(id) => VarKey::project(id, name),
@@ -102,7 +102,7 @@ fn secret_key(r: Option<SecretRef>) -> Result<Option<VarKey>, SecretError> {
 /// Registered keys with a remembered passphrase are not known here (the keychain is read at
 /// connect time); every encrypted registered key is a candidate, matched by fingerprint
 /// against the key file the connect actually reads.
-pub(super) fn registered_keys(config: &ConfigFile) -> Vec<RegisteredKey> {
+pub fn registered_keys(config: &ConfigFile) -> Vec<RegisteredKey> {
     config
         .keys
         .iter()
@@ -125,11 +125,7 @@ struct Scope<'a> {
 
 /// Resolves the host under `environment_id` into a connect target. Fails with
 /// `missing_variables` or `invalid_input` before any network call.
-pub(super) fn target(
-    store: &ConfigStore,
-    host_id: &str,
-    environment_id: Option<&str>,
-) -> Res<Target> {
+pub fn target(store: &ConfigStore, host_id: &str, environment_id: Option<&str>) -> Res<Target> {
     let config = store.snapshot()?;
     let at = locate(&config, host_id, environment_id)?;
     let resolved = at.resolution().complete()?;
@@ -150,7 +146,7 @@ pub(super) fn target(
 /// (an environment of that project), with the same rules as a saved host. Only with `host_id`
 /// (a host of that same scope) is its saved connection secret for that environment a
 /// candidate.
-pub(super) fn draft_target(
+pub fn draft_target(
     store: &ConfigStore,
     draft: &HostInput,
     project_id: Option<&str>,
@@ -267,11 +263,7 @@ impl From<Resolution> for ResolvedView {
     }
 }
 
-pub(super) fn view(
-    store: &ConfigStore,
-    host_id: &str,
-    environment_id: Option<&str>,
-) -> Res<ResolvedView> {
+pub fn view(store: &ConfigStore, host_id: &str, environment_id: Option<&str>) -> Res<ResolvedView> {
     let config = store.snapshot()?;
     Ok(locate(&config, host_id, environment_id)?
         .resolution()

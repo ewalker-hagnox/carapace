@@ -13,7 +13,7 @@ use super::secrets::environment_ids;
 use super::ssh::{close_environment, close_hosts};
 use crate::config::{ConfigError, ConfigFile, ConfigStore, Node, Variable, VariableKind};
 use crate::data_transfer::export::{self, Counts, ExportInput, ExportScope};
-use crate::data_transfer::format::{self, DataFile, FileScope, ParseError};
+use crate::data_transfer::format::{self, DataFile, FileScope};
 use crate::data_transfer::pending::{AppliedState, Pending, PendingImports};
 use crate::data_transfer::plan::{
     Connections, ImportPlan, KeyProbe, KeychainWork, NeedsSecret, PlanItem, Renamed, Row, Strategy,
@@ -110,12 +110,6 @@ fn expired() -> CommandError {
             "This preview expired. Choose the file again."
         ),
     )
-}
-
-impl From<ParseError> for CommandError {
-    fn from(e: ParseError) -> Self {
-        Self::new(e.code(), e.text())
-    }
 }
 
 fn missing_folder() -> CommandError {

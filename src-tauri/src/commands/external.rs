@@ -9,23 +9,16 @@ use super::error::CommandError;
 use super::keys::pick;
 use crate::config::{self, ConfigFile, ConfigStore, EditorMode, ExternalEditor, Node};
 use crate::external::{
-    Choice, EditError, EditEvent, EditedFile, ExternalEdits, OpenRequest, Opener, check_app,
+    Choice, EditEvent, EditedFile, ExternalEdits, OpenRequest, Opener, check_app,
 };
 use crate::files::MAX_PATH_BYTES;
 use crate::keys::PickerGuard;
 use crate::native_text::{self, NativeText};
-use crate::text::Localized;
 
 type Res<T> = Result<T, CommandError>;
 
 const MAX_ID_CHARS: usize = 64;
 const MAX_APP_PATH_CHARS: usize = 4096;
-
-impl From<EditError> for CommandError {
-    fn from(e: EditError) -> Self {
-        Self::new(e.code(), e.text())
-    }
-}
 
 fn required(name: &str, value: &str) -> Res<()> {
     if value.trim().is_empty() || value.chars().count() > MAX_ID_CHARS {

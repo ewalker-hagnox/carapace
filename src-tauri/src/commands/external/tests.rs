@@ -1,6 +1,7 @@
 use super::*;
 use crate::config::Host;
 use crate::config::model::{AuthMethod, Collection};
+use crate::external::EditError;
 
 #[test]
 fn edit_errors_map_to_stable_codes_without_local_paths() {
