@@ -77,7 +77,7 @@ impl Shell {
         Self {
             sidebar: cx.new(|cx| Sidebar::new(window, cx)),
             title_bar: cx.new(|cx| title_bar::AppTitleBar::new(window, cx)),
-            home: cx.new(|cx| home::HomePage::new(cx)),
+            home: cx.new(home::HomePage::new),
             model,
             workspace,
         }
@@ -114,14 +114,15 @@ impl Shell {
         self.sidebar.update(cx, |s, cx| s.focus_filter(window, cx));
     }
 
-    fn render_page(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn render_page(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let workspace = self.workspace.read(cx);
         if let Some(view) = workspace.active_view() {
             return view.into_any_element();
         }
         match &workspace.route {
             Route::Home | Route::Project(_) => self.home.clone().into_any_element(),
-            Route::GlobalVariables | Route::Keys | Route::Settings => {
+            Route::Settings => crate::settings::page(window, cx).into_any_element(),
+            Route::GlobalVariables | Route::Keys => {
                 home::placeholder(&workspace.route).into_any_element()
             }
         }
@@ -129,9 +130,9 @@ impl Shell {
 }
 
 impl Render for Shell {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _ = &self.model;
-        let page = self.render_page(cx);
+        let page = self.render_page(window, cx);
         let theme = cx.theme();
         div()
             .id("shell")

@@ -7,6 +7,7 @@ mod connect;
 mod files;
 mod i18n;
 mod model;
+mod settings;
 mod shell;
 mod terminal;
 mod theme;
@@ -34,6 +35,7 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             cx.set_global(backend);
+            settings::init(cx);
             i18n::init(cx);
             theme::init(cx);
             model::init(cx);

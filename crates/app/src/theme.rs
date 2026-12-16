@@ -37,9 +37,9 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
 }
 
 /// Switches the theme and saves the choice. A failed save keeps the new theme for this run.
-pub fn set(choice: Choice, window: &mut Window, cx: &mut App) {
+pub fn set(choice: Choice, window: Option<&mut Window>, cx: &mut App) {
     cx.set_global(ThemeChoice(choice));
-    apply(Some(window), cx);
+    apply(window, cx);
     let store = cx.backend().store.clone();
     let patch = SettingsPatch {
         theme: Some(choice),

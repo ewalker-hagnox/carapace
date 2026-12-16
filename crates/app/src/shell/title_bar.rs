@@ -128,7 +128,7 @@ impl Render for AppTitleBar {
                                     PopupMenuItem::new(label)
                                         .checked(choice == current)
                                         .on_click(move |_, window, cx| {
-                                            theme::set(choice, window, cx)
+                                            theme::set(choice, Some(window), cx)
                                         }),
                                 )
                             })
