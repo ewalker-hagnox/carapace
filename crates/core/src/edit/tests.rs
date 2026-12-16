@@ -4,6 +4,7 @@ use secrecy::ExposeSecret;
 
 use super::*;
 use crate::config::model::AuthMethod;
+use crate::resolve::{self, ResolvedView};
 use crate::secrets::{MAX_SECRET_UTF16_UNITS, MemoryBackend, SavedKey, SecretKind};
 
 struct World {
@@ -576,9 +577,9 @@ fn version_1_keychain_entries_are_cleaned_up_once() {
     }
     w.mem.put_raw("var/global/keep", "x");
     let _ = w.store.snapshot();
-    super::super::secrets::forget_legacy(&w.store, &w.secrets);
+    crate::keychain::forget_legacy(&w.store, &w.secrets);
     assert_eq!(w.mem.accounts(), vec!["var/global/keep".to_string()]);
-    super::super::secrets::forget_legacy(&w.store, &w.secrets);
+    crate::keychain::forget_legacy(&w.store, &w.secrets);
     assert!(w.dir.path().join("config.json.v1.bak").exists());
 }
 
@@ -1082,11 +1083,11 @@ mod analytics_events {
         let w = world();
         let a = Analytics::granted_for_tests();
         let p = w.store.create_project("Secret project").unwrap().id;
-        create_host_in(&w.store, &a, Some(p), None, &host_input("prod-db")).unwrap();
+        create_host_in(&w.store, Some(&a), Some(&p), None, &host_input("prod-db")).unwrap();
         let mut agent = host_input("other");
         agent.auth = AuthMethod::Agent;
-        create_host_in(&w.store, &a, None, None, &agent).unwrap();
-        assert!(create_host_in(&w.store, &a, None, None, &agent).is_err());
+        create_host_in(&w.store, Some(&a), None, None, &agent).unwrap();
+        assert!(create_host_in(&w.store, Some(&a), None, None, &agent).is_err());
         assert_eq!(
             a.recorded(),
             [
@@ -1102,11 +1103,18 @@ mod analytics_events {
         let a = Analytics::granted_for_tests();
         let p = w.store.create_project("p").unwrap().id;
         let vars = (0..7).map(|i| plain(&format!("v{i}"), "x")).collect();
-        set_variables_in(&w.store, &w.secrets, &a, &VariableScope::Global, vars).unwrap();
+        set_variables_in(&w.store, &w.secrets, Some(&a), &VariableScope::Global, vars).unwrap();
         let project = VariableScope::Project { project_id: p };
-        set_variables_in(&w.store, &w.secrets, &a, &project, vec![]).unwrap();
+        set_variables_in(&w.store, &w.secrets, Some(&a), &project, vec![]).unwrap();
         assert!(
-            set_variables_in(&w.store, &w.secrets, &a, &project, vec![plain("1bad", "x")]).is_err()
+            set_variables_in(
+                &w.store,
+                &w.secrets,
+                Some(&a),
+                &project,
+                vec![plain("1bad", "x")]
+            )
+            .is_err()
         );
         assert_eq!(
             a.recorded(),

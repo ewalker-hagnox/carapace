@@ -1,6 +1,7 @@
 pub mod analytics;
 pub mod config;
 pub mod data_transfer;
+pub mod edit;
 pub mod error;
 pub mod external;
 pub mod files;
