@@ -151,7 +151,7 @@ npm run tauri dev      # run the app in development
 npm run tauri build    # build the app and its installers
 ```
 
-Bundles are written under `src-tauri/target/release/bundle/`: `nsis/` and `msi/` on Windows, `dmg/` and `macos/` on macOS, `appimage/`, `deb/` and `rpm/` on Linux.
+Bundles are written under `target/release/bundle/`: `nsis/` and `msi/` on Windows, `dmg/` and `macos/` on macOS, `appimage/`, `deb/` and `rpm/` on Linux.
 
 ## Development
 
@@ -160,10 +160,9 @@ npx ng test --watch=false                   # frontend tests
 npm run lint                                # frontend lint
 npx prettier --check src                    # formatting
 
-cd src-tauri
-cargo test
-cargo clippy --all-targets -- -D warnings
-cargo fmt --check
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all --check
 ```
 
 CI runs the Rust checks on Windows, macOS and Linux. End-to-end tests run against a disposable OpenSSH server in Docker; see [e2e/README.md](e2e/README.md). The end-to-end UI tests run on Windows only.

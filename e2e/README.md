@@ -6,7 +6,6 @@ Requirements: Docker, Node, and `ssh-keygen` (OpenSSH client) on the PATH.
 
 ```
 node e2e/sshd/setup.mjs up                # fresh keys + password in e2e/.work/, build, start, wait for the port
-cd src-tauri
 CARAPACE_E2E=1 cargo test e2e_tests       # PowerShell: $env:CARAPACE_E2E=1
 node e2e/sshd/setup.mjs rotate-host-key   # regenerate the server host keys and restart sshd
 node e2e/sshd/setup.mjs down              # stop and remove the container

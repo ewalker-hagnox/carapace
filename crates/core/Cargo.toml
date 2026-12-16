@@ -1,0 +1,61 @@
+[package]
+name = "carapace-core"
+version = "0.3.0"
+description = "Carapace backend: SSH, SFTP, transfers, keys, secrets, config, HTTP"
+license = "MIT"
+repository = "https://github.com/tbounsiar/carapace"
+authors = ["Tahar BOUNSIAR"]
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[dependencies]
+data-encoding = "2"
+flate2 = "1"
+getrandom = { version = "0.4.3", features = ["sys_rng"] }
+hmac = "0.13"
+http-body-util = "0.1"
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+keyring = "4.2.0"
+log = "0.4"
+notify = "8.2.1"
+open = { version = "5.4.5", features = ["shellexecute-on-windows"] }
+os_info = { version = "3.15.0", default-features = false }
+russh = { version = "0.65.0", default-features = false, features = ["ring", "rsa", "flate2"] }
+russh-sftp = "3.0.1"
+rustls-platform-verifier = "0.7"
+secrecy = { version = "0.10.3", features = ["serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha1 = "0.11"
+sha2 = "0.11.1"
+sys-locale = "0.3.2"
+tempfile = { version = "3.27.0", optional = true }
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["rt", "time", "sync", "macros", "fs", "net", "io-util"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+toml_edit = "0.25.18"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+url = "2"
+uuid = { version = "1.29.0", features = ["v4", "serde"] }
+zeroize = "1.9.1"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_UI_Shell", "Win32_System_SystemInformation", "Win32_System_Com"] }
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.191"
+
+[dev-dependencies]
+rand = "0.10"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["test-util"] }
+toml = "1.2.0"
+
+[features]
+# Test helpers (in-process SSH server, memory keychain...) for the app crates' own tests.
+test-support = ["dep:tempfile"]
+# Debug end-to-end builds only: the data file pickers return CARAPACE_E2E_PICKED_FILE.
+e2e-pickers = []

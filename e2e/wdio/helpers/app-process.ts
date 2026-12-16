@@ -1,16 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 
-export const application = resolve(
-  __dirname,
-  '..',
-  '..',
-  '..',
-  'src-tauri',
-  'target',
-  'debug',
-  'carapace.exe',
-);
+export const application = resolve(__dirname, '..', '..', '..', 'target', 'debug', 'carapace.exe');
 
 /** Running instances of the e2e binary only, never another Carapace install. */
 export function appPids(): number[] {

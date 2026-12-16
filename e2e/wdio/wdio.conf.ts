@@ -145,7 +145,7 @@ function seedExternalEditor(): void {
 /** A v2 config (the backend fixture) plus a host reaching the e2e sshd, for the migration spec. */
 function seedV2Config(): void {
   if (!homeDir()) return;
-  const fixture = resolve(root, 'src-tauri', 'tests', 'fixtures', 'config-v2.json');
+  const fixture = resolve(root, 'crates', 'core', 'tests', 'fixtures', 'config-v2.json');
   const config = JSON.parse(readFileSync(fixture, 'utf8'));
   const website = config.projects.find((p: { name: string }) => p.name === 'Website');
   website.hosts.push({

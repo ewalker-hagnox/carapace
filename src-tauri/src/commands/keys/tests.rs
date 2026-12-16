@@ -716,3 +716,9 @@ async fn key_events_carry_the_type_and_folder_choice_only() {
         ]
     );
 }
+
+#[test]
+fn key_errors_keep_their_text_key() {
+    let e = CommandError::from(crate::keys::KeyError::InvalidPassphrase);
+    assert_eq!(e.key, Some("errors.keys.invalidPassphrase"));
+}

@@ -25,10 +25,9 @@ npx ng test --watch=false
 npm run lint
 npx prettier --check src e2e
 
-cd src-tauri
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 ```
 
 End-to-end tests need Docker; see [e2e/README.md](e2e/README.md).

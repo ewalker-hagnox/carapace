@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tauri::ipc::Channel;
+use tauri::utils::config::BundleType;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -13,8 +14,8 @@ use crate::quit::{ExitState, QuitGuard};
 use crate::transfer::TransferManager;
 use crate::updates::{
     Begin, CHECK_INTERVAL, CHECK_TIMEOUT, FIRST_CHECK_DELAY, Meter, OpenWork, Prefs, Progress,
-    Stage, UpdateError, UpdateEvent, UpdateInfo, UpdateState, Updates, classify, install_error,
-    install_kind, is_plain_version, may_apply, release_notes_url,
+    Stage, UpdateError, UpdateEvent, UpdateInfo, UpdateState, Updates, install_error, install_kind,
+    is_plain_version, may_apply, release_notes_url,
 };
 
 type Res<T> = Result<T, CommandError>;
@@ -22,7 +23,35 @@ pub type AppUpdates = Updates<Update>;
 
 pub fn app_updates(version: &str) -> AppUpdates {
     let bundle = tauri::utils::platform::bundle_type();
-    Updates::new(version, install_kind(bundle, cfg!(debug_assertions)))
+    Updates::new(
+        version,
+        install_kind(self_replacing(bundle), cfg!(debug_assertions)),
+    )
+}
+
+/// Bundles whose installer the plugin can replace by itself.
+fn self_replacing(bundle: Option<BundleType>) -> bool {
+    matches!(
+        bundle,
+        Some(BundleType::Nsis | BundleType::Msi | BundleType::App | BundleType::AppImage)
+    )
+}
+
+/// Signature and signed-version failures are always `Signature`, whatever the step, so a
+/// tampered or mis-signed release is never reported as a network hiccup.
+fn classify(e: &tauri_plugin_updater::Error, stage: Stage) -> UpdateError {
+    use tauri_plugin_updater::Error as E;
+    match e {
+        E::Minisign(_)
+        | E::Base64(_)
+        | E::SignatureUtf8(_)
+        | E::SignedVersionMismatch { .. }
+        | E::MissingSignedVersion => UpdateError::Signature,
+        _ if stage == Stage::Install => UpdateError::InstallFailed,
+        E::Reqwest(r) if r.is_decode() => UpdateError::Unavailable,
+        E::Reqwest(_) | E::Io(_) => UpdateError::Network,
+        _ => UpdateError::Unavailable,
+    }
 }
 
 fn prefs(store: &ConfigStore) -> Prefs {
