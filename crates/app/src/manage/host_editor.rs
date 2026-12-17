@@ -270,6 +270,7 @@ impl HostEditor {
         }
         let ask = || Some(t("projectTree.hostDialog.ask", "Ask when connecting"));
         let name = text_input(draft.name, None, window, cx);
+        name.update(cx, |input, cx| input.focus(window, cx));
         let hostname = text_input(draft.hostname, None, window, cx);
         let port = text_input(draft.port, None, window, cx);
         let username = text_input(draft.username, None, window, cx);
