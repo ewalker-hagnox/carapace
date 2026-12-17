@@ -78,7 +78,7 @@ impl AnalyticsChoices {
         }
     }
 
-    fn set(&mut self, category: Category, on: bool) {
+    pub fn set(&mut self, category: Category, on: bool) {
         match category {
             Category::Launch => self.launch = on,
             Category::Features => self.features = on,

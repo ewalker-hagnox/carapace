@@ -25,6 +25,14 @@ pub fn init(cx: &mut App) {
     cx.set_global(Saved(settings));
 }
 
+/// Reads `settings.toml` again after a change made outside [`update`], and redraws.
+pub fn reload(cx: &mut App) {
+    if let Ok(settings) = cx.backend().store.settings() {
+        cx.set_global(Saved(settings));
+    }
+    cx.refresh_windows();
+}
+
 pub fn get(cx: &App) -> &Settings {
     &cx.global::<Saved>().0
 }

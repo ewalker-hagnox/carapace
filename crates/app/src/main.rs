@@ -1,8 +1,10 @@
 // Release builds open no console window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod analytics;
 mod assets;
 mod backend;
+use backend::BackendExt as _;
 mod connect;
 mod files;
 mod i18n;
@@ -12,6 +14,7 @@ mod settings;
 mod shell;
 mod terminal;
 mod theme;
+mod updates;
 mod ui;
 
 fn main() {
@@ -44,6 +47,20 @@ fn main() {
             shell::init(cx);
             terminal::init(cx);
             files::init(cx);
+            updates::init(cx);
+            cx.backend().start_background();
+            cx.on_app_quit(|cx| {
+                cx.backend().exit_tasks();
+                async {}
+            })
+            .detach();
+            // Asked once the main window is up, never stacked on its first render.
+            cx.observe_new::<shell::Shell>(|_, window, cx| {
+                if let Some(window) = window {
+                    window.defer(cx, |window, cx| analytics::init(window, cx));
+                }
+            })
+            .detach();
             shell::open_main_window(cx);
         });
 }
