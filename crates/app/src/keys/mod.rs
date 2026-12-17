@@ -396,6 +396,8 @@ impl KeysPage {
     fn badges(key: &KeyView, cx: &App) -> impl IntoElement {
         let danger = cx.theme().danger;
         h_flex()
+            .w_full()
+            .min_w_0()
             .gap_1()
             .flex_wrap()
             .when(key.key.encrypted, |d| {
@@ -431,12 +433,21 @@ impl KeysPage {
             })
             .when_some(key.warning.as_ref(), |d, warning| {
                 d.child(
+                    // A full line of its own so a long warning wraps inside the cell.
                     h_flex()
+                        .w_full()
+                        .min_w_0()
+                        .items_start()
                         .gap_1()
                         .text_xs()
                         .text_color(danger)
-                        .child(Icon::new(IconName::TriangleAlert).small())
-                        .child(error_text(&CommandError::new("warning", warning.clone()))),
+                        .child(Icon::new(IconName::TriangleAlert).small().flex_none())
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(error_text(&CommandError::new("warning", warning.clone()))),
+                        ),
                 )
             })
     }

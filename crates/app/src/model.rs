@@ -1,8 +1,10 @@
 //! The app-wide state views read: the configuration snapshot and the current scope (Home or a
 //! project). Views observe the [`AppModel`] entity and re-render when it notifies.
 
+use carapace_core::config::model::AuthMethod;
 use carapace_core::config::{ConfigFile, Host, Node, Project};
 use carapace_core::error::CommandError;
+use carapace_core::vars::{Layers, resolve_host};
 use gpui_kit::{App, AppContext, Context, Entity, EventEmitter, Global, Task};
 
 use crate::backend::BackendExt;
@@ -129,5 +131,111 @@ impl AppModel {
     pub fn active_environment(&self, host_id: &str) -> Option<String> {
         let project_id = self.host(host_id)?.project_id.as_deref()?;
         self.project(project_id)?.active_environment_id.clone()
+    }
+
+    /// The address fields of `host` resolved with its scope's variables and its project's active
+    /// environment, as `user@host:port`. Authentication is left out: a missing secret does not
+    /// hide the address.
+    pub fn address(&self, host: &Host) -> Address {
+        let Some(config) = self.config.as_ref() else {
+            return Address::Invalid;
+        };
+        let project = host.project_id.as_deref().and_then(|p| config.project(p));
+        let environment = project.and_then(|p| p.environment(p.active_environment_id.as_deref()?));
+        let host = Host {
+            auth: AuthMethod::Agent,
+            ..host.clone()
+        };
+        let r = resolve_host(&host, Layers::of(config, project, environment));
+        if !r.missing.is_empty() {
+            return Address::Missing(r.missing);
+        }
+        match (r.username, r.hostname, r.port) {
+            (Some(user), Some(hostname), Some(port)) if r.errors.is_empty() => Address::Resolved {
+                user,
+                hostname,
+                port,
+            },
+            _ => Address::Invalid,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Address {
+    Resolved {
+        user: String,
+        hostname: String,
+        port: u16,
+    },
+    /// The variables no layer defines, by name.
+    Missing(Vec<String>),
+    Invalid,
+}
+
+#[cfg(test)]
+mod tests {
+    use carapace_core::config::model::AuthMethod;
+    use carapace_core::config::{ConfigFile, Host};
+    use gpui_kit::Task;
+
+    use super::{Address, AppModel, Scope};
+
+    fn model() -> AppModel {
+        let config: ConfigFile = serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "variables": [{ "name": "user", "kind": "plain", "value": "deploy" }],
+            "projects": [{
+                "id": "p",
+                "name": "Shop",
+                "variables": [{ "name": "domain", "kind": "plain", "value": "shop.test" }],
+                "environments": [{
+                    "id": "dev",
+                    "name": "Dev",
+                    "kind": "development",
+                    "variables": [{ "name": "domain", "kind": "plain", "value": "dev.shop.test" }]
+                }],
+                "activeEnvironmentId": "dev"
+            }]
+        }))
+        .unwrap();
+        AppModel {
+            config: Some(config),
+            load_error: None,
+            scope: Scope::Home,
+            load: Task::ready(()),
+        }
+    }
+
+    fn host(project: Option<&str>, hostname: &str) -> Host {
+        Host {
+            id: "h".into(),
+            name: "web".into(),
+            project_id: project.map(Into::into),
+            parent_id: None,
+            hostname: hostname.into(),
+            port: "2222".into(),
+            username: "${user}".into(),
+            auth: AuthMethod::Password {
+                password: Some("${missing_secret}".into()),
+            },
+        }
+    }
+
+    #[test]
+    fn an_address_uses_the_active_environment_and_ignores_authentication() {
+        let model = model();
+        assert_eq!(
+            model.address(&host(Some("p"), "web.${domain}")),
+            Address::Resolved {
+                user: "deploy".into(),
+                hostname: "web.dev.shop.test".into(),
+                port: 2222,
+            }
+        );
+        assert_eq!(
+            model.address(&host(None, "web.${domain}")),
+            Address::Missing(vec!["domain".into()])
+        );
     }
 }

@@ -8,7 +8,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyView, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Window, div,
@@ -244,7 +244,7 @@ impl ProjectPage {
             };
             let tab = Tab::new().label(label);
             tabs = tabs.child(if *kind == EnvironmentKind::Production {
-                tab.icon(IconName::TriangleAlert)
+                tab.prefix(Icon::new(IconName::TriangleAlert).small())
             } else {
                 tab
             });

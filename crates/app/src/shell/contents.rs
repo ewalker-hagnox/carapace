@@ -16,7 +16,7 @@ use super::workspace::{Route, Workspace};
 use crate::connect;
 use crate::i18n::{t, tf};
 use crate::manage;
-use crate::model::AppModel;
+use crate::model::{Address, AppModel};
 use crate::ui::{DotStatus, HostCard, RequestCard};
 
 /// Which cards show.
@@ -146,18 +146,31 @@ pub fn descendants<'a>(
         .collect()
 }
 
-fn address(host: &Host) -> String {
-    let user = if host.username.is_empty() {
+/// The resolved address when the variables allow it, else the fields as typed.
+fn address(host: &Host, cx: &App) -> String {
+    let (user, hostname, port) = match AppModel::global(cx).read(cx).address(host) {
+        Address::Resolved {
+            user,
+            hostname,
+            port,
+        } => (user, hostname, port.to_string()),
+        _ => (
+            host.username.clone(),
+            host.hostname.clone(),
+            host.port.clone(),
+        ),
+    };
+    let user = if user.is_empty() {
         String::new()
     } else {
-        format!("{}@", host.username)
+        format!("{user}@")
     };
-    let port = if host.port.is_empty() || host.port == "22" {
+    let port = if port.is_empty() || port == "22" {
         String::new()
     } else {
-        format!(":{}", host.port)
+        format!(":{port}")
     };
-    format!("{user}{}{port}", host.hostname)
+    format!("{user}{hostname}{port}")
 }
 
 fn auth_label(auth: &AuthMethod) -> SharedString {
@@ -175,7 +188,7 @@ fn host_card(host: &Host, cx: &App) -> AnyElement {
     let card = HostCard::new(
         SharedString::from(format!("card-{}", host.id)),
         host.name.clone(),
-        address(host),
+        address(host, cx),
     )
     .w(px(300.))
     .status(status.dot, status.word.clone())

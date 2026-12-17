@@ -139,7 +139,12 @@ impl Sidebar {
         cx: &App,
     ) -> Vec<SidebarMenuItem> {
         let project = model.scope.project_id();
-        let route = &self.workspace.read(cx).route;
+        let workspace = self.workspace.read(cx);
+        let route = &workspace.route;
+        let open_tab = workspace
+            .active
+            .and_then(|i| workspace.tabs.get(i))
+            .map(|t| t.key.clone());
         model
             .children(project, parent)
             .filter(|node| Self::holds(model, node, self.show) && self.matches(model, node))
@@ -207,7 +212,7 @@ impl Sidebar {
                             .id(SharedString::from(format!("node-{id}")))
                             .suffix(move |_, _| drop_layer(drag.clone()))
                             .icon(IconName::Globe)
-                            .active(self.selected.as_deref() == Some(id.as_str()))
+                            .active(open_tab.as_ref() == Some(&crate::http::tab_key(&id)))
                             .on_click(move |event, window, cx| {
                                 select(event, window, cx);
                                 crate::http::open(open.clone(), window, cx);

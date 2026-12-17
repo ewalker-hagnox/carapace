@@ -392,24 +392,27 @@ impl VariablesEditor {
                     .items_center()
                     .child(div().w_48().child(Input::new(&row.name).small()))
                     .child(
-                        RadioGroup::horizontal(("variable-kind", id))
-                            .child(
-                                Radio::new(("plain", id))
-                                    .label(t("variables.editor.kinds.plain", "Plain")),
-                            )
-                            .child(
-                                Radio::new(("secret", id))
-                                    .label(t("variables.editor.kinds.secret", "Secret")),
-                            )
-                            .selected_index(Some(kind_index))
-                            .on_change(move |ix, _, cx| {
-                                let kind = if *ix == 1 {
-                                    VariableKind::Secret
-                                } else {
-                                    VariableKind::Plain
-                                };
-                                let _ = entity.update(cx, |this, cx| this.set_kind(id, kind, cx));
-                            }),
+                        div().w_48().flex_none().child(
+                            RadioGroup::horizontal(("variable-kind", id))
+                                .child(
+                                    Radio::new(("plain", id))
+                                        .label(t("variables.editor.kinds.plain", "Plain")),
+                                )
+                                .child(
+                                    Radio::new(("secret", id))
+                                        .label(t("variables.editor.kinds.secret", "Secret")),
+                                )
+                                .selected_index(Some(kind_index))
+                                .on_change(move |ix, _, cx| {
+                                    let kind = if *ix == 1 {
+                                        VariableKind::Secret
+                                    } else {
+                                        VariableKind::Plain
+                                    };
+                                    let _ =
+                                        entity.update(cx, |this, cx| this.set_kind(id, kind, cx));
+                                }),
+                        ),
                     )
                     .child(div().flex_1().child(value_input))
                     .child(
@@ -515,7 +518,7 @@ impl Render for VariablesEditor {
                         .text_xs()
                         .text_color(muted)
                         .child(div().w_48().child(t("variables.editor.name", "Name")))
-                        .child(div().w_40().child(t("variables.editor.type", "Type")))
+                        .child(div().w_48().child(t("variables.editor.type", "Type")))
                         .child(div().flex_1().child(t("variables.editor.value", "Value"))),
                 )
             })

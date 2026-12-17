@@ -24,6 +24,18 @@
 - Hosts, requests and collections move by drag and drop in the sidebar: onto a collection, or onto a top-level row for the top level. Moves have no undo.
 - The sidebar shows one tree per scope: a collection holds its hosts and its requests together. An **All** / **Hosts** / **Requests** switch above the tree shows only one kind, with the collections that hold it; empty collections always show. The choice is kept across restarts (`sidebar_filter` in `settings.toml`).
 
+### Fixes
+
+- The Windows build starts on a machine without the Visual C++ runtime: it no longer needs VCRUNTIME140.dll.
+- When the main window cannot open (for example, no usable graphics device), a message says why and the app quits, instead of running with no window.
+- Host cards show the address with variables resolved for the active environment, such as `deploy@web-1.dev.shop.example.com`, instead of `${domain}`.
+- The host editor shows what the address resolves to, or which variables are missing, under the address fields.
+- A production environment's tab in **Variables** showed only its warning icon, without its name.
+- In **Variables**, the **Value** heading lines up with the value fields.
+- A request stayed highlighted in the sidebar after its tab was closed.
+- A long warning on an SSH key ran into the **Actions** column instead of wrapping.
+- A host editor tab is titled "web-1 · Edit host" instead of "web-1 · web-1".
+
 ## 0.3.0 (2026-11-22)
 
 ### Features
@@ -61,8 +73,6 @@
 
 ### Fixes
 
-- The Windows build starts on a machine without the Visual C++ runtime: it no longer needs VCRUNTIME140.dll.
-- When the main window cannot open (for example, no usable graphics device), a message says why and the app quits, instead of running with no window.
 - A right click on a sidebar row opened two menus at once, and the menu was squeezed against the window edge.
 - A long name in a nested collection scrolled the sidebar sideways.
 - The tab hint covered the sidebar.

@@ -27,7 +27,7 @@ The active environment is picked in the selector, per project. A host then looks
 
 ## Using variables in hosts
 
-In the host dialog, the **Hostname**, **Port**, **Username** and **Key path** fields accept `${name}` anywhere in the text:
+In the host editor, the **Hostname**, **Port**, **Username** and **Key path** fields accept `${name}` anywhere in the text:
 
 | Field | Value | Variables | Result |
 | - | - | - | - |
@@ -39,7 +39,7 @@ In the host dialog, the **Hostname**, **Port**, **Username** and **Key path** fi
 - Names start with a letter or `_`, then letters, digits, `_`, `.` or `-`, up to 64 characters. Lookup is case-sensitive, but two variables in one scope cannot differ only by case.
 - Values are inserted as they are; a value that contains `${other}` is not expanded again.
 
-The host dialog previews the result ("Resolves to …") as you type.
+The host editor previews the result ("Resolves to …") as you type.
 
 ## Secret variables
 

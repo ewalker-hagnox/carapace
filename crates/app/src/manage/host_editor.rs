@@ -8,7 +8,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use carapace_core::config::model::AuthMethod;
-use carapace_core::config::{HostInput, Node};
+use carapace_core::config::{Host, HostInput, Node};
 use carapace_core::edit;
 use carapace_core::error::CommandError;
 use carapace_core::host_test::Draft;
@@ -37,7 +37,7 @@ use super::{name_taken, not_saved, notify_error, validate};
 use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
 use crate::keys::KeyStore;
-use crate::model::AppModel;
+use crate::model::{Address, AppModel};
 use crate::shell::workspace::{TabInfo, TabItem, Workspace};
 use crate::ui::DotStatus;
 
@@ -516,6 +516,49 @@ impl HostEditor {
         }
     }
 
+    /// "Resolves to …" or the missing variables, under the address fields; nothing while the
+    /// hostname is empty or a field is invalid (the field shows why).
+    fn address_preview(&self, cx: &App) -> Option<(SharedString, bool)> {
+        let draft = self.draft(cx);
+        if draft.hostname.trim().is_empty() {
+            return None;
+        }
+        let input = draft.to_input();
+        let host = Host {
+            id: String::new(),
+            name: input.name,
+            project_id: self.project_id.clone(),
+            parent_id: None,
+            hostname: input.hostname,
+            port: input.port,
+            username: input.username,
+            auth: AuthMethod::Agent,
+        };
+        match AppModel::global(cx).read(cx).address(&host) {
+            Address::Resolved {
+                user,
+                hostname,
+                port,
+            } => Some((
+                tf(
+                    "projectTree.hostDialog.resolves",
+                    "Resolves to {address}",
+                    &[("address", &format!("{user}@{hostname}:{port}"))],
+                ),
+                false,
+            )),
+            Address::Missing(names) => Some((
+                tf(
+                    "projectTree.hostDialog.missing",
+                    "Missing: {names}",
+                    &[("names", &names.join(", "))],
+                ),
+                true,
+            )),
+            Address::Invalid => None,
+        }
+    }
+
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.tried = true;
         let draft = self.draft(cx);
@@ -594,8 +637,14 @@ impl HostEditor {
 
 impl TabItem for HostEditor {
     fn tab_info(&self, _: &App) -> TabInfo {
+        // The strip already prefixes the host's name: "web-1 · Edit host", not "web-1 · web-1".
+        let title = if self.host_id.is_some() {
+            t("projectTree.actions.editHost", "Edit host")
+        } else {
+            self.title.clone()
+        };
         TabInfo {
-            title: self.title.clone(),
+            title,
             status: DotStatus::Idle,
             host_id: self.host_id.clone(),
         }
@@ -618,8 +667,9 @@ fn labelled(
 impl Render for HostEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let (muted, danger) = (theme.muted_foreground, theme.danger);
+        let (muted, danger, warning) = (theme.muted_foreground, theme.danger, theme.warning);
         let errors = self.draft(cx).check();
+        let preview = self.address_preview(cx);
         let show = self.tried;
         let this = cx.entity().downgrade();
         let (save, cancel) = (this.clone(), this.clone());
@@ -648,12 +698,23 @@ impl Render for HostEditor {
                 errors.port,
                 show,
             ))
-            .child(labelled(
-                t("projectTree.hostDialog.fields.username", "Username"),
-                &self.username,
-                errors.username,
-                show,
-            ))
+            .child(
+                labelled(
+                    t("projectTree.hostDialog.fields.username", "Username"),
+                    &self.username,
+                    errors.username,
+                    show,
+                )
+                .when_some(preview, |f, (text, missing)| {
+                    f.child(
+                        div()
+                            .id("host-address-preview")
+                            .text_sm()
+                            .text_color(if missing { warning } else { muted })
+                            .child(text),
+                    )
+                }),
+            )
             .child(
                 field()
                     .label(t("projectTree.hostDialog.authentication", "Authentication"))

@@ -58,7 +58,7 @@ pub fn init(cx: &mut App) {
     ]);
 }
 
-fn tab_key(request_id: &str) -> SharedString {
+pub(crate) fn tab_key(request_id: &str) -> SharedString {
     format!("request:{request_id}").into()
 }
 
