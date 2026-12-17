@@ -42,6 +42,7 @@ fn main() {
             connect::init(cx);
             shell::init(cx);
             terminal::init(cx);
+            files::init(cx);
             shell::open_main_window(cx);
         });
 }

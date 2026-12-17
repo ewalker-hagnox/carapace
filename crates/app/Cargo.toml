@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 alacritty_terminal = "0.26.0"
 carapace-core = { version = "0.3.0", path = "../core" }
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 data-encoding = "2.11.1"
 env_logger = "0.11"
 futures = "0.3"
@@ -31,6 +32,7 @@ tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time"] }
 [dev-dependencies]
 carapace-core = { path = "../core", features = ["test-support"] }
 gpui-kit = { version = "1.0.0", features = ["test-support"] }
+tempfile = "3.27.0"
 
 [features]
 # Debug builds only: lets GPUI Kit's driver operate the app (GPUI_KIT_DRIVER=stdin).
