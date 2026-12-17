@@ -12,6 +12,7 @@ use carapace_core::secrets::SecretStore;
 use carapace_core::sftp::SftpManager;
 use carapace_core::ssh::{SshManager, Target};
 use carapace_core::terminal::TerminalManager;
+use carapace_core::transfer::{Connections, RemoteFuture, TransferManager};
 use carapace_core::{keychain, native_text, resolve};
 use futures::channel::oneshot;
 use gpui_kit::{App, Global};
@@ -26,6 +27,20 @@ pub struct Backend {
     pub terminals: Arc<TerminalManager>,
     pub sftp: Arc<SftpManager>,
     pub http: Arc<HttpState>,
+    pub transfers: Arc<TransferManager>,
+}
+
+/// Hands transfer jobs the SFTP channel of a live connection. Jobs outlive the call that
+/// queued them, so they hold the managers rather than borrowing them.
+struct AppConnections {
+    ssh: Arc<SshManager>,
+    sftp: Arc<SftpManager>,
+}
+
+impl Connections for AppConnections {
+    fn remote<'a>(&'a self, connection_id: &'a str) -> RemoteFuture<'a> {
+        Box::pin(self.sftp.channel(&self.ssh, connection_id))
+    }
 }
 
 impl Global for Backend {}
@@ -55,6 +70,14 @@ impl Backend {
             }),
         ));
         drop(_guard);
+        let sftp = Arc::new(SftpManager::default());
+        let transfers = Arc::new(TransferManager::with_observer(
+            Arc::new(AppConnections {
+                ssh: ssh.clone(),
+                sftp: sftp.clone(),
+            }),
+            Arc::new(|_| {}),
+        ));
 
         Ok(Self {
             runtime,
@@ -63,8 +86,9 @@ impl Backend {
             secrets,
             ssh,
             terminals: Arc::new(TerminalManager::default()),
-            sftp: Arc::new(SftpManager::default()),
+            sftp,
             http: Arc::new(HttpState::default()),
+            transfers,
         })
     }
 
