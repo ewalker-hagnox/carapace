@@ -6,6 +6,8 @@ mod build;
 mod client;
 mod error;
 mod redact;
+pub mod requests;
+pub mod send;
 mod state;
 pub mod target;
 mod transport;
@@ -17,6 +19,7 @@ use serde::Serialize;
 pub use build::SecretValues;
 pub use client::Client;
 pub use error::HttpError;
+pub use redact::MASK;
 pub use state::{Busy, Kept, Responses, Sends};
 
 use crate::config::EnvironmentKind;
