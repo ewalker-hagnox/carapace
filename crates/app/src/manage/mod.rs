@@ -12,7 +12,6 @@ pub mod environments;
 mod form_dialog;
 mod host_editor;
 mod name_dialog;
-mod node_list;
 mod project_page;
 pub mod validate;
 mod variables;
@@ -29,7 +28,6 @@ use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, SharedString, Window};
 
-pub use node_list::NodeList;
 pub use project_page::ProjectPage;
 pub use variables::GlobalVariablesPage;
 

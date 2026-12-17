@@ -79,7 +79,7 @@ impl Shell {
         Self {
             sidebar: cx.new(|cx| Sidebar::new(window, cx)),
             title_bar: cx.new(|cx| title_bar::AppTitleBar::new(window, cx)),
-            home: cx.new(home::HomePage::new),
+            home: cx.new(|cx| home::HomePage::new(window, cx)),
             global_variables: cx.new(|cx| crate::manage::GlobalVariablesPage::new(window, cx)),
             project: None,
             model,
