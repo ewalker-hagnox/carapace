@@ -6,12 +6,13 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, TitleBar};
 use gpui_kit::{
-    Context, Entity, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window,
-    div,
+    AnyElement, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Window, div,
 };
 
 use super::workspace::{Route, Workspace};
 use crate::i18n::t;
+use crate::manage::environments;
 use crate::model::{AppModel, Scope};
 use crate::theme;
 
@@ -38,6 +39,81 @@ impl AppTitleBar {
     }
 }
 
+/// The current project's environment picker: none, its environments, new, manage.
+fn environment_select(model: &AppModel) -> Option<AnyElement> {
+    let Scope::Project(project_id) = &model.scope else {
+        return None;
+    };
+    let project = model.project(project_id)?;
+    let active = project.active_environment_id.clone();
+    let label = active
+        .as_deref()
+        .and_then(|id| project.environments.iter().find(|e| e.id == id))
+        .map(|e| SharedString::from(e.name.clone()))
+        .unwrap_or_else(|| t("environments.none", "No environment"));
+    let environments: Vec<(String, String)> = project
+        .environments
+        .iter()
+        .map(|e| (e.id.clone(), e.name.clone()))
+        .collect();
+    let project_id = project_id.clone();
+    Some(
+        Button::new("environment-select")
+            .ghost()
+            .small()
+            .label(label)
+            .icon(IconName::ChevronDown)
+            .dropdown_menu(move |menu, _, _| {
+                let none = project_id.clone();
+                let mut menu = menu.item(
+                    PopupMenuItem::new(t("environments.none", "No environment"))
+                        .checked(active.is_none())
+                        .on_click(move |_, _, cx| environments::set_active(none.clone(), None, cx)),
+                );
+                if !environments.is_empty() {
+                    menu = menu.separator();
+                }
+                for (id, name) in &environments {
+                    let (project, id) = (project_id.clone(), id.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new(name.clone())
+                            .checked(active.as_deref() == Some(id.as_str()))
+                            .on_click(move |_, _, cx| {
+                                environments::set_active(project.clone(), Some(id.clone()), cx)
+                            }),
+                    );
+                }
+                let (create, manage) = (project_id.clone(), project_id.clone());
+                menu.separator()
+                    .item(
+                        PopupMenuItem::new(t("environments.select.new", "New environment…"))
+                            .icon(IconName::Plus)
+                            .on_click(move |_, window, cx| {
+                                let project = create.clone();
+                                environments::new_environment(
+                                    project.clone(),
+                                    move |id, cx| {
+                                        environments::set_active(project.clone(), Some(id), cx)
+                                    },
+                                    window,
+                                    cx,
+                                )
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new(t("environments.select.manage", "Manage environments…"))
+                            .icon(IconName::Settings)
+                            .on_click(move |_, _, cx| {
+                                Workspace::global(cx).update(cx, |w, cx| {
+                                    w.navigate(Route::Project(manage.clone()), cx)
+                                })
+                            }),
+                    )
+            })
+            .into_any_element(),
+    )
+}
+
 /// Selects a scope and shows its dashboard.
 fn go_to(scope: Scope, cx: &mut gpui_kit::App) {
     let route = match &scope {
@@ -58,6 +134,7 @@ impl Render for AppTitleBar {
             .map(|p| (p.id.clone(), p.name.clone()))
             .collect();
         let current = theme::choice(cx);
+        let environment = environment_select(self.model.read(cx));
         TitleBar::new().child(
             div()
                 .flex()
@@ -113,7 +190,8 @@ impl Render for AppTitleBar {
                                         ),
                                     )
                                 }),
-                        ),
+                        )
+                        .children(environment),
                 )
                 .child(
                     Button::new("theme-menu")

@@ -8,7 +8,7 @@
 //! [`GlobalVariablesPage`] and [`ProjectPage`].
 
 mod confirm;
-mod environments;
+pub mod environments;
 mod form_dialog;
 mod host_editor;
 mod name_dialog;
