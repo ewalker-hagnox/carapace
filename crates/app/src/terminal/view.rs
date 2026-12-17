@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use alacritty_terminal::term::TermMode;
-use carapace_core::config::{DEFAULT_FONT_SIZE, Node};
+use carapace_core::config::DEFAULT_FONT_SIZE;
 use carapace_core::error::CommandError;
 use carapace_core::terminal::{
     CloseReason, Emit, MAX_WRITE_BYTES, TerminalError, TerminalEvent, TerminalManager,
@@ -141,7 +141,9 @@ impl TerminalView {
         }
         self.phase = Phase::Connecting;
         self.start_blink(window, cx);
-        let environment = environment_of(&self.host_id, cx);
+        let environment = AppModel::global(cx)
+            .read(cx)
+            .active_environment(&self.host_id);
         let connect = crate::connect::connect(self.host_id.clone(), environment, window, cx);
         let terminals = self.terminals.clone();
         let ssh = cx.backend().ssh.clone();
@@ -149,7 +151,7 @@ impl TerminalView {
             let info = match connect.await {
                 Ok(info) => info,
                 Err(e) => {
-                    let _ = this.update(cx, |v, cx| v.failed(e, cx));
+                    let _ = this.update(cx, |v, cx| v.failed(e, false, cx));
                     return;
                 }
             };
@@ -182,13 +184,16 @@ impl TerminalView {
         cx.notify();
     }
 
-    fn failed(&mut self, error: CommandError, cx: &mut Context<Self>) {
+    /// `notify`: whether to report the error; connection failures are reported by `connect`.
+    fn failed(&mut self, error: CommandError, notify_error: bool, cx: &mut Context<Self>) {
         self.phase = if self.started {
-            notify(
-                t("terminal.sessions.notOpened", "Terminal not opened"),
-                error_text(&error),
-                cx,
-            );
+            if notify_error {
+                notify(
+                    t("terminal.sessions.notOpened", "Terminal not opened"),
+                    error_text(&error),
+                    cx,
+                );
+            }
             Phase::Ended(CloseReason::Closed)
         } else {
             Phase::Failed(error_text(&error))
@@ -205,7 +210,7 @@ impl TerminalView {
     ) {
         let id = match result {
             Ok(id) => id,
-            Err(e) => return self.failed(e.into(), cx),
+            Err(e) => return self.failed(e.into(), true, cx),
         };
         self.started = true;
         self.phase = Phase::Open(id.clone());
@@ -636,19 +641,6 @@ fn report_button(button: MouseButton) -> Option<MouseButtonCode> {
         MouseButton::Right => Some(MouseButtonCode::Right),
         _ => None,
     }
-}
-
-/// The environment a terminal on `host_id` connects under: its project's active one.
-fn environment_of(host_id: &str, cx: &App) -> Option<String> {
-    let model = AppModel::global(cx);
-    let model = model.read(cx);
-    let Some(Node::Host(host)) = model.node(host_id) else {
-        return None;
-    };
-    model
-        .project(host.project_id.as_deref()?)?
-        .active_environment_id
-        .clone()
 }
 
 fn notify(title: SharedString, message: SharedString, cx: &mut App) {
