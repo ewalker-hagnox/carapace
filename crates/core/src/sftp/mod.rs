@@ -1,7 +1,7 @@
 mod manager;
 mod path;
-mod text;
+pub(crate) mod text;
 
 pub use manager::{Body, Downloaded, Remote, RemoteMeta, Saved, SftpManager, TextFile, WriteText};
 pub use path::{file_name, join, normalize};
-pub use text::{Eol, Version, hex};
+pub use text::{Eol, LineEnding, MAX_TEXT_BYTES, Version, hex};
