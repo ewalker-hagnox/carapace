@@ -177,6 +177,7 @@ impl Render for DeployForm {
                     ))
                     .child(
                         Checkbox::new("deploy-use")
+                            .self_start()
                             .label(t("keys.deploy.useKey", "Use this key for the host"))
                             .checked(self.use_key)
                             .on_click(move |checked, _, cx| {

@@ -579,6 +579,7 @@ impl Render for GenerateForm {
             .child(
                 field().child(
                     Checkbox::new("keygen-remember")
+                        .self_start()
                         .label(t(
                             "keys.fields.rememberPassphrase",
                             "Remember passphrase in the system keychain",

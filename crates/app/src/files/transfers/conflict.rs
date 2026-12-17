@@ -76,6 +76,7 @@ impl Render for ConflictForm {
             ))
             .child(
                 Checkbox::new("conflict-all")
+                    .self_start()
                     .label(t(
                         "transfers.conflict.applyToAll",
                         "Apply to all remaining conflicts in this transfer",

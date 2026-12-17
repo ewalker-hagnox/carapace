@@ -115,6 +115,7 @@ fn ask_notice(window: &mut Window, cx: &mut App) -> oneshot::Receiver<Option<boo
                     )))
                     .child(
                         Checkbox::new("edited-notice-dont-show")
+                            .self_start()
                             .label(t("externalEditor.notice.dontShow", "Don't show this again"))
                             .checked(dont_show.get())
                             .on_click(move |value: &bool, window, _| {

@@ -13,7 +13,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
-    SharedString, Subscription, Window,
+    SharedString, Styled as _, Subscription, Window,
 };
 use secrecy::SecretString;
 
@@ -267,6 +267,7 @@ impl Render for ImportForm {
             .child(
                 field().child(
                     Checkbox::new("keyimport-remember")
+                        .self_start()
                         .label(t(
                             "keys.fields.rememberPassphrase",
                             "Remember passphrase in the system keychain",

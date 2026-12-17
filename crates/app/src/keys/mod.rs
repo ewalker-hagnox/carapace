@@ -257,6 +257,7 @@ pub fn delete(key: &KeyView, window: &mut Window, cx: &mut App) {
                 .gap_1()
                 .child(
                     Checkbox::new("key-delete-files")
+                        .self_start()
                         .label(t("keys.delete.deleteFiles", "Also delete the key files"))
                         .checked(delete_files.get())
                         .on_click(move |checked, window, _| {

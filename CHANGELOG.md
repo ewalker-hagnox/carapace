@@ -44,6 +44,7 @@
 - A host card shows its full address on hover when the card cuts it.
 - The thin line at the left of Settings is gone.
 - Screen readers can select a row in the file explorer; Enter opens it.
+- A checkbox's focus outline fits the checkbox and its label instead of the whole dialog width.
 
 ## 0.3.0 (2026-11-22)
 

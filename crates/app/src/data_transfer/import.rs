@@ -271,6 +271,7 @@ impl ImportView {
                     .children(lines)
                     .child(
                         Checkbox::new("import-trust")
+                            .self_start()
                             .checked(self.trust)
                             .label(t("dataTransfer.import.trust", "I trust these servers"))
                             .on_click(cx.listener(|this, checked: &bool, _, cx| {

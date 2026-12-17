@@ -346,6 +346,7 @@ fn secret_dialog(
                             .into_any_element()
                     } else {
                         Checkbox::new("credential-remember")
+                            .self_start()
                             .label(t(
                                 "credentialDialog.remember",
                                 "Remember in the system keychain",

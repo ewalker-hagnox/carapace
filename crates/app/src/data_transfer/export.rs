@@ -132,6 +132,7 @@ impl Render for ExportView {
                 )
                 .child(
                     Checkbox::new("export-include-shared")
+                        .self_start()
                         .checked(self.include_shared)
                         .label(t(
                             "dataTransfer.export.includeShared",
