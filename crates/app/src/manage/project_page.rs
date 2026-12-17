@@ -108,7 +108,7 @@ impl ProjectPage {
 
     fn header(&self, name: &str) -> gpui_kit::AnyElement {
         let id = self.project_id.clone();
-        let (new_host, menu_id) = (id.clone(), id);
+        let (new_host, new_request, menu_id) = (id.clone(), id.clone(), id);
         h_flex()
             .justify_between()
             .items_center()
@@ -116,16 +116,35 @@ impl ProjectPage {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(
-                        Button::new("project-new-host")
-                            .primary()
-                            .small()
-                            .icon(IconName::Plus)
-                            .label(t("projectHome.newHost", "New host"))
-                            .on_click(move |_, window, cx| {
-                                super::new_host(Some(new_host.clone()), None, window, cx)
-                            }),
-                    )
+                    .when(self.section == Section::Hosts, |row| {
+                        row.child(
+                            Button::new("project-new-host")
+                                .primary()
+                                .small()
+                                .icon(IconName::Plus)
+                                .label(t("projectHome.newHost", "New host"))
+                                .on_click(move |_, window, cx| {
+                                    super::new_host(Some(new_host.clone()), None, window, cx)
+                                }),
+                        )
+                    })
+                    .when(self.section == Section::Requests, |row| {
+                        row.child(
+                            Button::new("project-new-request")
+                                .primary()
+                                .small()
+                                .icon(IconName::Plus)
+                                .label(t("requests.new", "New request"))
+                                .on_click(move |_, window, cx| {
+                                    crate::http::new_request(
+                                        Some(new_request.clone()),
+                                        None,
+                                        window,
+                                        cx,
+                                    )
+                                }),
+                        )
+                    })
                     .child(
                         Button::new("project-actions")
                             .ghost()
@@ -391,19 +410,19 @@ impl Render for ProjectPage {
         let this = cx.entity().downgrade();
         let selected = match self.section {
             Section::Hosts => 0,
-            Section::Variables => 1,
-            Section::Requests => 2,
+            Section::Requests => 1,
+            Section::Variables => 2,
         };
         let tabs = TabBar::new("project-sections")
             .child(Tab::new().label(t("projectHome.hosts", "Hosts")))
-            .child(Tab::new().label(t("projectHome.variables", "Variables")))
             .child(Tab::new().label(t("requests.dashboard.tab", "Requests")))
+            .child(Tab::new().label(t("projectHome.variables", "Variables")))
             .selected_index(selected)
             .on_click(move |ix, _, cx| {
                 let _ = this.update(cx, |p, cx| {
                     p.section = match *ix {
-                        1 => Section::Variables,
-                        2 => Section::Requests,
+                        1 => Section::Requests,
+                        2 => Section::Variables,
                         _ => Section::Hosts,
                     };
                     cx.notify();

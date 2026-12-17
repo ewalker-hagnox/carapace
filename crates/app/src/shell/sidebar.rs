@@ -8,20 +8,20 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::sidebar::{
-    Sidebar as KitSidebar, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuItem,
+    Sidebar as KitSidebar, SidebarGroup, SidebarHeader, SidebarItem, SidebarMenu, SidebarMenuItem,
 };
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Collapsible, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     WeakEntity, Window, div, px,
 };
 
-/// Room for the App group: its heading and three links.
-const APP_LINKS_HEIGHT: f32 = 148.;
+/// Room for the App block: its padding, heading and three links.
+const APP_LINKS_HEIGHT: f32 = 164.;
 
 use super::workspace::{Route, Workspace};
 use crate::connect::{self, Connections};
@@ -412,6 +412,76 @@ impl HostMenu {
     }
 }
 
+/// A block of the sidebar that lights up under the pointer, like the pickers' header: the
+/// filter with the trees it filters, or the App links.
+#[derive(Clone)]
+struct Panel {
+    filter: Option<Entity<InputState>>,
+    groups: Vec<SidebarGroup<SidebarMenu>>,
+    collapsed: bool,
+}
+
+impl Panel {
+    fn new(groups: Vec<SidebarGroup<SidebarMenu>>) -> Self {
+        Self {
+            filter: None,
+            groups,
+            collapsed: false,
+        }
+    }
+
+    fn filter(mut self, filter: Entity<InputState>) -> Self {
+        self.filter = Some(filter);
+        self
+    }
+}
+
+impl Collapsible for Panel {
+    fn is_collapsed(&self) -> bool {
+        self.collapsed
+    }
+
+    fn collapsed(mut self, collapsed: bool) -> Self {
+        self.collapsed = collapsed;
+        self
+    }
+}
+
+impl SidebarItem for Panel {
+    fn render(
+        self,
+        id: impl Into<ElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> impl IntoElement {
+        let id = id.into();
+        // Lighter than the header's full accent: hovered and selected rows inside use the
+        // accent too and must stay visible on it.
+        let hover = cx.theme().sidebar_accent.opacity(0.5);
+        let collapsed = self.collapsed;
+        v_flex()
+            .id(id.clone())
+            .gap_2()
+            .p_2()
+            .rounded(cx.theme().radius)
+            .hover(move |style| style.bg(hover))
+            .when_some(self.filter, |panel, filter| {
+                panel.child(
+                    Input::new(&filter)
+                        .small()
+                        .cleanable(true)
+                        .prefix(gpui_kit::component::Icon::new(IconName::Search).small()),
+                )
+            })
+            .children(self.groups.into_iter().enumerate().map(|(ix, group)| {
+                group
+                    .collapsed(collapsed)
+                    .render(format!("{id}-{ix}"), window, cx)
+                    .into_any_element()
+            }))
+    }
+}
+
 fn select(
     this: &WeakEntity<Sidebar>,
     id: String,
@@ -457,28 +527,22 @@ impl Render for Sidebar {
             .w_full()
             .flex_1()
             .min_h_0()
-            .header(
-                SidebarHeader::new().child(
-                    v_flex()
-                        .w_full()
-                        .gap_2()
-                        .child(super::scope_picker::pickers(self.model.read(cx)))
-                        .child(
-                            Input::new(&self.filter)
-                                .small()
-                                .cleanable(true)
-                                .prefix(gpui_kit::component::Icon::new(IconName::Search).small()),
-                        ),
-                ),
-            )
-            .child(self.section(Kind::Hosts, hosts, &this))
-            .child(self.section(Kind::Requests, requests, &this));
+            .header(SidebarHeader::new().child(super::scope_picker::pickers(self.model.read(cx))))
+            .child(
+                Panel::new(vec![
+                    self.section(Kind::Hosts, hosts, &this),
+                    self.section(Kind::Requests, requests, &this),
+                ])
+                .filter(self.filter.clone()),
+            );
         // The App links stay at the bottom, below the tree however long it is.
         let app = KitSidebar::new("sidebar-app")
             .w_full()
             .h(px(APP_LINKS_HEIGHT))
             .flex_none()
-            .child(SidebarGroup::new(t("sidebar.app", "App")).child(footer));
+            .child(Panel::new(vec![
+                SidebarGroup::new(t("sidebar.app", "App")).child(footer),
+            ]));
         v_flex().size_full().child(tree).child(app)
     }
 }
