@@ -29,6 +29,11 @@ pub fn get(cx: &App) -> &Settings {
     &cx.global::<Saved>().0
 }
 
+/// [`get`] for views that also render before the settings are read (tests).
+pub fn try_get(cx: &App) -> Option<&Settings> {
+    cx.try_global::<Saved>().map(|s| &s.0)
+}
+
 /// Saves `patch`; the pages refresh with the stored result. A failure shows a notification
 /// and keeps the previous values.
 pub fn update(patch: SettingsPatch, cx: &mut App) {

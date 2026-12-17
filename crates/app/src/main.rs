@@ -41,6 +41,7 @@ fn main() {
             model::init(cx);
             connect::init(cx);
             shell::init(cx);
+            terminal::init(cx);
             shell::open_main_window(cx);
         });
 }
