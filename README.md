@@ -67,7 +67,7 @@ The builds are not code-signed, so each operating system warns on first launch. 
 
 ## Features
 
-- **Home and projects.** Hosts live at Home or in a project, grouped in nested collections. Move them by drag and drop or with **Move to…**, with undo. Each scope has a dashboard with search and a connected-only filter.
+- **Home and projects.** Hosts live at Home or in a project, grouped in nested collections. Move them by drag and drop or with **Move to…**. Each scope has a dashboard with search and a connected-only filter.
 - **Hosts as templates.** Any host field (hostname, port, username, key path) can use `${var}`. Variables are global, per project or per environment of a project (Dev, Staging, Prod...); the active environment wins over the project, which wins over global variables. Passwords and passphrases come from secret variables or are asked when connecting. See [Variables](docs/variables.md).
 - **HTTP requests.** Save requests next to your hosts and send them with the same variables and environments. Secrets come from secret variables and are masked in the response. See [HTTP requests](docs/http-requests.md).
 - **Test connection** from the host dialog before saving.

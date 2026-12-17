@@ -157,9 +157,16 @@ impl Sidebar {
                 let id = node.id().to_owned();
                 let label = SharedString::from(node.name().to_owned());
                 let edit = node.clone();
+                // A leaf takes drops for its own collection; a collection, for itself.
+                let into = match node {
+                    Node::Collection(_) => Some(id.clone()),
+                    _ => parent.map(str::to_owned),
+                };
+                let drag = (id.clone(), label.clone(), into);
                 match node {
                     Node::Collection(_) => SidebarMenuItem::new(label)
                         .id(SharedString::from(format!("node-{id}")))
+                        .suffix(move |_, _| drop_layer(drag.clone()))
                         .icon(IconName::Folder)
                         .default_open(true)
                         .context_menu(move |popup, _, _| manage::node_context_menu(popup, &edit))
@@ -175,13 +182,15 @@ impl Sidebar {
                             .icon(IconName::Server)
                             .suffix(move |_, _| {
                                 let word = word.clone();
-                                div()
-                                    .id(dot_id.clone())
-                                    .p_1()
-                                    .tooltip(move |window, cx| {
-                                        Tooltip::new(word.clone()).build(window, cx)
-                                    })
-                                    .child(StatusDot::new(status.dot))
+                                drop_layer(drag.clone()).child(
+                                    div()
+                                        .id(dot_id.clone())
+                                        .p_1()
+                                        .tooltip(move |window, cx| {
+                                            Tooltip::new(word.clone()).build(window, cx)
+                                        })
+                                        .child(StatusDot::new(status.dot)),
+                                )
                             })
                             .active(self.selected.as_deref() == Some(id.as_str()))
                             .on_click({
@@ -201,6 +210,7 @@ impl Sidebar {
                         let open = id.clone();
                         SidebarMenuItem::new(label)
                             .id(SharedString::from(format!("node-{id}")))
+                            .suffix(move |_, _| drop_layer(drag.clone()))
                             .icon(IconName::Globe)
                             .active(self.selected.as_deref() == Some(id.as_str()))
                             .on_click(move |event, window, cx| {
@@ -337,6 +347,86 @@ impl Sidebar {
             tag.small().child(count.to_string()).into_any_element()
         })
     }
+}
+
+/// A tree row being dragged: its node id and name.
+#[derive(Clone)]
+struct DraggedNode {
+    id: String,
+    name: SharedString,
+}
+
+impl Render for DraggedNode {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div()
+            .px_2()
+            .py_1()
+            .rounded(theme.radius)
+            .bg(theme.popover)
+            .text_color(theme.popover_foreground)
+            .border_1()
+            .border_color(theme.border)
+            .text_sm()
+            .child(self.name.clone())
+    }
+}
+
+/// Whether `node_id` can move under `into` (`None`: the top level) in the current scope: not
+/// into itself or what it holds, nor where it already is.
+fn can_move(node_id: &str, into: Option<&str>, cx: &App) -> bool {
+    let model = AppModel::global(cx);
+    let model = model.read(cx);
+    let scope = model.scope.project_id();
+    manage::destinations(model, node_id)
+        .iter()
+        .any(|d| d.project_id.as_deref() == scope && d.parent_id.as_deref() == into)
+}
+
+fn move_into(node_id: &str, into: Option<String>, cx: &mut App) {
+    if !can_move(node_id, into.as_deref(), cx) {
+        return;
+    }
+    let scope = AppModel::global(cx)
+        .read(cx)
+        .scope
+        .project_id()
+        .map(str::to_owned);
+    manage::move_node(node_id.to_owned(), scope, into, cx);
+}
+
+/// A transparent layer over the row's label and suffix that drags the row and takes drops, with
+/// the suffix's content at its end: Kit's sidebar rows have no drag and drop of their own, and
+/// an absolute element covers its direct parent only.
+fn drop_layer(
+    (id, name, into): (String, SharedString, Option<String>),
+) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let dragged = DraggedNode {
+        id: id.clone(),
+        name: name.clone(),
+    };
+    let (check, target) = (into.clone(), into);
+    div()
+        .id(SharedString::from(format!("drag-{id}")))
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_end()
+        .rounded(px(6.))
+        .on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone()))
+        // Every row takes the drop, a no-op where the node cannot go, so a refused drop never
+        // falls through to the tree around it, which moves to the top level.
+        .drag_over::<DraggedNode>(move |style, d, _, cx| {
+            if can_move(&d.id, check.as_deref(), cx) {
+                style.bg(cx.theme().drop_target)
+            } else {
+                style
+            }
+        })
+        .on_drop(move |d: &DraggedNode, _, cx| move_into(&d.id, target.clone(), cx))
 }
 
 /// The actions on a host row: open a terminal, open its files, connect or disconnect under
@@ -492,6 +582,14 @@ impl SidebarItem for Panel {
             .p_2()
             .rounded(cx.theme().radius)
             .hover(move |style| style.bg(hover))
+            .drag_over::<DraggedNode>(|style, d, _, cx| {
+                if can_move(&d.id, None, cx) {
+                    style.bg(cx.theme().drop_target)
+                } else {
+                    style
+                }
+            })
+            .on_drop(|d: &DraggedNode, _, cx| move_into(&d.id, None, cx))
             .when_some(self.filter, |panel, filter| {
                 panel.child(
                     Input::new(&filter)
@@ -571,5 +669,80 @@ impl Render for Sidebar {
                 SidebarGroup::new(t("sidebar.app", "App")).child(footer),
             ]));
         v_flex().size_full().child(tree).child(app)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use gpui_kit::TestAppContext;
+
+    use super::{can_move, move_into};
+    use crate::backend::Backend;
+    use crate::model::AppModel;
+
+    fn settle(cx: &mut TestAppContext, done: impl Fn(&mut TestAppContext) -> bool) {
+        for _ in 0..500 {
+            cx.run_until_parked();
+            if done(cx) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("timed out");
+    }
+
+    fn parent_of(id: &str, cx: &mut TestAppContext) -> Option<String> {
+        cx.read(|cx| {
+            let model = AppModel::global(cx).read(cx);
+            model
+                .node(id)
+                .and_then(|n| n.parent_id().map(str::to_owned))
+        })
+    }
+
+    #[gpui_kit::test]
+    fn a_dropped_row_moves_only_where_it_can_go(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let (backend, _memory) = Backend::for_tests(dir.path().to_path_buf());
+        let outer = backend
+            .store
+            .create_collection(None, None, "Outer")
+            .unwrap();
+        let inner = backend
+            .store
+            .create_collection(None, Some(&outer.id), "Inner")
+            .unwrap();
+        let request = backend
+            .store
+            .create_request(None, Some(&outer.id), "Ping", None)
+            .unwrap();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_global(backend);
+            crate::model::init(cx);
+        });
+        settle(cx, |cx| {
+            cx.read(|cx| AppModel::global(cx).read(cx).config.is_some())
+        });
+
+        cx.update(|cx| {
+            assert!(!can_move(&request.id, Some(&outer.id), cx), "already there");
+            assert!(can_move(&request.id, Some(&inner.id), cx));
+            assert!(can_move(&request.id, None, cx));
+            assert!(!can_move(&outer.id, Some(&inner.id), cx), "into itself");
+            assert!(!can_move(&outer.id, Some(&outer.id), cx));
+        });
+
+        cx.update(|cx| move_into(&request.id, Some(inner.id.clone()), cx));
+        settle(cx, |cx| {
+            parent_of(&request.id, cx).as_deref() == Some(&inner.id)
+        });
+
+        cx.update(|cx| move_into(&outer.id, Some(inner.id.clone()), cx));
+        cx.run_until_parked();
+        assert_eq!(parent_of(&outer.id, cx), None);
     }
 }

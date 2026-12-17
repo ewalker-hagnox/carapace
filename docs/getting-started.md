@@ -22,7 +22,7 @@ Each scope has a dashboard: the host cards grouped by collection, a search box (
 
 ### Moving and deleting
 
-Drag a host or a collection in the sidebar, or use **Move to…** in its **…** menu. A move within the same scope can be undone from the notification.
+Drag a host, a request or a collection in the sidebar onto a collection to move it there, or onto the **Hosts** or **Requests** heading to move it to the top level. **Move to…** in its **…** menu does the same and also reaches other projects.
 
 Moving a host to another scope (Home to a project, or between projects) changes the variables it resolves with. Carapace warns before the move: the host's open connections are closed and its saved passwords are forgotten, and the warning lists variables that are not defined in the destination.
 
