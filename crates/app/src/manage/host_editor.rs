@@ -12,6 +12,7 @@ use carapace_core::config::{HostInput, Node};
 use carapace_core::edit;
 use carapace_core::error::CommandError;
 use carapace_core::host_test::Draft;
+use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogButtonProps;
@@ -968,8 +969,15 @@ impl HostEditor {
                 TestState::Failure => (IconName::CircleX, danger),
                 TestState::Cancelled => (IconName::X, muted),
             };
+            let spoken = if view.detail.is_empty() {
+                view.title.to_string()
+            } else {
+                format!("{} {}", view.title, view.detail)
+            };
             h_flex()
                 .id("host-test-result")
+                .role(gpui_kit::Role::Status)
+                .aria_label(spoken)
                 .gap_2()
                 .items_start()
                 .child(Icon::new(icon).small().text_color(color))
@@ -1109,5 +1117,76 @@ mod tests {
         let e = d.check();
         assert!(e.name.is_some() && e.hostname.is_some());
         assert!(e.port.is_some() && e.username.is_some());
+    }
+
+    mod ui {
+        use std::time::Duration;
+
+        use gpui_kit::{TestAppContext, VisualTestContext};
+
+        use super::*;
+        use crate::backend::Backend;
+
+        fn wait(cx: &mut VisualTestContext, done: impl Fn(&mut VisualTestContext) -> bool) {
+            for _ in 0..1500 {
+                cx.run_until_parked();
+                if done(cx) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("timed out");
+        }
+
+        #[gpui_kit::test]
+        fn testing_a_closed_port_reports_it_without_saving(cx: &mut TestAppContext) {
+            cx.executor().allow_parking();
+            let dir = tempfile::tempdir().unwrap();
+            let (backend, _) = Backend::for_tests(dir.path().to_path_buf());
+            cx.update(|cx| {
+                gpui_kit::init(cx);
+                cx.set_global(backend);
+                crate::model::init(cx);
+            });
+            let port = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            let (editor, cx) = cx.add_window_view(|window, cx| {
+                HostEditor::new("tab".into(), None, None, None, window, cx)
+            });
+            cx.update(|window, cx| {
+                editor.update(cx, |e, cx| {
+                    for (input, value) in [
+                        (&e.hostname, "127.0.0.1".to_owned()),
+                        (&e.port, port.to_string()),
+                        (&e.username, "admin".to_owned()),
+                    ] {
+                        input.update(cx, |i, cx| i.set_value(value, window, cx));
+                    }
+                    e.auth = AuthKind::Agent;
+                    assert_eq!(e.test_blocker(cx), None);
+                    e.toggle_test(window, cx);
+                    assert!(e.testing());
+                })
+            });
+            wait(cx, |cx| editor.read_with(cx, |e, _| !e.testing()));
+            editor.read_with(cx, |e, _| {
+                let view = e.test.clone().unwrap();
+                assert_eq!(view.state, TestState::Failure);
+                assert_eq!(view.code, Some("network"));
+                assert_eq!(
+                    view.title,
+                    "Could not reach 127.0.0.1:".to_owned() + &port.to_string()
+                );
+            });
+            let data = dir.path().join("data.json");
+            assert!(
+                !std::fs::read_to_string(data)
+                    .unwrap_or_default()
+                    .contains("admin")
+            );
+        }
     }
 }
