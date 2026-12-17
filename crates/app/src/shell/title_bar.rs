@@ -10,8 +10,8 @@ use gpui_kit::component::{
 use std::sync::{Arc, LazyLock};
 
 use gpui_kit::{
-    AnyElement, Context, Entity, Image, ImageFormat, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Window, div, img, px,
+    AnyElement, Context, Entity, Image, ImageFormat, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div, img, px,
 };
 
 use super::workspace::{Route, Workspace};
@@ -217,16 +217,20 @@ impl Render for AppTitleBar {
                         )
                         .children(environment),
                 )
+                // Windows treats the bar as the caption: a plain button needs its area kept out of
+                // the drag region, or the press starts a window move and the click is lost.
                 .child(
-                    Button::new("settings-button")
-                        .ghost()
-                        .small()
-                        .icon(IconName::Settings)
-                        .selected(settings_open)
-                        .tooltip(t("shell.pages.settings", "Settings"))
-                        .on_click(|_, _, cx| {
-                            Workspace::global(cx).update(cx, |w, cx| w.toggle_settings(cx));
-                        }),
+                    div().occlude().child(
+                        Button::new("settings-button")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Settings)
+                            .selected(settings_open)
+                            .tooltip(t("shell.pages.settings", "Settings"))
+                            .on_click(|_, _, cx| {
+                                Workspace::global(cx).update(cx, |w, cx| w.toggle_settings(cx));
+                            }),
+                    ),
                 ),
         )
     }

@@ -1,10 +1,12 @@
-//! Embeds the translation files (`i18n/<lang>/<area>.json`) as a table of `(lang, area, json)`.
+//! Embeds the translation files (`i18n/<lang>/<area>.json`) as a table of `(lang, area, json)`,
+//! and on Windows the app icon, which the window and the taskbar load as resource 1.
 
 use std::fmt::Write as _;
 use std::path::Path;
 use std::{env, fs};
 
 fn main() {
+    embed_icon();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("i18n");
     println!("cargo:rerun-if-changed={}", root.display());
     let mut table = String::from("&[\n");
@@ -63,3 +65,18 @@ fn camel(stem: &str) -> String {
     }
     out
 }
+
+#[cfg(windows)]
+fn embed_icon() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    println!("cargo:rerun-if-changed=icons/icon.ico");
+    winresource::WindowsResource::new()
+        .set_icon_with_id("icons/icon.ico", "1")
+        .compile()
+        .expect("embed the app icon");
+}
+
+#[cfg(not(windows))]
+fn embed_icon() {}
