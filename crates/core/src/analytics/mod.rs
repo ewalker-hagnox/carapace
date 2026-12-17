@@ -5,6 +5,7 @@
 mod client;
 pub mod crash;
 mod event;
+pub mod ops;
 mod system;
 
 use std::collections::{HashMap, HashSet, VecDeque};

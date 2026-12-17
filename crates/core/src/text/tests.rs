@@ -100,7 +100,10 @@ fn leaf_keys(value: &serde_json::Value, prefix: &str, out: &mut BTreeSet<String>
 
 /// `crates/app/i18n/<lang>/errors/<area>.json` holds the `errors.<area>.*` texts.
 fn translated_keys(lang: &str) -> BTreeSet<String> {
-    let dir = workspace().join("crates/app/i18n").join(lang).join("errors");
+    let dir = workspace()
+        .join("crates/app/i18n")
+        .join(lang)
+        .join("errors");
     let mut keys = BTreeSet::new();
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();

@@ -1,3 +1,4 @@
+pub mod app_settings;
 mod home;
 mod migrate;
 pub mod model;
