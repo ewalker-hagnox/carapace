@@ -196,7 +196,7 @@ pub fn automatic_headers(
     url: Option<&str>,
 ) -> Vec<AutoHeader> {
     use carapace_core::config::model::{RequestAuth, RequestBody};
-    let host = url.and_then(|u| url_host(u)).filter(|h| !h.is_empty());
+    let host = url.and_then(url_host).filter(|h| !h.is_empty());
     let mut list = vec![
         (
             "Host",

@@ -14,6 +14,7 @@ use gpui_kit::{
 
 type RowHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 type ToggleHandler = Rc<dyn Fn(usize, bool, &mut Window, &mut App)>;
+type AddHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// One editable row: the caller owns the inputs.
 pub struct KvRow {
@@ -38,7 +39,7 @@ pub struct KvTable {
     full: Option<SharedString>,
     on_toggle: Option<ToggleHandler>,
     on_remove: Option<RowHandler>,
-    on_add: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    on_add: Option<AddHandler>,
     style: StyleRefinement,
 }
 
