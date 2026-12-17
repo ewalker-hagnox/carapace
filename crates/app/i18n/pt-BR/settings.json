@@ -100,5 +100,6 @@
   },
   "terminal": {
     "title": "Terminal"
-  }
+  },
+  "closeHint": "Fechar (Esc)"
 }

@@ -360,12 +360,16 @@ impl Render for Sidebar {
             .min_h_0()
             .header(
                 SidebarHeader::new().child(
-                    div().w_full().child(
-                        Input::new(&self.filter)
-                            .small()
-                            .cleanable(true)
-                            .prefix(gpui_kit::component::Icon::new(IconName::Search).small()),
-                    ),
+                    v_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(super::scope_picker::pickers(self.model.read(cx)))
+                        .child(
+                            Input::new(&self.filter)
+                                .small()
+                                .cleanable(true)
+                                .prefix(gpui_kit::component::Icon::new(IconName::Search).small()),
+                        ),
                 ),
             )
             .child(

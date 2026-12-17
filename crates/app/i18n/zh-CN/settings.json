@@ -100,5 +100,6 @@
   },
   "terminal": {
     "title": "终端"
-  }
+  },
+  "closeHint": "关闭 (Esc)"
 }

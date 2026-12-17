@@ -48,17 +48,6 @@ pub fn page(_: &mut Window, cx: &mut App) -> impl IntoElement {
                     "settings.subtitle",
                     "Preferences of this app on this computer. Changes apply right away.",
                 ))
-                .title_suffix(|_, _| {
-                    Button::new("close-settings")
-                        .ghost()
-                        .small()
-                        .icon(IconName::X)
-                        .tooltip(t("common.close", "Close"))
-                        .on_click(|_, _, cx| {
-                            crate::shell::workspace::Workspace::global(cx)
-                                .update(cx, |w, cx| w.close_settings(cx))
-                        })
-                })
                 .default_open(true)
                 .resettable(false)
                 .groups([
@@ -72,7 +61,27 @@ pub fn page(_: &mut Window, cx: &mut App) -> impl IntoElement {
                     external_editor(cx),
                 ]),
         );
-    div().size_full().child(settings)
+    // The close button sits where the OS puts window controls: left on macOS, right elsewhere.
+    let close = Button::new("close-settings")
+        .outline()
+        .small()
+        .icon(IconName::X)
+        .label(t("common.close", "Close"))
+        .tooltip(t("settings.closeHint", "Close (Esc)"))
+        .on_click(|_, _, cx| {
+            crate::shell::workspace::Workspace::global(cx).update(cx, |w, cx| w.close_settings(cx))
+        });
+    let bar = h_flex()
+        .w_full()
+        .px_6()
+        .pt_3()
+        .when(cfg!(target_os = "macos"), |this| this.justify_start())
+        .when(!cfg!(target_os = "macos"), |this| this.justify_end())
+        .child(close);
+    v_flex()
+        .size_full()
+        .child(bar)
+        .child(div().flex_1().min_h_0().px_6().child(settings))
 }
 
 fn theme_item() -> SettingItem {

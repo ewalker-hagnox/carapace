@@ -1,6 +1,7 @@
-//! The main window: title bar (scope selector, settings), sidebar tree and the workspace.
+//! The main window: title bar (settings), sidebar (scope pickers, tree) and the workspace.
 
 mod home;
+mod scope_picker;
 mod sidebar;
 mod tab_strip;
 mod title_bar;
@@ -9,9 +10,9 @@ pub mod workspace;
 use gpui_kit::base::{h_resizable, resizable_panel};
 use gpui_kit::component::{ActiveTheme as _, TitleBar};
 use gpui_kit::{
-    App, AppContext, Bounds, Context, Entity, InteractiveElement as _, IntoElement, KeyBinding,
-    ParentElement as _, Render, Styled as _, TaskExt as _, Window, WindowBounds, WindowOptions,
-    actions, div, prelude::FluentBuilder as _, px, size,
+    App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyBinding, ParentElement as _, Render, Styled as _, TaskExt as _, Window, WindowBounds,
+    WindowOptions, actions, div, prelude::FluentBuilder as _, px, size,
 };
 
 use crate::model::AppModel;
@@ -29,6 +30,8 @@ actions!(
         CloseTab,
         /// Focuses the sidebar filter.
         FocusFilter,
+        /// Closes Settings back to what was showing.
+        CloseSettings,
     ]
 );
 
@@ -39,6 +42,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
         KeyBinding::new("ctrl-w", CloseTab, None),
         KeyBinding::new("ctrl-k", FocusFilter, None),
+        KeyBinding::new("escape", CloseSettings, Some("SettingsScreen")),
     ]);
 }
 
@@ -65,6 +69,9 @@ pub struct Shell {
     edited_files: Entity<crate::external::EditedFilesPage>,
     project: Option<Entity<crate::manage::ProjectPage>>,
     keys: Entity<crate::keys::KeysPage>,
+    /// Takes the focus when Settings opens, so Escape reaches it.
+    settings_focus: FocusHandle,
+    settings_was_open: bool,
 }
 
 impl Shell {
@@ -87,6 +94,8 @@ impl Shell {
             edited_files: cx.new(crate::external::EditedFilesPage::new),
             project: None,
             keys: cx.new(crate::keys::KeysPage::new),
+            settings_focus: cx.focus_handle(),
+            settings_was_open: false,
             model,
             workspace,
         }
@@ -119,6 +128,10 @@ impl Shell {
 
     fn focus_filter(&mut self, _: &FocusFilter, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar.update(cx, |s, cx| s.focus_filter(window, cx));
+    }
+
+    fn close_settings(&mut self, _: &CloseSettings, _: &mut Window, cx: &mut Context<Self>) {
+        self.workspace.update(cx, |w, cx| w.close_settings(cx));
     }
 
     fn render_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -161,9 +174,20 @@ impl Render for Shell {
         let workspace = self.workspace.read(cx);
         let settings_open = workspace.settings_open();
         let app_page = workspace.active.is_none() && workspace.route.is_app_page();
+        if settings_open && !self.settings_was_open {
+            window.focus(&self.settings_focus, cx);
+        }
+        self.settings_was_open = settings_open;
         let theme = cx.theme();
         let main = if settings_open {
-            div().flex_1().min_h_0().child(page).into_any_element()
+            div()
+                .flex_1()
+                .min_h_0()
+                .key_context("SettingsScreen")
+                .track_focus(&self.settings_focus)
+                .on_action(cx.listener(Self::close_settings))
+                .child(page)
+                .into_any_element()
         } else {
             h_resizable("shell-split")
                 .child(
