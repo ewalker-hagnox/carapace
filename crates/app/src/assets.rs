@@ -19,11 +19,13 @@ icon_assets!(
         LayoutDashboard,
         Lock,
         Pencil,
+        Plug,
         Server,
         SquareTerminal,
         SunMoon,
         Trash,
         TriangleAlert,
+        Unplug,
         Variable,
         X,
     ]

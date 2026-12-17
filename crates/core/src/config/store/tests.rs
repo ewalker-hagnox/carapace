@@ -877,7 +877,8 @@ fn v2_fields_are_copied_one_by_one() {
     assert!(bare.variables.is_empty());
     let saved = json(&fs::read(d.path().join(FILE_NAME)).unwrap());
     for project in saved["projects"].as_array().unwrap() {
-        let keys: Vec<&String> = project.as_object().unwrap().keys().collect();
+        let mut keys: Vec<&String> = project.as_object().unwrap().keys().collect();
+        keys.sort();
         assert_eq!(
             keys,
             [
@@ -1117,7 +1118,8 @@ fn write(d: &tempfile::TempDir, file: &serde_json::Value) -> String {
 fn project_keys(d: &tempfile::TempDir) {
     let saved = json(&fs::read(d.path().join(FILE_NAME)).unwrap());
     for project in saved["projects"].as_array().unwrap() {
-        let keys: Vec<&String> = project.as_object().unwrap().keys().collect();
+        let mut keys: Vec<&String> = project.as_object().unwrap().keys().collect();
+        keys.sort();
         assert_eq!(
             keys,
             [
