@@ -58,7 +58,8 @@
     "nothing": "Aún no hay nada que exportar.",
     "note": "Exporta proyectos, hosts, colecciones y variables a un archivo, o importa uno. Las contraseñas y otros secretos nunca se incluyen. La configuración de la aplicación no se incluye.",
     "export": "Exportar…",
-    "import": "Importar…"
+    "import": "Importar…",
+    "backups": "Abrir la carpeta de copias"
   },
   "externalEditor": {
     "title": "Editor externo",
@@ -89,5 +90,9 @@
     "skipped": "Omitiste esta versión. No se volverá a anunciar.",
     "unavailable": "Esta compilación no busca actualizaciones.",
     "busy": "Hay una actualización en curso."
+  },
+  "keyFolder": {
+    "title": "Carpeta de claves",
+    "note": "Dónde se guardan las claves generadas. Vacío: la carpeta keys de la carpeta de Carapace."
   }
 }

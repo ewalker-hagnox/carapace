@@ -104,7 +104,8 @@ pub fn initial_choices(state: &AnalyticsState) -> AnalyticsChoices {
         .all(denied);
     let mut choices = AnalyticsChoices::default();
     for c in CATEGORIES {
-        let on = (pending(c) && !(c == Category::Crashes && refused_all)) || state.categories.get(c);
+        let on =
+            (pending(c) && !(c == Category::Crashes && refused_all)) || state.categories.get(c);
         choices.set(c, on);
     }
     choices
@@ -180,8 +181,7 @@ fn after_save(result: Option<Result<AnalyticsState, CommandError>>, cx: &mut App
         && state.persisted
     {
         notify(
-            Notification::error(error_text(e))
-                .title(t("analytics.notSaved", "Setting not saved")),
+            Notification::error(error_text(e)).title(t("analytics.notSaved", "Setting not saved")),
             cx,
         );
     }
@@ -214,7 +214,8 @@ pub fn ask(state: &AnalyticsState, window: &mut Window, cx: &mut App) {
             let chosen = *choices.borrow();
             let backend = cx.backend();
             let (store, analytics) = (backend.store.clone(), backend.analytics.clone());
-            let run = backend.blocking(move || analytics_ops::set_choices(&store, &analytics, chosen));
+            let run =
+                backend.blocking(move || analytics_ops::set_choices(&store, &analytics, chosen));
             cx.spawn(async move |cx| {
                 let result = run.await;
                 cx.update(|cx| after_save(result, cx));

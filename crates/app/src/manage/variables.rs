@@ -280,10 +280,15 @@ impl VariablesEditor {
         }
         let inputs = self.inputs(cx);
         let backend = cx.backend();
-        let (store, secrets) = (backend.store.clone(), backend.secrets.clone());
+        let (store, secrets, analytics) = (
+            backend.store.clone(),
+            backend.secrets.clone(),
+            backend.analytics.clone(),
+        );
         let scope = self.scope.clone();
-        let save = backend
-            .blocking(move || edit::set_variables_in(&store, &secrets, None, &scope, inputs));
+        let save = backend.blocking(move || {
+            edit::set_variables_in(&store, &secrets, Some(&analytics), &scope, inputs)
+        });
         self.saving = true;
         self.error = None;
         cx.notify();

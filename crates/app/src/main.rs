@@ -6,6 +6,7 @@ mod assets;
 mod backend;
 use backend::BackendExt as _;
 mod connect;
+mod data_transfer;
 mod files;
 mod i18n;
 mod manage;
@@ -14,8 +15,8 @@ mod settings;
 mod shell;
 mod terminal;
 mod theme;
-mod updates;
 mod ui;
+mod updates;
 
 fn main() {
     // Release builds keep dependencies at warn: some quote endpoints or certificate names.
@@ -57,7 +58,7 @@ fn main() {
             // Asked once the main window is up, never stacked on its first render.
             cx.observe_new::<shell::Shell>(|_, window, cx| {
                 if let Some(window) = window {
-                    window.defer(cx, |window, cx| analytics::init(window, cx));
+                    window.defer(cx, analytics::init);
                 }
             })
             .detach();

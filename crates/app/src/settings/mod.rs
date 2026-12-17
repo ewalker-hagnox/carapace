@@ -52,6 +52,7 @@ pub fn update(patch: SettingsPatch, cx: &mut App) {
         cx.update(|cx| match result {
             Some(Ok(settings)) => {
                 cx.set_global(Saved(settings));
+                crate::theme::apply(None, cx);
                 cx.refresh_windows();
             }
             Some(Err(e)) => {
@@ -64,7 +65,7 @@ pub fn update(patch: SettingsPatch, cx: &mut App) {
     .detach();
 }
 
-fn notify_failure(message: gpui_kit::SharedString, cx: &mut App) {
+pub(super) fn notify_failure(message: gpui_kit::SharedString, cx: &mut App) {
     let Some(window) = cx.active_window() else {
         log::warn!("setting not saved");
         return;

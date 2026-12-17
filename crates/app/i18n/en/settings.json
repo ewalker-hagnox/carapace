@@ -58,7 +58,8 @@
     "nothing": "Nothing to export yet.",
     "note": "Export projects, hosts, collections and variables to a file, or import one. Passwords and other secrets are never included. App settings are not included.",
     "export": "Export…",
-    "import": "Import…"
+    "import": "Import…",
+    "backups": "Open backups folder"
   },
   "externalEditor": {
     "title": "External editor",
@@ -89,5 +90,9 @@
     "skipped": "You skipped this version. It is not announced again.",
     "unavailable": "This build does not check for updates.",
     "busy": "An update is in progress."
+  },
+  "keyFolder": {
+    "title": "Key folder",
+    "note": "Where generated keys are saved. Empty uses the keys folder in the Carapace folder."
   }
 }

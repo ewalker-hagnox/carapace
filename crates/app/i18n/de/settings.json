@@ -58,7 +58,8 @@
     "nothing": "Noch nichts zu exportieren.",
     "note": "Exportieren Sie Projekte, Hosts, Sammlungen und Variablen in eine Datei oder importieren Sie eine. Passwörter und andere Secrets sind nie enthalten. App-Einstellungen sind nicht enthalten.",
     "export": "Exportieren…",
-    "import": "Importieren…"
+    "import": "Importieren…",
+    "backups": "Sicherungsordner öffnen"
   },
   "externalEditor": {
     "title": "Externer Editor",
@@ -89,5 +90,9 @@
     "skipped": "Sie haben diese Version übersprungen. Sie wird nicht erneut angekündigt.",
     "unavailable": "Dieser Build sucht nicht nach Updates.",
     "busy": "Ein Update läuft."
+  },
+  "keyFolder": {
+    "title": "Schlüsselordner",
+    "note": "Hier werden erzeugte Schlüssel gespeichert. Leer: der Ordner keys im Carapace-Ordner."
   }
 }

@@ -37,3 +37,5 @@ tempfile = "3.27.0"
 [features]
 # Debug builds only: lets GPUI Kit's driver operate the app (GPUI_KIT_DRIVER=stdin).
 driver = ["gpui-kit/driver"]
+# Debug end-to-end builds only: the data file pickers return CARAPACE_E2E_PICKED_FILE.
+e2e-pickers = ["carapace-core/e2e-pickers"]

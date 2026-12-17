@@ -186,7 +186,8 @@ impl Backend {
 
     /// Work done once when the app leaves: saves refusals not saved yet, sends what is queued.
     pub fn exit_tasks(&self) {
-        self.analytics.retry_save(|w| self.store.update_analytics(w));
+        self.analytics
+            .retry_save(|w| self.store.update_analytics(w));
         self.analytics.shutdown();
     }
 

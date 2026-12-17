@@ -58,7 +58,8 @@
     "nothing": "Rien à exporter pour l’instant.",
     "note": "Exportez les projets, hôtes, collections et variables dans un fichier, ou importez-en un. Les mots de passe et autres secrets ne sont jamais inclus. Les paramètres de l’application ne sont pas inclus.",
     "export": "Exporter…",
-    "import": "Importer…"
+    "import": "Importer…",
+    "backups": "Ouvrir le dossier des sauvegardes"
   },
   "externalEditor": {
     "title": "Éditeur externe",
@@ -89,5 +90,9 @@
     "skipped": "Vous avez ignoré cette version. Elle ne vous sera plus annoncée.",
     "unavailable": "Cette version de l’application ne recherche pas les mises à jour.",
     "busy": "Une mise à jour est en cours."
+  },
+  "keyFolder": {
+    "title": "Dossier des clés",
+    "note": "Où les clés générées sont enregistrées. Vide : le dossier keys du dossier Carapace."
   }
 }

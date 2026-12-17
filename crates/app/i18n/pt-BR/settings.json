@@ -58,7 +58,8 @@
     "nothing": "Nada a exportar ainda.",
     "note": "Exporte projetos, hosts, coleções e variáveis para um arquivo, ou importe um. Senhas e outros segredos nunca são incluídos. As configurações do app não são incluídas.",
     "export": "Exportar…",
-    "import": "Importar…"
+    "import": "Importar…",
+    "backups": "Abrir a pasta de backups"
   },
   "externalEditor": {
     "title": "Editor externo",
@@ -89,5 +90,9 @@
     "skipped": "Você pulou esta versão. Ela não será anunciada novamente.",
     "unavailable": "Esta versão não verifica atualizações.",
     "busy": "Uma atualização está em andamento."
+  },
+  "keyFolder": {
+    "title": "Pasta de chaves",
+    "note": "Onde as chaves geradas são salvas. Vazio: a pasta keys na pasta do Carapace."
   }
 }

@@ -15,7 +15,8 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::progress::Progress as ProgressBar;
 use gpui_kit::component::setting::{SettingField, SettingGroup, SettingItem};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, WindowExt as _, h_flex,
+    v_flex,
 };
 use gpui_kit::{App, Global, ParentElement as _, SharedString, Styled as _, Window, div, px};
 
@@ -156,7 +157,10 @@ fn failure_text(stage: &str, e: &CommandError) -> String {
     if stage == "install" && e.code != "restart_required" {
         text = format!(
             "{text} {}",
-            t("updates.error.keepsWorking", "Your current version keeps working.")
+            t(
+                "updates.error.keepsWorking",
+                "Your current version keeps working."
+            )
         );
     }
     text
@@ -251,9 +255,7 @@ fn start_download(cx: &mut App) {
             let _ = tx.unbounded_send(p);
         });
         // What a restart would close, read once the package is here.
-        let connections = tokio::runtime::Handle::current()
-            .block_on(ssh.list())
-            .len();
+        let connections = tokio::runtime::Handle::current().block_on(ssh.list()).len();
         (result, connections, transfers.active_count())
     });
     cx.spawn(async move |cx| {
@@ -333,8 +335,19 @@ fn restart(cx: &mut App) {
         cx.update(|cx| match result {
             Some(Ok(())) => cx.quit(),
             Some(Err(e)) => {
-                let downloaded = cx.backend().updates.state(&update_ops::prefs(&cx.backend().store)).downloaded;
-                set_phase(if downloaded { Phase::Ready } else { Phase::Idle }, cx);
+                let downloaded = cx
+                    .backend()
+                    .updates
+                    .state(&update_ops::prefs(&cx.backend().store))
+                    .downloaded;
+                set_phase(
+                    if downloaded {
+                        Phase::Ready
+                    } else {
+                        Phase::Idle
+                    },
+                    cx,
+                );
                 report("install", &e, cx);
             }
             None => set_phase(Phase::Ready, cx),
