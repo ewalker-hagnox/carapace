@@ -65,6 +65,7 @@ pub const OWN_AREAS: &[&str] = &[
     "keychain",
     "keys",
     "localfs",
+    "manage",
     "model",
     "native_text",
     "quit",

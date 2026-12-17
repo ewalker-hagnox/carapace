@@ -102,7 +102,16 @@ impl Render for AppTitleBar {
                                                 }),
                                         );
                                     }
-                                    menu
+                                    menu.separator().item(
+                                        PopupMenuItem::new(t(
+                                            "projectTree.actions.newProject",
+                                            "New project",
+                                        ))
+                                        .icon(IconName::Plus)
+                                        .on_click(
+                                            |_, window, cx| crate::manage::new_project(window, cx),
+                                        ),
+                                    )
                                 }),
                         ),
                 )

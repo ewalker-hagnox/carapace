@@ -6,6 +6,7 @@ mod backend;
 mod connect;
 mod files;
 mod i18n;
+mod manage;
 mod model;
 mod settings;
 mod shell;

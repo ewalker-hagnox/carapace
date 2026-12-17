@@ -68,6 +68,36 @@ impl Backend {
         })
     }
 
+    /// A backend on `home` with an in-memory keychain, for tests.
+    #[cfg(test)]
+    pub fn for_tests(home: PathBuf) -> (Self, Arc<carapace_core::secrets::MemoryBackend>) {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+        let (secrets, memory) = carapace_core::secrets::MemoryBackend::store();
+        let store = Arc::new(ConfigStore::new(home.clone()));
+        let _guard = runtime.enter();
+        let ssh = Arc::new(SshManager::new(
+            &home,
+            secrets.clone(),
+            Arc::new(|_: &Target| true),
+        ));
+        drop(_guard);
+        let backend = Self {
+            runtime,
+            home,
+            store,
+            secrets,
+            ssh,
+            terminals: Arc::new(TerminalManager::default()),
+            sftp: Arc::new(SftpManager::default()),
+            http: Arc::new(HttpState::default()),
+        };
+        (backend, memory)
+    }
+
     /// Runs `future` on the core runtime. `None` when the runtime dropped it (app quitting).
     pub fn spawn<T: Send + 'static>(
         &self,

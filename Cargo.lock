@@ -1298,9 +1298,11 @@ dependencies = [
  "futures",
  "gpui-kit",
  "log",
+ "secrecy",
  "serde_json",
  "smallvec",
  "sys-locale",
+ "tempfile",
  "tokio",
 ]
 
