@@ -102,8 +102,11 @@ impl FileRef {
                         .await
                         .map_err(CommandError::from)
                 });
-                async move { run.await.unwrap_or_else(|| Err(FsError::NotConnected.into())) }
-                    .boxed_local()
+                async move {
+                    run.await
+                        .unwrap_or_else(|| Err(FsError::NotConnected.into()))
+                }
+                .boxed_local()
             }
             Self::Local { path } => {
                 let run = backend.blocking(move || localfs::read_text(&path));
@@ -117,7 +120,11 @@ impl FileRef {
         }
     }
 
-    fn write(&self, save: Snapshot, cx: &App) -> LocalBoxFuture<'static, Result<Saved, CommandError>> {
+    fn write(
+        &self,
+        save: Snapshot,
+        cx: &App,
+    ) -> LocalBoxFuture<'static, Result<Saved, CommandError>> {
         let backend = cx.backend();
         match self.clone() {
             Self::Remote {
@@ -131,8 +138,11 @@ impl FileRef {
                         .await
                         .map_err(CommandError::from)
                 });
-                async move { run.await.unwrap_or_else(|| Err(FsError::NotConnected.into())) }
-                    .boxed_local()
+                async move {
+                    run.await
+                        .unwrap_or_else(|| Err(FsError::NotConnected.into()))
+                }
+                .boxed_local()
             }
             Self::Local { path } => {
                 let run = backend.blocking(move || localfs::write_text(save.request(&path)));
@@ -252,10 +262,6 @@ impl EditorTab {
         tab
     }
 
-    pub fn file(&self) -> &FileRef {
-        &self.file
-    }
-
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -264,14 +270,17 @@ impl EditorTab {
         self.dirty
     }
 
+    #[cfg(test)]
     pub fn is_writable(&self) -> bool {
         self.writable
     }
 
+    #[cfg(test)]
     pub fn error(&self) -> Option<&SharedString> {
         self.error.as_ref()
     }
 
+    #[cfg(test)]
     pub fn language(&self) -> &Language {
         &self.language
     }
@@ -280,7 +289,8 @@ impl EditorTab {
         self.editor.read(cx).value().to_string()
     }
 
-    /// Replaces the buffer's text as if typed (tests and paste-like flows).
+    /// Replaces the buffer's text as if typed.
+    #[cfg(test)]
     pub fn set_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.editor
             .update(cx, |e, cx| e.set_value(text.to_owned(), window, cx));
@@ -337,8 +347,7 @@ impl EditorTab {
                     this.large = file.size > HIGHLIGHT_LIMIT;
                     this.language = language::initial(this.file.path(), file.size);
                     let token = this.language.token().to_owned();
-                    this.editor
-                        .update(cx, |e, cx| e.set_highlighter(token, cx));
+                    this.editor.update(cx, |e, cx| e.set_highlighter(token, cx));
                     this.apply(file, window, cx);
                     this.editor.update(cx, |e, cx| e.focus(window, cx));
                 }
@@ -637,8 +646,7 @@ impl EditorTab {
     pub fn set_language(&mut self, language: Language, cx: &mut Context<Self>) {
         let token = language.token().to_owned();
         self.language = language;
-        self.editor
-            .update(cx, |e, cx| e.set_highlighter(token, cx));
+        self.editor.update(cx, |e, cx| e.set_highlighter(token, cx));
         cx.notify();
     }
 
@@ -701,7 +709,11 @@ impl EditorTab {
             h_flex()
                 .gap_2()
                 .items_center()
-                .child(div().flex_1().child(Alert::warning("editor-disconnected", text)))
+                .child(
+                    div()
+                        .flex_1()
+                        .child(Alert::warning("editor-disconnected", text)),
+                )
                 .child(
                     Button::new("editor-reconnect")
                         .small()
@@ -750,13 +762,11 @@ impl EditorTab {
                 )
             })
             .when_some(self.target.clone(), |row, target| {
-                row.child(
-                    Tag::secondary().small().child(tf(
-                        "editor.panel.link",
-                        "Link to {target}",
-                        &[("target", &target)],
-                    )),
-                )
+                row.child(Tag::secondary().small().child(tf(
+                    "editor.panel.link",
+                    "Link to {target}",
+                    &[("target", &target)],
+                )))
             })
             .child(
                 Button::new("editor-language")

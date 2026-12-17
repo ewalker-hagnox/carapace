@@ -282,10 +282,7 @@ pub fn open(
                         {
                             let _ = cx.update(|_, cx| {
                                 super::notify_error(
-                                    t(
-                                        "externalEditor.opener.settingNotSaved",
-                                        "Setting not saved",
-                                    ),
+                                    t("externalEditor.opener.settingNotSaved", "Setting not saved"),
                                     &e,
                                     cx,
                                 )

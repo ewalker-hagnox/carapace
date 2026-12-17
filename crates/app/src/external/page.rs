@@ -8,9 +8,7 @@ use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
@@ -115,7 +113,10 @@ fn entries(row: &Row, menu: PopupMenu) -> PopupMenu {
         )
         .item(
             item(
-                t("externalEditor.page.openExternal", "Open in external editor"),
+                t(
+                    "externalEditor.page.openExternal",
+                    "Open in external editor",
+                ),
                 IconName::ExternalLink,
                 row.blocked.clone(),
             )
@@ -166,8 +167,12 @@ fn entries(row: &Row, menu: PopupMenu) -> PopupMenu {
         )
     } else {
         menu.item(
-            item(t("externalEditor.page.stop", "Stop editing"), IconName::X, None)
-                .on_click(run(actions::stop, file)),
+            item(
+                t("externalEditor.page.stop", "Stop editing"),
+                IconName::X,
+                None,
+            )
+            .on_click(run(actions::stop, file)),
         )
     }
 }
@@ -191,7 +196,9 @@ fn state_cell(row: &Row, cx: &App) -> impl IntoElement + use<> {
                 .gap_1()
                 .items_center()
                 .text_color(color)
-                .when(look.tone == Tone::Busy, |r| r.child(Spinner::new().xsmall()))
+                .when(look.tone == Tone::Busy, |r| {
+                    r.child(Spinner::new().xsmall())
+                })
                 .when_some(look.icon, |r, icon| r.child(Icon::new(icon).xsmall()))
                 .child(look.word),
         )

@@ -89,8 +89,11 @@ fn read_capped(real: &Path, shown: &str) -> Result<(Vec<u8>, Metadata), FsError>
         return Err(FsError::TooLarge(shown.into()));
     }
     let mut data = Vec::new();
-    io::Read::read_to_end(&mut io::Read::take(&file, MAX_TEXT_BYTES as u64 + 1), &mut data)
-        .map_err(|e| fail(e, Path::new(shown)))?;
+    io::Read::read_to_end(
+        &mut io::Read::take(&file, MAX_TEXT_BYTES as u64 + 1),
+        &mut data,
+    )
+    .map_err(|e| fail(e, Path::new(shown)))?;
     if data.len() > MAX_TEXT_BYTES {
         return Err(FsError::TooLarge(shown.into()));
     }

@@ -161,7 +161,10 @@ pub fn title(kind: ChoiceKind, name: &str) -> SharedString {
             "Save changes to {name}?",
             &[("name", name)],
         ),
-        ChoiceKind::Retargeted => t("editor.choice.retargetedTitle", "Link changed on the server"),
+        ChoiceKind::Retargeted => t(
+            "editor.choice.retargetedTitle",
+            "Link changed on the server",
+        ),
         _ => t("editor.choice.changedTitle", "File changed on the server"),
     }
 }

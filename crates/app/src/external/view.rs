@@ -46,7 +46,11 @@ fn local(ms: u64) -> Option<chrono::DateTime<chrono::Local>> {
 pub fn state_look(file: &EditedFile) -> Look {
     let look = |tone, icon, word| Look { tone, icon, word };
     match file.state {
-        State::Opening => look(Tone::Busy, None, t("externalEditor.view.opening", "Opening…")),
+        State::Opening => look(
+            Tone::Busy,
+            None,
+            t("externalEditor.view.opening", "Opening…"),
+        ),
         State::Uploading => look(
             Tone::Busy,
             None,
@@ -185,7 +189,10 @@ pub fn upload_blocker(file: &EditedFile, host: Option<&str>) -> Option<SharedStr
     }
     if !file.can_upload || host.is_none() {
         return Some(match host {
-            None => t("externalEditor.view.unknownGone", "The host no longer exists"),
+            None => t(
+                "externalEditor.view.unknownGone",
+                "The host no longer exists",
+            ),
             Some(host) => tf(
                 "externalEditor.view.hostGone",
                 "{host} no longer exists",

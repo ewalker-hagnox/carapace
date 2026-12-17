@@ -13,7 +13,6 @@ use gpui_kit::{App, AppContext as _, Entity, KeyBinding, SharedString, Window, a
 
 pub use tab::{EditorTab, FileRef, MAX_EDIT_BYTES, OpenFailed};
 
-
 use crate::files::listing::format_size;
 use crate::i18n::{t, tf};
 use crate::shell::workspace::Workspace;
@@ -100,15 +99,19 @@ pub fn open(file: FileRef, size: Option<u64>, window: &mut Window, cx: &mut App)
             |cx| {
                 let tab = cx.new(|cx| EditorTab::new(file, window, cx));
                 let workspace = cx.entity().downgrade();
-                cx.subscribe_in(&tab, window, move |_, _, failed: &OpenFailed, window, cx| {
-                    not_opened(failed.0.clone(), window, cx);
-                    let key = key.clone();
-                    let _ = workspace.update(cx, |w, cx| {
-                        if let Some(i) = w.tabs.iter().position(|t| t.key.as_ref() == key) {
-                            w.close(i, cx);
-                        }
-                    });
-                })
+                cx.subscribe_in(
+                    &tab,
+                    window,
+                    move |_, _, failed: &OpenFailed, window, cx| {
+                        not_opened(failed.0.clone(), window, cx);
+                        let key = key.clone();
+                        let _ = workspace.update(cx, |w, cx| {
+                            if let Some(i) = w.tabs.iter().position(|t| t.key.as_ref() == key) {
+                                w.close(i, cx);
+                            }
+                        });
+                    },
+                )
                 .detach();
                 tab
             },
@@ -168,7 +171,8 @@ pub fn close_tab(workspace: &Entity<Workspace>, index: usize, window: &mut Windo
             match choice {
                 Choice::Discard => close(cx),
                 Choice::Save => {
-                    let Ok(save) = editor.update_in(cx, |tab, window, cx| tab.save_then(window, cx))
+                    let Ok(save) =
+                        editor.update_in(cx, |tab, window, cx| tab.save_then(window, cx))
                     else {
                         return;
                     };

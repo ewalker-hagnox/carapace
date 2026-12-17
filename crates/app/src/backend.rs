@@ -181,12 +181,6 @@ impl Backend {
             .expect("tokio runtime")
     }
 
-    /// Runs `future` to its end on the core runtime, for test setup.
-    #[cfg(test)]
-    pub fn block_on<T>(&self, future: impl Future<Output = T>) -> T {
-        self.runtime.block_on(future)
-    }
-
     /// Runs `future` on the core runtime. `None` when the runtime dropped it (app quitting).
     pub fn spawn<T, F>(&self, future: F) -> impl Future<Output = Option<T>> + use<T, F>
     where
@@ -220,11 +214,7 @@ pub struct NoLauncher;
 
 #[cfg(test)]
 impl Launcher for NoLauncher {
-    fn open(
-        &self,
-        _: &std::path::Path,
-        _: &external::Opener,
-    ) -> Result<(), external::EditError> {
+    fn open(&self, _: &std::path::Path, _: &external::Opener) -> Result<(), external::EditError> {
         Ok(())
     }
 

@@ -18,9 +18,8 @@ fn host_exists(file: &EditedFile, cx: &App) -> bool {
 
 fn connected(file: &EditedFile, cx: &App) -> bool {
     let id = connection_id(&file.host_id, file.environment_id.as_deref());
-    Connections::global(cx).is_none_or(|c| {
-        c.read(cx).registry.get(&id).map(|e| e.state) == Some(ConnState::Connected)
-    })
+    Connections::global(cx)
+        .is_none_or(|c| c.read(cx).registry.get(&id).map(|e| e.state) == Some(ConnState::Connected))
 }
 
 /// Connects the file's host when needed; `true` once connected.
@@ -41,7 +40,10 @@ async fn run<T: Send + 'static>(
     cx: &mut AsyncWindowContext,
     work: impl FnOnce(
         carapace_core::external::ExternalEdits,
-    ) -> futures::future::BoxFuture<'static, Result<T, carapace_core::external::EditError>>,
+    ) -> futures::future::BoxFuture<
+        'static,
+        Result<T, carapace_core::external::EditError>,
+    >,
 ) -> Result<T, CommandError> {
     let Ok(task) = cx.update(|_, cx| {
         let edits = cx.backend().edits.clone();
@@ -138,8 +140,8 @@ fn apply_choice(
                 &[("name", &file.name)],
             );
             if e.code == "large_file" && !confirm_large {
-                let Ok(answer) =
-                    cx.update(|window, cx| super::opener::confirm_large(Some(file.size), window, cx))
+                let Ok(answer) = cx
+                    .update(|window, cx| super::opener::confirm_large(Some(file.size), window, cx))
                 else {
                     return;
                 };
@@ -163,7 +165,11 @@ fn apply_choice(
         .detach();
 }
 
-fn confirm_stop(file: &EditedFile, window: &mut Window, cx: &mut App) -> futures::channel::oneshot::Receiver<bool> {
+fn confirm_stop(
+    file: &EditedFile,
+    window: &mut Window,
+    cx: &mut App,
+) -> futures::channel::oneshot::Receiver<bool> {
     confirm(
         tf(
             "externalEditor.actions.stopTitle",
@@ -205,8 +211,7 @@ pub fn stop(file: EditedFile, window: &mut Window, cx: &mut App) {
                 Ok(()) => {}
                 // A save landed after the list was drawn: ask, then force.
                 Err(e) if e.code == "not_uploaded" => {
-                    let Ok(answer) = cx.update(|window, cx| confirm_stop(&file, window, cx))
-                    else {
+                    let Ok(answer) = cx.update(|window, cx| confirm_stop(&file, window, cx)) else {
                         return;
                     };
                     if !answer.await.unwrap_or(false) {
@@ -267,7 +272,10 @@ pub fn stop_all(files: Vec<EditedFile>, window: &mut Window, cx: &mut App) {
             if !answer.await.unwrap_or(false) {
                 return;
             }
-            let result = run(cx, |edits| Box::pin(async move { edits.stop_all(true).await })).await;
+            let result = run(cx, |edits| {
+                Box::pin(async move { edits.stop_all(true).await })
+            })
+            .await;
             if let Err(e) = result {
                 let _ = cx.update(|_, cx| {
                     notify_error(
@@ -335,7 +343,10 @@ pub fn reveal(file: EditedFile, window: &mut Window, cx: &mut App) {
             if let Err(e) = result {
                 let _ = cx.update(|_, cx| {
                     notify_error(
-                        t("externalEditor.actions.folderNotOpened", "Folder not opened"),
+                        t(
+                            "externalEditor.actions.folderNotOpened",
+                            "Folder not opened",
+                        ),
                         &e,
                         cx,
                     )

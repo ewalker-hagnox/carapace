@@ -359,7 +359,15 @@ pub fn delete_environment(
                 apply(
                     t("environments.delete.failed", "Environment not deleted"),
                     async move {
-                        edit::delete_environment(&store, &secrets, &ssh, Some(&edits), &project, &env).await
+                        edit::delete_environment(
+                            &store,
+                            &secrets,
+                            &ssh,
+                            Some(&edits),
+                            &project,
+                            &env,
+                        )
+                        .await
                     },
                     cx,
                 );

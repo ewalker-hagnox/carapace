@@ -777,7 +777,10 @@ impl FilePane {
         }
     }
     fn on_open_external(&mut self, _: &OpenExternal, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(entry) = self.selection_target().filter(|e| e.kind == EntryKind::File) {
+        if let Some(entry) = self
+            .selection_target()
+            .filter(|e| e.kind == EntryKind::File)
+        {
             self.edit(&entry, true, window, cx);
         }
     }

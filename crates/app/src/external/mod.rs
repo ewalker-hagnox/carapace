@@ -73,7 +73,12 @@ static PICKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 /// Asks for the editor app, then saves it as the custom app.
 pub fn pick_app(cx: &mut App) {
     use std::sync::atomic::Ordering;
-    let not_opened = || t("settings.externalEditor.pickerError", "File picker not opened");
+    let not_opened = || {
+        t(
+            "settings.externalEditor.pickerError",
+            "File picker not opened",
+        )
+    };
     if PICKING.swap(true, Ordering::SeqCst) {
         notify_error(not_opened(), &setting::picker_busy(), cx);
         return;
@@ -93,12 +98,7 @@ pub fn pick_app(cx: &mut App) {
             Ok(Ok(None)) | Err(_) => None,
             Ok(Err(e)) => {
                 log::warn!("file picker failed: {e}");
-                cx.update(|cx| {
-                    push(
-                        Notification::error(not_opened()).title(not_opened()),
-                        cx,
-                    )
-                });
+                cx.update(|cx| push(Notification::error(not_opened()).title(not_opened()), cx));
                 None
             }
         };
@@ -136,12 +136,7 @@ pub fn setting_not_saved(e: &CommandError, cx: &mut App) {
 }
 
 /// Saves a change of mode, app or notice, telling the user when it is refused.
-pub fn change_setting(
-    mode: EditorMode,
-    app_path: Option<String>,
-    notice_seen: bool,
-    cx: &mut App,
-) {
+pub fn change_setting(mode: EditorMode, app_path: Option<String>, notice_seen: bool, cx: &mut App) {
     let save = save_setting(mode, app_path, notice_seen, cx);
     cx.spawn(async move |cx| {
         if let Err(e) = save.await {
@@ -303,9 +298,8 @@ pub fn host_name(host_id: &str, cx: &App) -> String {
 /// Shows the Edited files page, then runs `then` (a conflict's dialog, say).
 pub fn review(id: Option<String>, window: &mut Window, cx: &mut App) {
     Workspace::global(cx).update(cx, |w, cx| w.navigate(Route::EditedFiles, cx));
-    let file = id.and_then(|id| {
-        EditedFiles::global(cx).and_then(|e| e.read(cx).find(&id).cloned())
-    });
+    let file =
+        id.and_then(|id| EditedFiles::global(cx).and_then(|e| e.read(cx).find(&id).cloned()));
     if let Some(file) = file.filter(|f| f.state == State::Conflict) {
         actions::resolve(file, window, cx);
     }
@@ -318,7 +312,9 @@ fn push(note: Notification, cx: &mut App) {
     let _ = window.update(cx, |_, window, cx| window.push_notification(note, cx));
 }
 
-fn review_button(id: Option<String>) -> impl Fn(&mut Notification, &mut Window, &mut Context<Notification>) -> Button {
+fn review_button(
+    id: Option<String>,
+) -> impl Fn(&mut Notification, &mut Window, &mut Context<Notification>) -> Button {
     move |_, _, _| {
         let id = id.clone();
         Button::new("edited-review")
@@ -376,7 +372,11 @@ fn alert_file(file: &EditedFile, cx: &mut App) {
             ),
         ),
         State::Conflict => (
-            tf("externalEditor.alerts.conflictOne", "{name} changed on {host}", &args),
+            tf(
+                "externalEditor.alerts.conflictOne",
+                "{name} changed on {host}",
+                &args,
+            ),
             t(
                 "externalEditor.alerts.conflictTextOne",
                 "Your last save was not uploaded.",
@@ -390,7 +390,11 @@ fn alert_file(file: &EditedFile, cx: &mut App) {
                     &args,
                 )
             } else {
-                tf("externalEditor.alerts.failedOne", "{name} not uploaded", &args)
+                tf(
+                    "externalEditor.alerts.failedOne",
+                    "{name} not uploaded",
+                    &args,
+                )
             },
             tf(
                 "externalEditor.alerts.failedText",
@@ -474,3 +478,6 @@ pub fn confirm(
     });
     rx
 }
+
+#[cfg(test)]
+mod tests;

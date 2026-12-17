@@ -70,7 +70,10 @@ pub fn connect(
             let conn = info.connection_id.clone();
             let _ = cx.update(|_, cx| {
                 let edits = cx.backend().edits.clone();
-                drop(cx.backend().spawn(async move { edits.connection_up(&conn).await }));
+                drop(
+                    cx.backend()
+                        .spawn(async move { edits.connection_up(&conn).await }),
+                );
             });
         }
         result

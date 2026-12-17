@@ -46,7 +46,10 @@ fn refuses_binary_large_missing_and_directories() {
         "invalid_input"
     );
     assert_eq!(read_text("").unwrap_err().code(), "invalid_input");
-    assert_eq!(read_text("relative.txt").unwrap_err().code(), "invalid_input");
+    assert_eq!(
+        read_text("relative.txt").unwrap_err().code(),
+        "invalid_input"
+    );
 }
 
 #[test]
@@ -139,7 +142,12 @@ fn a_save_keeps_the_mode_and_writes_through_a_link() {
     let real_shown = path_of(&fsutil::canonical(&real).unwrap());
     assert_eq!(read.target.as_deref(), Some(real_shown.as_str()));
     write_text(save(&path, "b", Some(&read.version))).unwrap();
-    assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
     assert_eq!(fs::read(&real).unwrap(), b"b");
     assert_eq!(
         fs::metadata(&real).unwrap().permissions().mode() & 0o777,
