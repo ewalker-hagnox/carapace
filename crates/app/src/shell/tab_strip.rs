@@ -1,15 +1,19 @@
-//! One row of workspace tabs: status dot, title, close button. Hidden when no tab is open.
+//! One row of workspace tabs: status dot, kind icon, host and title, close button. Hidden when
+//! no tab is open.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::{Icon, Sizable as _, h_flex};
 use gpui_kit::{
-    App, Entity, IntoElement, ParentElement as _, RenderOnce, Styled as _, Window, div,
+    App, Entity, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _, Window,
+    div,
 };
 
 use super::workspace::Workspace;
+use crate::connect::Connections;
 use crate::i18n::t;
+use crate::model::AppModel;
 use crate::ui::StatusDot;
 
 #[derive(IntoElement)]
@@ -35,6 +39,7 @@ impl RenderOnce for TabStrip {
             .enumerate()
             .map(|(i, entry)| {
                 let info = entry.info(cx);
+                let label = label(info.title.clone(), info.host_id.as_deref(), cx);
                 let close = {
                     let workspace = self.workspace.clone();
                     Button::new(("close-tab", i))
@@ -48,8 +53,15 @@ impl RenderOnce for TabStrip {
                         })
                 };
                 Tab::new()
-                    .label(info.title)
-                    .prefix(div().pl_2().child(StatusDot::new(info.status)))
+                    .label(label.clone())
+                    .aria_label(label)
+                    .prefix(
+                        h_flex()
+                            .pl_2()
+                            .gap_1p5()
+                            .child(StatusDot::new(info.status))
+                            .child(Icon::new(kind_icon(&entry.key)).small()),
+                    )
                     .suffix(close)
             })
             .collect();
@@ -66,5 +78,42 @@ impl RenderOnce for TabStrip {
             bar = bar.selected_index(selected);
         }
         bar.into_any_element()
+    }
+}
+
+fn kind_icon(key: &str) -> IconName {
+    match key.split(':').next() {
+        Some("terminal") => IconName::SquareTerminal,
+        Some("files") => IconName::FolderOpen,
+        Some("edit") => IconName::FilePen,
+        Some("request") => IconName::Globe,
+        Some("host-editor") => IconName::Server,
+        _ => IconName::File,
+    }
+}
+
+/// `host · title`, with the environment the host is connected under when there is one.
+fn label(title: SharedString, host_id: Option<&str>, cx: &App) -> SharedString {
+    let Some(host_id) = host_id else {
+        return title;
+    };
+    let model = AppModel::global(cx);
+    let model = model.read(cx);
+    let Some(host) = model.host(host_id) else {
+        return title;
+    };
+    let environment = Connections::global(cx).and_then(|c| {
+        let connected = c.read(cx).registry.connected_of(host_id);
+        // Only a single environment names the tab without guessing which one it uses.
+        let [entry] = connected.as_slice() else {
+            return None;
+        };
+        let env = entry.environment_id.as_deref()?;
+        let project = model.project(host.project_id.as_deref()?)?;
+        Some(project.environment(env)?.name.clone())
+    });
+    match environment {
+        Some(env) => format!("{} ({env}) · {title}", host.name).into(),
+        None => format!("{} · {title}", host.name).into(),
     }
 }

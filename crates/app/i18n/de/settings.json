@@ -94,5 +94,11 @@
   "keyFolder": {
     "title": "Schlüsselordner",
     "note": "Hier werden erzeugte Schlüssel gespeichert. Leer: der Ordner keys im Carapace-Ordner."
+  },
+  "general": {
+    "title": "Allgemein"
+  },
+  "terminal": {
+    "title": "Terminal"
   }
 }

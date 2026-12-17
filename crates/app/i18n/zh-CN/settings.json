@@ -94,5 +94,11 @@
   "keyFolder": {
     "title": "密钥文件夹",
     "note": "生成的密钥保存在此处。留空则使用 Carapace 文件夹中的 keys 文件夹。"
+  },
+  "general": {
+    "title": "常规"
+  },
+  "terminal": {
+    "title": "终端"
   }
 }

@@ -22,6 +22,16 @@ pub enum Route {
     EditedFiles,
 }
 
+impl Route {
+    /// Pages about the app itself rather than a scope: they hide the tabs and the environment.
+    pub fn is_app_page(&self) -> bool {
+        matches!(
+            self,
+            Self::GlobalVariables | Self::Keys | Self::Settings | Self::EditedFiles
+        )
+    }
+}
+
 /// What the tab strip shows for a tab.
 pub struct TabInfo {
     pub title: SharedString,
@@ -53,6 +63,8 @@ pub struct Workspace {
     pub route: Route,
     pub tabs: Vec<TabEntry>,
     pub active: Option<usize>,
+    /// Where closing Settings returns to: the route and the tab that were showing.
+    before_settings: Option<(Route, Option<usize>)>,
 }
 
 struct GlobalWorkspace(Entity<Workspace>);
@@ -64,6 +76,7 @@ pub fn init(cx: &mut App) {
         route: Route::Home,
         tabs: Vec::new(),
         active: None,
+        before_settings: None,
     });
     cx.set_global(GlobalWorkspace(workspace));
 }
@@ -75,8 +88,38 @@ impl Workspace {
 
     /// Shows a page; tabs stay open but none is active.
     pub fn navigate(&mut self, route: Route, cx: &mut Context<Self>) {
+        self.before_settings = None;
         self.route = route;
         self.active = None;
+        cx.notify();
+    }
+
+    /// Whether Settings covers the window.
+    pub fn settings_open(&self) -> bool {
+        self.route == Route::Settings && self.active.is_none()
+    }
+
+    /// Opens Settings over the window, or closes it back to what was showing.
+    pub fn toggle_settings(&mut self, cx: &mut Context<Self>) {
+        if self.settings_open() {
+            self.close_settings(cx);
+            return;
+        }
+        let before = (self.route.clone(), self.active);
+        self.navigate(Route::Settings, cx);
+        self.before_settings = Some(before);
+    }
+
+    pub fn open_settings(&mut self, cx: &mut Context<Self>) {
+        if !self.settings_open() {
+            self.toggle_settings(cx);
+        }
+    }
+
+    pub fn close_settings(&mut self, cx: &mut Context<Self>) {
+        let (route, active) = self.before_settings.take().unwrap_or_default();
+        self.route = route;
+        self.active = active.filter(|&i| i < self.tabs.len());
         cx.notify();
     }
 

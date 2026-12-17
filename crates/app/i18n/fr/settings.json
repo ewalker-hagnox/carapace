@@ -94,5 +94,11 @@
   "keyFolder": {
     "title": "Dossier des clés",
     "note": "Où les clés générées sont enregistrées. Vide : le dossier keys du dossier Carapace."
+  },
+  "general": {
+    "title": "Général"
+  },
+  "terminal": {
+    "title": "Terminal"
   }
 }

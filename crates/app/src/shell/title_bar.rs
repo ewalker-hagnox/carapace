@@ -1,30 +1,43 @@
-//! Title bar: app name, the scope selector (Home or a project) and the theme menu.
+//! Title bar: app icon and name, the scope selector (Home or a project), the project's
+//! environment and the Settings button.
 
-use carapace_core::config::ThemeMode as Choice;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, TitleBar};
+use gpui_kit::component::{
+    ActiveTheme as _, Selectable as _, Sizable as _, StyledExt as _, TitleBar,
+};
+use std::sync::{Arc, LazyLock};
+
 use gpui_kit::{
-    AnyElement, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Window, div,
+    AnyElement, Context, Entity, Image, ImageFormat, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Window, div, img, px,
 };
 
 use super::workspace::{Route, Workspace};
 use crate::i18n::t;
 use crate::manage::environments;
 use crate::model::{AppModel, Scope};
-use crate::theme;
+
+static APP_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    Arc::new(Image::from_bytes(
+        ImageFormat::Png,
+        include_bytes!("../../icons/64x64.png").to_vec(),
+    ))
+});
 
 pub struct AppTitleBar {
     model: Entity<AppModel>,
+    workspace: Entity<Workspace>,
 }
 
 impl AppTitleBar {
     pub fn new(_: &mut Window, cx: &mut Context<Self>) -> Self {
         let model = AppModel::global(cx);
+        let workspace = Workspace::global(cx);
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
-        Self { model }
+        cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
+        Self { model, workspace }
     }
 
     fn scope_label(&self, cx: &Context<Self>) -> SharedString {
@@ -133,8 +146,12 @@ impl Render for AppTitleBar {
             .iter()
             .map(|p| (p.id.clone(), p.name.clone()))
             .collect();
-        let current = theme::choice(cx);
-        let environment = environment_select(self.model.read(cx));
+        let workspace = self.workspace.read(cx);
+        let settings_open = workspace.settings_open();
+        let app_page = workspace.active.is_none() && workspace.route.is_app_page();
+        let environment = (!app_page)
+            .then(|| environment_select(self.model.read(cx)))
+            .flatten();
         TitleBar::new().child(
             div()
                 .flex()
@@ -149,9 +166,16 @@ impl Render for AppTitleBar {
                         .gap_3()
                         .child(
                             div()
-                                .font_semibold()
-                                .text_color(cx.theme().foreground)
-                                .child("Carapace"),
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(img(APP_ICON.clone()).size(px(18.)))
+                                .child(
+                                    div()
+                                        .font_semibold()
+                                        .text_color(cx.theme().foreground)
+                                        .child("Carapace"),
+                                ),
                         )
                         .child(
                             Button::new("scope-select")
@@ -194,31 +218,14 @@ impl Render for AppTitleBar {
                         .children(environment),
                 )
                 .child(
-                    Button::new("theme-menu")
+                    Button::new("settings-button")
                         .ghost()
                         .small()
-                        .icon(match current {
-                            Choice::Light => IconName::Sun,
-                            Choice::Dark => IconName::Moon,
-                            Choice::System => IconName::SunMoon,
-                        })
-                        .tooltip(t("shell.theme", "Theme"))
-                        .dropdown_menu(move |menu, _, _| {
-                            [
-                                (Choice::System, t("shell.themeSystem", "System")),
-                                (Choice::Light, t("shell.themeLight", "Light")),
-                                (Choice::Dark, t("shell.themeDark", "Dark")),
-                            ]
-                            .into_iter()
-                            .fold(menu, |menu, (choice, label)| {
-                                menu.item(
-                                    PopupMenuItem::new(label)
-                                        .checked(choice == current)
-                                        .on_click(move |_, window, cx| {
-                                            theme::set(choice, Some(window), cx)
-                                        }),
-                                )
-                            })
+                        .icon(IconName::Settings)
+                        .selected(settings_open)
+                        .tooltip(t("shell.pages.settings", "Settings"))
+                        .on_click(|_, _, cx| {
+                            Workspace::global(cx).update(cx, |w, cx| w.toggle_settings(cx));
                         }),
                 ),
         )

@@ -20,7 +20,7 @@ use crate::backend::BackendExt;
 use crate::editor::FileRef;
 use crate::files::listing::format_size;
 use crate::i18n::{error_text, t, tf};
-use crate::shell::workspace::{Route, Workspace};
+use crate::shell::workspace::Workspace;
 
 fn fail(message: SharedString, cx: &mut App) {
     push(
@@ -36,9 +36,7 @@ fn fail_with_settings(message: SharedString, cx: &mut App) {
         .action(|_, _, _| {
             Button::new("edited-open-settings")
                 .label(t("externalEditor.opener.settings", "Settings"))
-                .on_click(|_, _, cx| {
-                    Workspace::global(cx).update(cx, |w, cx| w.navigate(Route::Settings, cx))
-                })
+                .on_click(|_, _, cx| Workspace::global(cx).update(cx, |w, cx| w.open_settings(cx)))
         });
     push(note, cx);
 }

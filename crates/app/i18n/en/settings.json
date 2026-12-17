@@ -94,5 +94,11 @@
   "keyFolder": {
     "title": "Key folder",
     "note": "Where generated keys are saved. Empty uses the keys folder in the Carapace folder."
+  },
+  "general": {
+    "title": "General"
+  },
+  "terminal": {
+    "title": "Terminal"
   }
 }

@@ -13,8 +13,8 @@ use gpui_kit::component::setting::{
 };
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
-    App, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
-    prelude::FluentBuilder as _, px,
+    App, Display, IntoElement, ParentElement as _, SharedString, StyleRefinement, Styled as _,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::backend::BackendExt;
@@ -32,159 +32,189 @@ const LANGUAGES: [(Language, &str, &str); 6] = [
 ];
 
 pub fn page(_: &mut Window, cx: &mut App) -> impl IntoElement {
-    let settings = Settings::new("settings").page(
-        SettingPage::new(t("settings.title", "Settings"))
-            .description(t(
-                "settings.subtitle",
-                "Preferences of this app on this computer. Changes apply right away.",
-            ))
-            .default_open(true)
-            .resettable(false)
-            .groups([
-                appearance(),
-                colors(cx),
-                keys(),
-                terminal(),
-                crate::analytics::settings_group(),
-                data(),
-                crate::updates::settings_group(),
-                external_editor(cx),
-            ]),
-    );
+    // One page with every group: Kit's settings sidebar has nothing to list, so it gets no room.
+    let no_sidebar = StyleRefinement {
+        display: Some(Display::None),
+        ..Default::default()
+    };
+    let settings = Settings::new("settings")
+        .searchable(false)
+        .sidebar_width(px(0.))
+        .sidebar_size_range(px(0.)..px(0.))
+        .sidebar_style(&no_sidebar)
+        .page(
+            SettingPage::new(t("settings.title", "Settings"))
+                .description(t(
+                    "settings.subtitle",
+                    "Preferences of this app on this computer. Changes apply right away.",
+                ))
+                .title_suffix(|_, _| {
+                    Button::new("close-settings")
+                        .ghost()
+                        .small()
+                        .icon(IconName::X)
+                        .tooltip(t("common.close", "Close"))
+                        .on_click(|_, _, cx| {
+                            crate::shell::workspace::Workspace::global(cx)
+                                .update(cx, |w, cx| w.close_settings(cx))
+                        })
+                })
+                .default_open(true)
+                .resettable(false)
+                .groups([
+                    general(),
+                    colors(cx),
+                    keys(),
+                    terminal(),
+                    crate::analytics::settings_group(),
+                    data(),
+                    crate::updates::settings_group(),
+                    external_editor(cx),
+                ]),
+        );
     div().size_full().child(settings)
 }
 
-fn appearance() -> SettingGroup {
-    SettingGroup::new().items([
-        SettingItem::new(
-            t("settings.theme.title", "Theme"),
-            SettingField::dropdown(
-                vec![
-                    ("system".into(), t("settings.theme.system", "System")),
-                    ("light".into(), t("settings.theme.light", "Light")),
-                    ("dark".into(), t("settings.theme.dark", "Dark")),
-                ],
-                |cx| theme_name(theme::choice(cx)).into(),
-                |value, cx| {
-                    if let Some(choice) = theme_from(&value) {
-                        theme::set(choice, None, cx);
-                    }
-                },
-            ),
+fn theme_item() -> SettingItem {
+    SettingItem::new(
+        t("settings.theme.title", "Theme"),
+        SettingField::dropdown(
+            vec![
+                ("system".into(), t("settings.theme.system", "System")),
+                ("light".into(), t("settings.theme.light", "Light")),
+                ("dark".into(), t("settings.theme.dark", "Dark")),
+            ],
+            |cx| theme_name(theme::choice(cx)).into(),
+            |value, cx| {
+                if let Some(choice) = theme_from(&value) {
+                    theme::set(choice, None, cx);
+                }
+            },
+        ),
+    )
+    .id("theme")
+    .description(t(
+        "settings.theme.note",
+        "System follows the light or dark setting of the operating system.",
+    ))
+}
+
+fn general() -> SettingGroup {
+    SettingGroup::new()
+        .title(t("settings.general.title", "General"))
+        .item(
+            SettingItem::new(
+                t("settings.language.title", "Language"),
+                SettingField::dropdown(
+                    language_options(),
+                    |cx| {
+                        let saved = super::get(cx).language.unwrap_or_default();
+                        language_code(saved).into()
+                    },
+                    |value, cx| {
+                        let language = language_from(&value);
+                        i18n::set_language(language);
+                        super::update(
+                            SettingsPatch {
+                                language: Some(language),
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                        cx.refresh_windows();
+                    },
+                ),
+            )
+            .id("language")
+            .description(t(
+                "settings.language.note",
+                "System follows the language of the operating system.",
+            )),
         )
-        .id("theme")
-        .description(t(
-            "settings.theme.note",
-            "System follows the light or dark setting of the operating system.",
-        )),
-        SettingItem::new(
-            t("settings.language.title", "Language"),
-            SettingField::dropdown(
-                language_options(),
-                |cx| {
-                    let saved = super::get(cx).language.unwrap_or_default();
-                    language_code(saved).into()
-                },
-                |value, cx| {
-                    let language = language_from(&value);
-                    i18n::set_language(language);
-                    super::update(
-                        SettingsPatch {
-                            language: Some(language),
-                            ..Default::default()
-                        },
-                        cx,
-                    );
-                    cx.refresh_windows();
-                },
-            ),
-        )
-        .id("language")
-        .description(t(
-            "settings.language.note",
-            "System follows the language of the operating system.",
-        )),
-    ])
 }
 
 fn keys() -> SettingGroup {
-    SettingGroup::new().item(
-        SettingItem::new(
-            t("settings.keyType.title", "Default key type"),
-            SettingField::dropdown(
-                vec![
-                    ("ed25519".into(), "Ed25519".into()),
-                    ("rsa4096".into(), "RSA 4096".into()),
-                ],
-                |cx| match super::get(cx).default_key_type.unwrap_or_default() {
-                    KeyType::Ed25519 => "ed25519".into(),
-                    KeyType::Rsa4096 => "rsa4096".into(),
-                },
-                |value, cx| {
-                    let key_type = if value == "rsa4096" {
-                        KeyType::Rsa4096
-                    } else {
-                        KeyType::Ed25519
-                    };
-                    super::update(
-                        SettingsPatch {
-                            default_key_type: Some(key_type),
-                            ..Default::default()
-                        },
-                        cx,
-                    );
-                },
-            ),
+    SettingGroup::new()
+        .title(t("shell.pages.sshKeys", "SSH keys"))
+        .item(
+            SettingItem::new(
+                t("settings.keyType.title", "Default key type"),
+                SettingField::dropdown(
+                    vec![
+                        ("ed25519".into(), "Ed25519".into()),
+                        ("rsa4096".into(), "RSA 4096".into()),
+                    ],
+                    |cx| match super::get(cx).default_key_type.unwrap_or_default() {
+                        KeyType::Ed25519 => "ed25519".into(),
+                        KeyType::Rsa4096 => "rsa4096".into(),
+                    },
+                    |value, cx| {
+                        let key_type = if value == "rsa4096" {
+                            KeyType::Rsa4096
+                        } else {
+                            KeyType::Ed25519
+                        };
+                        super::update(
+                            SettingsPatch {
+                                default_key_type: Some(key_type),
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                    },
+                ),
+            )
+            .id("key-type")
+            .description(t(
+                "settings.keyType.note",
+                "Preselected when you generate a key. Ed25519 is recommended.",
+            )),
         )
-        .id("key-type")
-        .description(t(
-            "settings.keyType.note",
-            "Preselected when you generate a key. Ed25519 is recommended.",
-        )),
-    )
 }
 
 fn terminal() -> SettingGroup {
     let min = FONT_SIZE_MIN.to_string();
     let max = FONT_SIZE_MAX.to_string();
-    SettingGroup::new().item(
-        SettingItem::new(
-            t("settings.fontSize.title", "Terminal font size"),
-            SettingField::number_input(
-                NumberFieldOptions {
-                    min: f64::from(FONT_SIZE_MIN),
-                    max: f64::from(FONT_SIZE_MAX),
-                    step: 1.0,
-                },
-                |cx| {
-                    f64::from(
-                        super::get(cx)
-                            .terminal_font_size
-                            .unwrap_or(DEFAULT_FONT_SIZE),
-                    )
-                },
-                |value, cx| {
-                    let size = value
-                        .round()
-                        .clamp(f64::from(FONT_SIZE_MIN), f64::from(FONT_SIZE_MAX))
-                        as u8;
-                    super::update(
-                        SettingsPatch {
-                            terminal_font_size: Some(size),
-                            ..Default::default()
-                        },
-                        cx,
-                    );
-                },
-            ),
+    SettingGroup::new()
+        .title(t("settings.terminal.title", "Terminal"))
+        .item(
+            SettingItem::new(
+                t("settings.fontSize.title", "Terminal font size"),
+                SettingField::number_input(
+                    NumberFieldOptions {
+                        min: f64::from(FONT_SIZE_MIN),
+                        max: f64::from(FONT_SIZE_MAX),
+                        step: 1.0,
+                    },
+                    |cx| {
+                        f64::from(
+                            super::get(cx)
+                                .terminal_font_size
+                                .unwrap_or(DEFAULT_FONT_SIZE),
+                        )
+                    },
+                    |value, cx| {
+                        let size = value
+                            .round()
+                            .clamp(f64::from(FONT_SIZE_MIN), f64::from(FONT_SIZE_MAX))
+                            as u8;
+                        super::update(
+                            SettingsPatch {
+                                terminal_font_size: Some(size),
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                    },
+                ),
+            )
+            .id("font-size")
+            .description(tf(
+                "settings.fontSize.note",
+                "From {min} to {max} px. Open terminals update immediately.",
+                &[("min", &min), ("max", &max)],
+            )),
         )
-        .id("font-size")
-        .description(tf(
-            "settings.fontSize.note",
-            "From {min} to {max} px. Open terminals update immediately.",
-            &[("min", &min), ("max", &max)],
-        )),
-    )
 }
 
 fn external_editor(cx: &App) -> SettingGroup {
@@ -349,6 +379,7 @@ fn colors(cx: &App) -> SettingGroup {
     let accent_on = super::try_get(cx).is_some_and(|s| s.accent_color.is_some());
     let group = SettingGroup::new()
         .title(t("settings.colors.title", "Colors"))
+        .item(theme_item())
         .item(
             SettingItem::new(
                 t("settings.colors.title", "Colors"),

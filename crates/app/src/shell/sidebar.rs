@@ -11,11 +11,15 @@ use gpui_kit::component::sidebar::{
 };
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::v_flex;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div,
+    WeakEntity, Window, div, px,
 };
+
+/// Room for the App group: its heading and three links.
+const APP_LINKS_HEIGHT: f32 = 148.;
 
 use super::workspace::{Route, Workspace};
 use crate::connect::{self, Connections};
@@ -349,15 +353,11 @@ impl Render for Sidebar {
                 &current,
             ),
             self.edited_link(&current, cx),
-            self.page_link(
-                t("sidebar.settings", "Settings"),
-                IconName::Settings,
-                Route::Settings,
-                &current,
-            ),
         ]);
-        KitSidebar::new("sidebar")
+        let hosts = KitSidebar::new("sidebar")
             .w_full()
+            .flex_1()
+            .min_h_0()
             .header(
                 SidebarHeader::new().child(
                     div().w_full().child(
@@ -381,7 +381,13 @@ impl Render for Sidebar {
                 } else {
                     SidebarMenu::new().children(items)
                 }),
-            )
-            .child(SidebarGroup::new(t("sidebar.app", "App")).child(footer))
+            );
+        // The App links stay at the bottom, below the tree however long it is.
+        let app = KitSidebar::new("sidebar-app")
+            .w_full()
+            .h(px(APP_LINKS_HEIGHT))
+            .flex_none()
+            .child(SidebarGroup::new(t("sidebar.app", "App")).child(footer));
+        v_flex().size_full().child(hosts).child(app)
     }
 }

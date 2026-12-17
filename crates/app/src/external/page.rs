@@ -20,7 +20,7 @@ use super::{EditedFiles, actions, host_label};
 use crate::connect::{ConnState, Connections};
 use crate::i18n::{t, tf};
 use crate::model::AppModel;
-use crate::shell::workspace::{Route, Workspace};
+use crate::shell::workspace::Workspace;
 use crate::ui::EmptyState;
 
 pub struct EditedFilesPage {
@@ -373,7 +373,7 @@ impl Render for EditedFilesPage {
                                 .label(t("externalEditor.page.settings", "Settings"))
                                 .on_click(|_, _, cx| {
                                     Workspace::global(cx)
-                                        .update(cx, |w, cx| w.navigate(Route::Settings, cx))
+                                        .update(cx, |w, cx| w.open_settings(cx))
                                 }),
                         ),
                 )

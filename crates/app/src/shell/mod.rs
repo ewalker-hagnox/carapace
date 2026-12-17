@@ -1,4 +1,4 @@
-//! The main window: title bar (scope selector, theme), sidebar tree and the workspace.
+//! The main window: title bar (scope selector, settings), sidebar tree and the workspace.
 
 mod home;
 mod sidebar;
@@ -11,7 +11,7 @@ use gpui_kit::component::{ActiveTheme as _, TitleBar};
 use gpui_kit::{
     App, AppContext, Bounds, Context, Entity, InteractiveElement as _, IntoElement, KeyBinding,
     ParentElement as _, Render, Styled as _, TaskExt as _, Window, WindowBounds, WindowOptions,
-    actions, div, px, size,
+    actions, div, prelude::FluentBuilder as _, px, size,
 };
 
 use crate::model::AppModel;
@@ -158,7 +158,34 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let _ = &self.model;
         let page = self.render_page(window, cx);
+        let workspace = self.workspace.read(cx);
+        let settings_open = workspace.settings_open();
+        let app_page = workspace.active.is_none() && workspace.route.is_app_page();
         let theme = cx.theme();
+        let main = if settings_open {
+            div().flex_1().min_h_0().child(page).into_any_element()
+        } else {
+            h_resizable("shell-split")
+                .child(
+                    resizable_panel()
+                        .size(px(280.))
+                        .size_range(px(200.)..px(480.))
+                        .child(self.sidebar.clone()),
+                )
+                .child(
+                    resizable_panel().child(
+                        div()
+                            .size_full()
+                            .flex()
+                            .flex_col()
+                            .when(!app_page, |this| {
+                                this.child(tab_strip::TabStrip::new(self.workspace.clone()))
+                            })
+                            .child(div().flex_1().min_h_0().child(page)),
+                    ),
+                )
+                .into_any_element()
+        };
         div()
             .id("shell")
             .key_context("Shell")
@@ -172,24 +199,6 @@ impl Render for Shell {
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(self.title_bar.clone())
-            .child(
-                h_resizable("shell-split")
-                    .child(
-                        resizable_panel()
-                            .size(px(280.))
-                            .size_range(px(200.)..px(480.))
-                            .child(self.sidebar.clone()),
-                    )
-                    .child(
-                        resizable_panel().child(
-                            div()
-                                .size_full()
-                                .flex()
-                                .flex_col()
-                                .child(tab_strip::TabStrip::new(self.workspace.clone()))
-                                .child(div().flex_1().min_h_0().child(page)),
-                        ),
-                    ),
-            )
+            .child(main)
     }
 }

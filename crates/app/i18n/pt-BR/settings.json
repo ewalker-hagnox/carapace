@@ -94,5 +94,11 @@
   "keyFolder": {
     "title": "Pasta de chaves",
     "note": "Onde as chaves geradas são salvas. Vazio: a pasta keys na pasta do Carapace."
+  },
+  "general": {
+    "title": "Geral"
+  },
+  "terminal": {
+    "title": "Terminal"
   }
 }

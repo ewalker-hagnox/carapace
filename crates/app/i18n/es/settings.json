@@ -94,5 +94,11 @@
   "keyFolder": {
     "title": "Carpeta de claves",
     "note": "Dónde se guardan las claves generadas. Vacío: la carpeta keys de la carpeta de Carapace."
+  },
+  "general": {
+    "title": "General"
+  },
+  "terminal": {
+    "title": "Terminal"
   }
 }
