@@ -18,6 +18,7 @@ mod tests;
 use std::rc::Rc;
 
 use carapace_core::config::Node;
+use carapace_core::config::model::Request;
 use carapace_core::http::requests;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
@@ -73,12 +74,24 @@ pub fn open(request_id: String, window: &mut Window, cx: &mut App) {
     else {
         return;
     };
+    open_request(request, window, cx);
+}
+
+/// [`open`] for a request just created or copied, which the model may not hold yet.
+fn open_request(request: Request, window: &mut Window, cx: &mut App) {
+    let request_id = request.id.clone();
     Workspace::global(cx).update(cx, |w, cx| {
         w.open(
             tab_key(&request_id),
             |cx| cx.new(|cx| RequestView::new(request, window, cx)),
             cx,
         )
+    });
+    // After the frame: a dialog that just closed hands focus back to where it was first.
+    window.defer(cx, move |window, cx| {
+        if let Some(view) = open_view(&request_id, cx) {
+            view.update(cx, |v, cx| v.focus_url(window, cx));
+        }
     });
 }
 
@@ -110,6 +123,7 @@ pub fn new_request(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let handle = window.window_handle();
     name_dialog::open(
         name_dialog::Spec {
             title: t("requests.dialog.newTitle", "New request"),
@@ -126,12 +140,11 @@ pub fn new_request(
                     requests::create(&store, project.as_deref(), parent.as_deref(), &name, None)
                 },
                 move |result, cx| {
-                    let id = result.as_ref().ok().map(|r| r.id.clone());
+                    let created = result.as_ref().ok().cloned();
                     done(result.map(|_| ()), cx);
-                    if let Some(id) = id
-                        && let Some(window) = cx.active_window()
-                    {
-                        let _ = window.update(cx, |_, window, cx| open(id, window, cx));
+                    if let Some(request) = created {
+                        let _ =
+                            handle.update(cx, |_, window, cx| open_request(request, window, cx));
                     }
                 },
                 cx,
@@ -174,7 +187,8 @@ pub fn rename_request(request_id: String, window: &mut Window, cx: &mut App) {
 
 /// Copies the saved request next to it under the first free "{name} copy" name, then opens
 /// the copy.
-pub fn duplicate_request(request_id: String, cx: &mut App) {
+pub fn duplicate_request(request_id: String, window: &mut Window, cx: &mut App) {
+    let handle = window.window_handle();
     let model = AppModel::global(cx).read(cx);
     let Some(source) = model.node(&request_id).map(|n| n.name().to_owned()) else {
         return;
@@ -208,19 +222,17 @@ pub fn duplicate_request(request_id: String, cx: &mut App) {
         async move { requests::duplicate(&store, &request_id, &name) },
         move |result, cx| match result {
             Ok(copy) => {
-                if let Some(window) = cx.active_window() {
-                    let _ = window.update(cx, |_, window, cx| {
-                        window.push_notification(
-                            Notification::success(tf(
-                                "requests.duplicate.toast",
-                                "Duplicated “{name}”",
-                                &[("name", &source)],
-                            )),
-                            cx,
-                        );
-                        open(copy.id, window, cx);
-                    });
-                }
+                let _ = handle.update(cx, |_, window, cx| {
+                    window.push_notification(
+                        Notification::success(tf(
+                            "requests.duplicate.toast",
+                            "Duplicated “{name}”",
+                            &[("name", &source)],
+                        )),
+                        cx,
+                    );
+                    open_request(copy, window, cx);
+                });
             }
             Err(e) => notify_error(
                 t("requests.duplicate.failed", "Request not duplicated"),
@@ -305,7 +317,7 @@ pub fn request_menu(menu: PopupMenu, request_id: &str) -> PopupMenu {
     .item(
         PopupMenuItem::new(t("requests.menu.duplicate", "Duplicate"))
             .icon(IconName::CopyPlus)
-            .on_click(move |_, _, cx| duplicate_request(dup_id.clone(), cx)),
+            .on_click(move |_, window, cx| duplicate_request(dup_id.clone(), window, cx)),
     )
     .separator()
     .item(
@@ -315,9 +327,14 @@ pub fn request_menu(menu: PopupMenu, request_id: &str) -> PopupMenu {
     )
 }
 
-/// The "New request" item of a collection or scope menu.
+/// The "New request" item of a scope menu, "New request here" in a collection's.
 pub fn new_request_item(project_id: Option<String>, parent_id: Option<String>) -> PopupMenuItem {
-    PopupMenuItem::new(t("requests.new", "New request"))
+    let label = if parent_id.is_some() {
+        t("requests.newHere", "New request here")
+    } else {
+        t("requests.new", "New request")
+    };
+    PopupMenuItem::new(label)
         .icon(IconName::FilePlus)
         .on_click(move |_, window, cx| {
             new_request(project_id.clone(), parent_id.clone(), window, cx)

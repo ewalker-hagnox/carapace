@@ -67,6 +67,9 @@ impl Sidebar {
         if self.query.is_empty() || node.name().to_lowercase().contains(&self.query) {
             return true;
         }
+        if let Node::Request(r) = node {
+            return r.definition.url.to_lowercase().contains(&self.query);
+        }
         matches!(node, Node::Collection(_))
             && model
                 .children(node.project_id(), Some(node.id()))

@@ -197,3 +197,34 @@ fn a_missing_variable_fails_before_any_network_call(cx: &mut TestAppContext) {
         _ => panic!("expected a failure"),
     });
 }
+
+#[gpui_kit::test]
+fn the_tab_closes_when_its_request_is_deleted(cx: &mut TestAppContext) {
+    let (f, cx) = open("https://a.example/".into(), cx);
+    let id = f.view.read_with(cx, |v, _| v.request_id.clone());
+    cx.update(|window, cx| {
+        crate::shell::workspace::init(cx);
+        let request = crate::model::AppModel::global(cx)
+            .read(cx)
+            .node(&id)
+            .and_then(carapace_core::config::Node::as_request)
+            .cloned()
+            .unwrap();
+        super::open_request(request, window, cx);
+    });
+    let tabs = |cx: &mut VisualTestContext| {
+        cx.read(|cx| {
+            crate::shell::workspace::Workspace::global(cx)
+                .read(cx)
+                .tabs
+                .len()
+        })
+    };
+    assert_eq!(tabs(cx), 1);
+    cx.update(|_, cx| {
+        let store = crate::backend::BackendExt::backend(cx).store.clone();
+        carapace_core::http::requests::delete(&store, &id).unwrap();
+        crate::model::AppModel::global(cx).update(cx, |m, cx| m.reload(cx));
+    });
+    wait(cx, |cx| tabs(cx) == 0);
+}

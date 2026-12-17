@@ -123,6 +123,8 @@ pub struct RequestView {
     pub(super) save_error: Option<SharedString>,
     pub(super) saved_once: bool,
     pub(super) focus: FocusHandle,
+    /// The model has listed this request at least once.
+    listed: bool,
     send_task: Task<()>,
     save_task: Task<()>,
     tick: Task<()>,
@@ -157,6 +159,7 @@ fn parts_as_rows(parts: &[Part]) -> Vec<Row> {
 impl RequestView {
     pub fn new(request: Request, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let request_id = request.id.clone();
+        let listed = AppModel::global(cx).read(cx).node(&request_id).is_some();
         let d = request.definition.clone();
         let url = text_input(&d.url, "https://${base_url}/users", window, cx);
         url.update(cx, |input, cx| input.focus(window, cx));
@@ -237,7 +240,20 @@ impl RequestView {
         for rows in [&query, &headers, &form, &parts] {
             watch.push(cx.observe(rows, |_, _, cx| cx.notify()));
         }
-        watch.push(cx.observe(&AppModel::global(cx), |_, _, cx| cx.notify()));
+        watch.push(
+            cx.observe(&AppModel::global(cx), |this: &mut Self, model, cx| {
+                // Deleted with its collection or project: the tab goes too. Only once the model
+                // has listed it, as a request just created reaches the model after its tab opens.
+                let listed = model.read(cx).node(&this.request_id).is_some();
+                if listed {
+                    this.listed = true;
+                } else if this.listed {
+                    let id = this.request_id.clone();
+                    cx.defer(move |cx| super::close_tab(&id, cx));
+                }
+                cx.notify();
+            }),
+        );
         watch.push(cx.on_release(|this: &mut Self, cx| {
             if let Phase::Done(r) = &this.phase {
                 http::send::drop_response(&cx.backend().http, &r.response_id);
@@ -276,6 +292,7 @@ impl RequestView {
             save_error: None,
             saved_once: false,
             focus: cx.focus_handle(),
+            listed,
             send_task: Task::ready(()),
             save_task: Task::ready(()),
             tick: Task::ready(()),
@@ -380,6 +397,10 @@ impl RequestView {
                 plain_http_host: None,
             },
         }
+    }
+
+    pub fn focus_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.url.update(cx, |input, cx| input.focus(window, cx));
     }
 
     pub fn set_method(&mut self, method: HttpMethod, cx: &mut Context<Self>) {
