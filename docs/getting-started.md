@@ -34,7 +34,7 @@ Deleting a collection or a project deletes everything in it. The confirmation sa
 
 Choose **New host** (on a dashboard, or **New host here** in a collection's menu). The editor's **Location** field says where the host goes.
 
-![The host dialog](images/host-dialog-light.png)
+![The host editor](images/host-dialog-light.png)
 
 - **Name**: unique within its collection (or at the top of its scope). Hosts in different collections can share a name.
 - **Hostname**, **Port**, **Username**: plain values or [variables](variables.md) such as `${host}`. Write `$$` for a literal `$`. Below the fields, the dialog shows what the host resolves to ("Resolves to user@host:port") or which variables are missing.
