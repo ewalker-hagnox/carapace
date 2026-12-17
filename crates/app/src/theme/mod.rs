@@ -26,7 +26,8 @@ pub fn init(cx: &mut App) {
 }
 
 pub fn choice(cx: &App) -> Choice {
-    cx.try_global::<ThemeChoice>().map_or(Choice::System, |c| c.0)
+    cx.try_global::<ThemeChoice>()
+        .map_or(Choice::System, |c| c.0)
 }
 
 /// Applies the current choice; with `System`, reads the appearance of `window` when given.
