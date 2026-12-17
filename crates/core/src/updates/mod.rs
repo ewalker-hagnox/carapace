@@ -1,7 +1,9 @@
-//! In-app updates: what was found, the downloaded package and who is told. Independent of the
-//! running app: the plugin's update handle is a type parameter, so tests use a stand-in.
+//! In-app updates: what was found, the downloaded package and who is told. The release handle
+//! is a type parameter, so tests use a stand-in; `native` checks, downloads and installs.
 
 mod error;
+mod minisign;
+pub mod native;
 mod version;
 
 use std::sync::{Arc, Mutex, MutexGuard};
