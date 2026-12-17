@@ -495,7 +495,7 @@ fn fatal_report(dir: &Path, answer: Posted) -> (Arc<Crashes>, Errors) {
     let c = armed(Some(t.clone()));
     c.set_dir(dir.to_path_buf());
     c.capture(&site(
-        "crates/core/src/commands/app.rs",
+        "crates/core/src/ssh/session.rs",
         42,
         UNWRAP_NONE,
         "main",
@@ -511,7 +511,7 @@ fn a_fatal_crash_is_saved_then_sent() {
     assert_eq!(t.sent()[0]["severity"], "fatal");
     assert_eq!(
         t.sent()[0]["stackTrace"],
-        "crates/core/src/commands/app.rs:42"
+        "crates/core/src/ssh/session.rs:42"
     );
     assert!(!dir.path().join(PENDING_FILE).exists());
     assert_eq!(c.queued(), 0, "a fatal report is sent once, never queued");
@@ -535,7 +535,7 @@ fn an_unsent_fatal_crash_is_left_owner_only_for_the_next_launch() {
     let saved = Report::from_file(&raw, "Windows").unwrap();
     assert_eq!(saved.session_id, first.report(&Site::default()).session_id);
     let text = String::from_utf8(raw).unwrap();
-    assert!(text.contains("\"type\":\"panic:commands\""), "{text}");
+    assert!(text.contains("\"type\":\"panic:ssh\""), "{text}");
 
     // Next launch, crash reports still on.
     let t = Errors::new(Posted::Sent);

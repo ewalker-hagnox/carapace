@@ -1,5 +1,5 @@
 //! UI text. Every string goes through [`t`] or [`tf`] with its key from the shared translation
-//! files (`src/app/i18n/<lang>/<area>.json`) and its English text, used when the key is missing.
+//! files (`i18n/<lang>/<area>.json`) and its English text, used when the key is missing.
 //! Messages use the ICU subset the frontend uses: `{name}`, `{n, plural, ...}` with `#`, and
 //! `{name, select, ...}`.
 

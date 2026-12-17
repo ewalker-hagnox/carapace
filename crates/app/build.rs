@@ -1,12 +1,11 @@
-//! Embeds the translation files (`src/app/i18n/<lang>/<area>.json`, shared with the web
-//! frontend until it is removed) as a table of `(lang, area, json)`.
+//! Embeds the translation files (`i18n/<lang>/<area>.json`) as a table of `(lang, area, json)`.
 
 use std::fmt::Write as _;
 use std::path::Path;
 use std::{env, fs};
 
 fn main() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/app/i18n");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("i18n");
     println!("cargo:rerun-if-changed={}", root.display());
     let mut table = String::from("&[\n");
     let mut langs: Vec<_> = fs::read_dir(&root)

@@ -39,7 +39,7 @@ const PLATFORM: &str = "Tauri";
 type FatalStep = Box<dyn Fn(&str) + Send>;
 
 /// Source roots of the workspace's own crates, as `file!()` writes them (workspace-relative).
-pub const OWN_ROOTS: &[&str] = &["crates/core/src/", "crates/app/src/", "src-tauri/src/"];
+pub const OWN_ROOTS: &[&str] = &["crates/core/src/", "crates/app/src/"];
 
 /// The part of a location after its crate's `src/`, for the workspace's own crates only.
 fn own_rest(path: &str) -> Option<&str> {
@@ -51,7 +51,6 @@ pub const OWN_AREAS: &[&str] = &[
     "analytics",
     "assets",
     "backend",
-    "commands",
     "config",
     "connect",
     "data_transfer",
