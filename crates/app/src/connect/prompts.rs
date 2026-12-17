@@ -133,7 +133,7 @@ pub fn subject(
 }
 
 /// A backend message (a lower-case fragment) as a sentence.
-fn sentence(message: &str) -> String {
+pub fn sentence(message: &str) -> String {
     let raw = message.trim();
     let mut chars = raw.chars();
     let mut out: String = match chars.next() {

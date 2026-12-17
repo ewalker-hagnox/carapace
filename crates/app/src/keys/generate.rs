@@ -18,9 +18,8 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::{Radio, RadioGroup};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Task, Window, div,
-    prelude::FluentBuilder as _,
+    App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Task, Window, div, prelude::FluentBuilder as _,
 };
 use secrecy::SecretString;
 
@@ -327,7 +326,8 @@ impl GenerateForm {
             let picked = pick.await;
             let _ = this.update_in(cx, |this, window, cx| match picked {
                 Ok(Some(path)) => {
-                    this.folder.update(cx, |i, cx| i.set_value(path, window, cx));
+                    this.folder
+                        .update(cx, |i, cx| i.set_value(path, window, cx));
                     this.run_check(true, cx);
                     cx.notify();
                 }
@@ -381,7 +381,11 @@ impl GenerateForm {
             passphrase,
         };
         // The passphrase only lives in this call: the fields are cleared before the core answers.
-        super::clear_inputs(vec![self.passphrase.clone(), self.confirm.clone()], cx);
+        super::clear_inputs(
+            closer.window(),
+            vec![self.passphrase.clone(), self.confirm.clone()],
+            cx,
+        );
         self.remember = false;
         self.saving = true;
         let backend = cx.backend();
@@ -417,11 +421,9 @@ impl GenerateForm {
                                 problem: Some(problem),
                             });
                         }
-                        _ => notify_error(
-                            t("keys.keygen.notGenerated", "Key not generated"),
-                            &e,
-                            cx,
-                        ),
+                        _ => {
+                            notify_error(t("keys.keygen.notGenerated", "Key not generated"), &e, cx)
+                        }
                     },
                 }
             });
@@ -630,7 +632,10 @@ mod tests {
     #[test]
     fn location_errors_go_to_their_field() {
         let e = |code| CommandError::new(code, "x");
-        assert_eq!(location_problem(&e("not_found"), "k").unwrap().0, Field::Folder);
+        assert_eq!(
+            location_problem(&e("not_found"), "k").unwrap().0,
+            Field::Folder
+        );
         let (field, message) = location_problem(&e("already_exists"), "id_work").unwrap();
         assert_eq!(field, Field::FileName);
         assert_eq!(
@@ -639,5 +644,82 @@ mod tests {
         );
         assert_eq!(location_problem(&e("invalid_input"), "k").unwrap().1, "x");
         assert!(location_problem(&e("io"), "k").is_none());
+    }
+
+    mod ui {
+        use std::time::Duration;
+
+        use carapace_core::fsutil;
+        use gpui_kit::{TestAppContext, VisualTestContext};
+
+        use super::*;
+        use crate::backend::Backend;
+
+        fn wait(cx: &mut VisualTestContext, done: impl Fn(&mut VisualTestContext) -> bool) {
+            for _ in 0..1000 {
+                cx.run_until_parked();
+                if done(cx) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("timed out");
+        }
+
+        #[gpui_kit::test]
+        fn a_generated_key_is_owner_only_and_its_passphrase_goes_to_the_keychain(
+            cx: &mut TestAppContext,
+        ) {
+            cx.executor().allow_parking();
+            let dir = tempfile::tempdir().unwrap();
+            let (backend, memory) = Backend::for_tests(dir.path().to_path_buf());
+            cx.update(|cx| {
+                gpui_kit::init(cx);
+                cx.set_global(backend);
+                crate::model::init(cx);
+            });
+            let (form, cx) = cx.add_window_view(GenerateForm::new);
+            wait(cx, |cx| {
+                form.read_with(cx, |f, _| {
+                    f.check.as_ref().is_some_and(|c| c.result.is_some())
+                })
+            });
+            let secret = "correct horse battery staple";
+            cx.update(|window, cx| {
+                form.update(cx, |f, cx| {
+                    assert_eq!(f.algorithm, KeyType::Ed25519, "the default type");
+                    f.name
+                        .update(cx, |i, cx| i.set_value("Work key", window, cx));
+                    f.sync_file_name(window, cx);
+                    for i in [&f.passphrase, &f.confirm] {
+                        i.update(cx, |i, cx| i.set_value(secret, window, cx));
+                    }
+                    f.remember = true;
+                    let closer = Closer::for_tests(window.window_handle());
+                    f.submit(&closer, cx);
+                })
+            });
+            wait(cx, |cx| form.read_with(cx, |f, _| !f.saving));
+            let keys = cx.update(|_, cx| store::KeyStore::global(cx));
+            wait(cx, |cx| keys.read_with(cx, |s, _| s.keys.len() == 1));
+            let key = keys.read_with(cx, |s, _| s.keys[0].clone());
+            assert_eq!(key.key.name, "Work key");
+            assert!(key.key.path.ends_with("Work-key"));
+            assert!(key.key.managed && key.key.encrypted && key.has_passphrase);
+            let file = std::fs::File::open(&key.key.path).unwrap();
+            assert!(fsutil::is_owner_only(&file));
+            assert_eq!(
+                memory
+                    .raw(&format!("key/{}/passphrase", key.key.id))
+                    .as_deref(),
+                Some(secret)
+            );
+            form.read_with(cx, |f, cx| {
+                assert!(f.passphrase.read(cx).value().is_empty());
+                assert!(f.confirm.read(cx).value().is_empty());
+            });
+            let data = std::fs::read_to_string(dir.path().join("data.json")).unwrap();
+            assert!(!data.contains(secret) && !data.contains("PRIVATE"));
+        }
     }
 }

@@ -53,7 +53,10 @@ fn file_name_char(c: char) -> bool {
 
 pub fn file_name(value: &str) -> Check {
     if value.is_empty() {
-        return Err(t("keys.validation.fileNameRequired", "File name is required"));
+        return Err(t(
+            "keys.validation.fileNameRequired",
+            "File name is required",
+        ));
     }
     if value.chars().count() > FILE_NAME_MAX {
         return Err(tf(
@@ -137,7 +140,10 @@ fn is_absolute(value: &str) -> bool {
     let b = value.as_bytes();
     value.starts_with('/')
         || value.starts_with("~/")
-        || (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/'))
+        || (b.len() >= 3
+            && b[0].is_ascii_alphabetic()
+            && b[1] == b':'
+            && matches!(b[2], b'\\' | b'/'))
 }
 
 pub fn key_file_path(value: &str) -> Check {

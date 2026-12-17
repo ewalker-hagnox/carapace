@@ -40,6 +40,7 @@ use gpui_kit::{
 };
 
 pub use store::KeyStore;
+pub use validate::same_path;
 
 use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
@@ -52,10 +53,7 @@ fn stopped() -> CommandError {
 }
 
 /// Empties secret inputs once the current window update is over.
-fn clear_inputs(inputs: Vec<Entity<InputState>>, cx: &mut App) {
-    let Some(window) = cx.active_window() else {
-        return;
-    };
+fn clear_inputs(window: gpui_kit::AnyWindowHandle, inputs: Vec<Entity<InputState>>, cx: &mut App) {
     cx.spawn(async move |cx| {
         let _ = window.update(cx, |_, window, cx| {
             for input in &inputs {
@@ -267,20 +265,18 @@ pub fn delete(key: &KeyView, window: &mut Window, cx: &mut App) {
                         }),
                 )
                 .child(path)
-                .child(
-                    div().text_sm().text_color(muted).child(format!(
-                        "{} {}",
-                        tf("keys.delete.pubFile", "and {file}.pub.", &[("file", &file)]),
-                        if key.key.managed {
-                            t(
-                                "keys.delete.managedNote",
-                                "Servers that trust this key can no longer be reached with it.",
-                            )
-                        } else {
-                            t("keys.delete.sharedNote", "Other tools may use this key.")
-                        }
-                    )),
-                )
+                .child(div().text_sm().text_color(muted).child(format!(
+                    "{} {}",
+                    tf("keys.delete.pubFile", "and {file}.pub.", &[("file", &file)]),
+                    if key.key.managed {
+                        t(
+                            "keys.delete.managedNote",
+                            "Servers that trust this key can no longer be reached with it.",
+                        )
+                    } else {
+                        t("keys.delete.sharedNote", "Other tools may use this key.")
+                    }
+                )))
         } else {
             v_flex()
                 .gap_1()
@@ -344,8 +340,11 @@ fn key_menu(menu: PopupMenu, key: &KeyView) -> PopupMenu {
                 .on_click(move |_, _, cx| copy_public_key(&copy, cx)),
         )
         .item(
-            item(t("keys.page.menu.deploy", "Deploy to host…"), IconName::Upload)
-                .on_click(move |_, window, cx| deploy(&dep, window, cx)),
+            item(
+                t("keys.page.menu.deploy", "Deploy to host…"),
+                IconName::Upload,
+            )
+            .on_click(move |_, window, cx| deploy(&dep, window, cx)),
         )
         .item(
             item(t("common.rename", "Rename"), IconName::Pencil)
@@ -353,8 +352,11 @@ fn key_menu(menu: PopupMenu, key: &KeyView) -> PopupMenu {
         );
     if key.has_passphrase {
         menu = menu.item(
-            item(t("keys.page.menu.forget", "Forget passphrase"), IconName::LockOpen)
-                .on_click(move |_, _, cx| forget_passphrase(&forget, cx)),
+            item(
+                t("keys.page.menu.forget", "Forget passphrase"),
+                IconName::LockOpen,
+            )
+            .on_click(move |_, _, cx| forget_passphrase(&forget, cx)),
         );
     }
     menu.separator().item(
@@ -397,7 +399,11 @@ impl KeysPage {
             .gap_1()
             .flex_wrap()
             .when(key.key.encrypted, |d| {
-                d.child(Tag::info().small().child(t("keys.page.badges.encrypted", "Encrypted")))
+                d.child(
+                    Tag::info()
+                        .small()
+                        .child(t("keys.page.badges.encrypted", "Encrypted")),
+                )
             })
             .when(key.has_passphrase, |d| {
                 d.child(
@@ -437,7 +443,8 @@ impl KeysPage {
 
     fn table(&self, cx: &App) -> impl IntoElement {
         let mono = cx.theme().mono_font_family.clone();
-        let head = |key: &'static str, english: &'static str| TableHead::new().child(t(key, english));
+        let head =
+            |key: &'static str, english: &'static str| TableHead::new().child(t(key, english));
         let rows = self.store.read(cx).keys.iter().map(|key| {
             let id = key.key.id.clone();
             TableRow::new()
@@ -500,10 +507,11 @@ impl KeysPage {
                         .child(head("keys.page.columns.fingerprint", "Fingerprint"))
                         .child(head("keys.page.columns.comment", "Comment"))
                         .child(head("keys.page.columns.status", "Status"))
-                        .child(TableHead::new().text_right().child(t(
-                            "keys.page.columns.actions",
-                            "Actions",
-                        ))),
+                        .child(
+                            TableHead::new()
+                                .text_right()
+                                .child(t("keys.page.columns.actions", "Actions")),
+                        ),
                 ),
             )
             .child(TableBody::new().children(rows))

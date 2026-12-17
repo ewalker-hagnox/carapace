@@ -15,8 +15,8 @@ use gpui_kit::component::searchable_list::{SearchableGroup, SearchableVec};
 use gpui_kit::component::select::{Select, SelectItem, SelectState};
 use gpui_kit::component::{ActiveTheme as _, IndexPath};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Window, div,
+    App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Window, div,
 };
 
 use crate::backend::BackendExt;
@@ -68,8 +68,11 @@ pub fn host_groups(model: &AppModel) -> Vec<(SharedString, Vec<HostItem>)> {
     };
     let mut projects: Vec<_> = config.projects.iter().collect();
     projects.sort_by(|a, b| by_name(&a.name, &b.name));
-    let scopes = std::iter::once((None, t("common.home", "Home")))
-        .chain(projects.iter().map(|p| (Some(p.id.as_str()), p.name.clone().into())));
+    let scopes = std::iter::once((None, t("common.home", "Home"))).chain(
+        projects
+            .iter()
+            .map(|p| (Some(p.id.as_str()), p.name.clone().into())),
+    );
     scopes
         .filter_map(|(project, title)| {
             let mut hosts: Vec<_> = config
@@ -329,7 +332,8 @@ pub fn open(key: KeyView, window: &mut Window, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use carapace_core::config::{Collection, Host};
+    use carapace_core::config::Host;
+    use carapace_core::config::model::Collection;
 
     use super::*;
 

@@ -21,6 +21,15 @@ pub struct Closer {
 }
 
 impl Closer {
+    /// A closer of no dialog, for forms driven directly in tests.
+    #[cfg(test)]
+    pub fn for_tests(window: AnyWindowHandle) -> Self {
+        Self {
+            window,
+            id: Rc::new(Cell::new(None)),
+        }
+    }
+
     pub fn window(&self) -> AnyWindowHandle {
         self.window
     }

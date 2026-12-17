@@ -6,7 +6,7 @@
 //! [`connect`] tells the user about a failure itself; callers only use the result.
 
 mod dialogs;
-mod prompts;
+pub mod prompts;
 mod registry;
 
 use std::pin::pin;
@@ -30,9 +30,10 @@ use crate::backend::BackendExt;
 use crate::i18n::t;
 use crate::model::AppModel;
 use crate::ui::DotStatus;
-use dialogs::{ChangedKey, HostKeyQuestion};
+use dialogs::ChangedKey;
 use prompts::Next;
 
+pub use dialogs::{HostKeyQuestion, ask_test_host_key, ask_test_secret};
 pub use registry::{ConnState, ConnectionStatus, Connections, init};
 
 /// Connects `host_id` under `environment_id` (none: no environment), or returns the open

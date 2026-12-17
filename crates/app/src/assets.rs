@@ -28,6 +28,7 @@ icon_assets!(
         ListChecks,
         ListX,
         Lock,
+        Loader,
         LockOpen,
         Pencil,
         Plug,

@@ -11,6 +11,7 @@ mod confirm;
 mod environments;
 pub mod form_dialog;
 mod host_editor;
+mod host_test;
 mod name_dialog;
 mod node_list;
 mod project_page;

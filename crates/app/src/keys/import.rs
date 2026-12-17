@@ -12,8 +12,8 @@ use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable as _, Sizable as _};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _,
-    Render, SharedString, Subscription, Window,
+    App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
+    SharedString, Subscription, Window,
 };
 use secrecy::SecretString;
 
@@ -181,7 +181,7 @@ impl ImportForm {
         let remember = passphrase.is_some() && self.remember;
         let name = Self::value(&self.name, cx).trim().to_owned();
         let path = Self::value(&self.path, cx).trim().to_owned();
-        super::clear_inputs(vec![self.passphrase.clone()], cx);
+        super::clear_inputs(closer.window(), vec![self.passphrase.clone()], cx);
         self.remember = false;
         self.saving = true;
         let backend = cx.backend();
@@ -205,11 +205,9 @@ impl ImportForm {
                     }
                     Err(e) => match error_field(&e) {
                         Some(failed) => this.failed = Some(failed),
-                        None => notify_error(
-                            t("keys.import.notImported", "Key not imported"),
-                            &e,
-                            cx,
-                        ),
+                        None => {
+                            notify_error(t("keys.import.notImported", "Key not imported"), &e, cx)
+                        }
                     },
                 }
             });

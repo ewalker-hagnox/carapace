@@ -418,7 +418,7 @@ pub use windows::create_dir_with_sddl;
 
 /// Whether the file is readable or writable by its owner only.
 #[cfg(all(any(test, feature = "test-support"), unix))]
-pub(crate) fn is_owner_only(file: &File) -> bool {
+pub fn is_owner_only(file: &File) -> bool {
     use std::os::unix::fs::PermissionsExt;
     file.metadata().unwrap().permissions().mode() & 0o777 == 0o600
 }

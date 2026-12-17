@@ -115,20 +115,49 @@ async fn generate_registers_a_managed_key_and_remembers_only_when_asked() {
 #[tokio::test]
 async fn generate_refuses_before_any_work() {
     let w = world();
-    generate(&w.store, &w.secrets, None, request("Work", "a", None, false))
-        .await
-        .unwrap();
+    generate(
+        &w.store,
+        &w.secrets,
+        None,
+        request("Work", "a", None, false),
+    )
+    .await
+    .unwrap();
     let code = |r: Res<KeyView>| r.unwrap_err().code;
     assert_eq!(
-        code(generate(&w.store, &w.secrets, None, request("WORK", "b", None, false)).await),
+        code(
+            generate(
+                &w.store,
+                &w.secrets,
+                None,
+                request("WORK", "b", None, false)
+            )
+            .await
+        ),
         "already_exists"
     );
     assert_eq!(
-        code(generate(&w.store, &w.secrets, None, request("Other", "a", None, false)).await),
+        code(
+            generate(
+                &w.store,
+                &w.secrets,
+                None,
+                request("Other", "a", None, false)
+            )
+            .await
+        ),
         "already_exists"
     );
     assert_eq!(
-        code(generate(&w.store, &w.secrets, None, request("Other", "b", None, true)).await),
+        code(
+            generate(
+                &w.store,
+                &w.secrets,
+                None,
+                request("Other", "b", None, true)
+            )
+            .await
+        ),
         "invalid_input"
     );
     let long = SecretString::from("x".repeat(1025));
@@ -149,7 +178,15 @@ async fn generate_refuses_before_any_work() {
         "invalid_input"
     );
     assert_eq!(
-        code(generate(&w.store, &w.secrets, None, request("Other", "../b", None, false)).await),
+        code(
+            generate(
+                &w.store,
+                &w.secrets,
+                None,
+                request("Other", "../b", None, false)
+            )
+            .await
+        ),
         "invalid_input"
     );
     let mut names: Vec<_> = fs::read_dir(keys_dir_of(&w.store))
@@ -164,9 +201,14 @@ async fn generate_refuses_before_any_work() {
 async fn a_keychain_failure_keeps_the_key_and_says_so() {
     let w = world();
     w.mem.set_failing(true);
-    let err = generate(&w.store, &w.secrets, None, request("K", "k", Some(pass()), true))
-        .await
-        .unwrap_err();
+    let err = generate(
+        &w.store,
+        &w.secrets,
+        None,
+        request("K", "k", Some(pass()), true),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(err.code, "keychain_unavailable");
     w.mem.set_failing(false);
     let listed = list(&w.store, &w.secrets).unwrap();
@@ -210,9 +252,17 @@ async fn import_verifies_the_passphrase_before_storing_it() {
     assert_eq!(again.unwrap_err().code, "already_exists");
 
     let plain = external_key(&w, "id_plain", None);
-    let v = import(&w.store, &w.secrets, None, " Plain ".into(), plain, None, false)
-        .await
-        .unwrap();
+    let v = import(
+        &w.store,
+        &w.secrets,
+        None,
+        " Plain ".into(),
+        plain,
+        None,
+        false,
+    )
+    .await
+    .unwrap();
     assert_eq!(v.key.name, "Plain");
     assert!(!v.key.encrypted && !v.has_passphrase);
 }
@@ -220,9 +270,14 @@ async fn import_verifies_the_passphrase_before_storing_it() {
 #[tokio::test]
 async fn rename_delete_and_forget() {
     let w = world();
-    let managed = generate(&w.store, &w.secrets, None, request("M", "m", Some(pass()), true))
-        .await
-        .unwrap();
+    let managed = generate(
+        &w.store,
+        &w.secrets,
+        None,
+        request("M", "m", Some(pass()), true),
+    )
+    .await
+    .unwrap();
     let ext_path = external_key(&w, "ext", None);
     let ext = import(
         &w.store,
@@ -308,9 +363,14 @@ async fn managed_files_stay_when_only_unlisted() {
 #[tokio::test]
 async fn encrypted_registered_keys_are_auth_candidates_by_fingerprint() {
     let w = world();
-    generate(&w.store, &w.secrets, None, request("Plain", "p", None, false))
-        .await
-        .unwrap();
+    generate(
+        &w.store,
+        &w.secrets,
+        None,
+        request("Plain", "p", None, false),
+    )
+    .await
+    .unwrap();
     let enc = generate(
         &w.store,
         &w.secrets,
@@ -332,9 +392,14 @@ async fn encrypted_registered_keys_are_auth_candidates_by_fingerprint() {
 #[tokio::test]
 async fn delete_stops_before_the_config_when_the_keychain_fails() {
     let w = world();
-    let k = generate(&w.store, &w.secrets, None, request("M", "m", Some(pass()), true))
-        .await
-        .unwrap();
+    let k = generate(
+        &w.store,
+        &w.secrets,
+        None,
+        request("M", "m", Some(pass()), true),
+    )
+    .await
+    .unwrap();
     w.mem.set_failing(true);
     let err = delete(&w.store, &w.secrets, &k.key.id, true).unwrap_err();
     assert_eq!(err.code, "keychain_unavailable");
@@ -481,11 +546,22 @@ async fn network_paths_are_refused_by_every_key_command() {
             dir: Some((*raw).into()),
             ..request("N", "n", None, false)
         };
-        let e = generate(&w.store, &w.secrets, None, request).await.unwrap_err();
+        let e = generate(&w.store, &w.secrets, None, request)
+            .await
+            .unwrap_err();
         assert_eq!(e.code, "invalid_input", "{raw}");
         let e = check_location(&w.store, Some((*raw).into()), "n".into()).await;
         assert_eq!(e.unwrap_err().code, "invalid_input", "{raw}");
-        let e = import(&w.store, &w.secrets, None, "N".into(), (*raw).into(), None, false).await;
+        let e = import(
+            &w.store,
+            &w.secrets,
+            None,
+            "N".into(),
+            (*raw).into(),
+            None,
+            false,
+        )
+        .await;
         assert_eq!(e.unwrap_err().code, "invalid_input", "{raw}");
     }
     assert!(list(&w.store, &w.secrets).unwrap().is_empty());
@@ -528,7 +604,13 @@ async fn generate_into_a_custom_folder() {
     .await;
     assert_eq!(again.unwrap_err().code, "already_exists");
     let missing = w.dir.path().join("missing");
-    let e = generate(&w.store, &w.secrets, None, custom_request("Other", "k", &missing)).await;
+    let e = generate(
+        &w.store,
+        &w.secrets,
+        None,
+        custom_request("Other", "k", &missing),
+    )
+    .await;
     assert_eq!(e.unwrap_err().code, "not_found");
 
     let m = generate(&w.store, &w.secrets, None, request("M", "m", None, false))
@@ -693,26 +775,42 @@ async fn key_events_carry_the_type_and_folder_choice_only() {
     use serde_json::json;
     let w = world();
     let a = crate::analytics::Analytics::granted_for_tests();
-    generate(&w.store, &w.secrets, Some(&a), request("Work", "a", None, false))
-        .await
-        .unwrap();
+    generate(
+        &w.store,
+        &w.secrets,
+        Some(&a),
+        request("Work", "a", None, false),
+    )
+    .await
+    .unwrap();
     let own = private_dir(&w, "own");
     let rsa = GenerateRequest {
         algorithm: KeyType::Rsa4096,
         ..custom_request("Mine", "b", &own)
     };
-    generate(&w.store, &w.secrets, Some(&a), rsa)
-        .await
-        .unwrap();
+    generate(&w.store, &w.secrets, Some(&a), rsa).await.unwrap();
     assert!(
-        generate(&w.store, &w.secrets, Some(&a), request("Work", "c", None, false))
-            .await
-            .is_err()
+        generate(
+            &w.store,
+            &w.secrets,
+            Some(&a),
+            request("Work", "c", None, false)
+        )
+        .await
+        .is_err()
     );
     let path = external_key(&w, "ext_key", None);
-    import(&w.store, &w.secrets, Some(&a), "Ext".into(), path, None, false)
-        .await
-        .unwrap();
+    import(
+        &w.store,
+        &w.secrets,
+        Some(&a),
+        "Ext".into(),
+        path,
+        None,
+        false,
+    )
+    .await
+    .unwrap();
     assert_eq!(
         a.recorded(),
         [
