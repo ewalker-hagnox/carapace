@@ -4,19 +4,20 @@
 
 ### Windows says "Windows protected your PC"
 
-The installers are not code-signed, so SmartScreen does not know them. Choose **More info**, then **Run anyway**. Check the download against `SHA256SUMS.txt` first if you want to be sure it is the published file; see [Verify a download](../README.md#download).
+The program is not code-signed, so SmartScreen does not know them. Choose **More info**, then **Run anyway**. Check the download against `SHA256SUMS.txt` first if you want to be sure it is the published file; see [Verify a download](../README.md#download).
 
 ### macOS says Carapace cannot be opened, or is damaged
 
-The app is ad-hoc signed, not notarized by Apple, so Gatekeeper blocks it. Open System Settings > Privacy & Security and choose **Open Anyway** next to the Carapace message, or run:
+The program is not signed or notarized by Apple, so Gatekeeper blocks it. Remove the quarantine flag and make it executable:
 
 ```
-xattr -dr com.apple.quarantine /Applications/Carapace.app
+xattr -d com.apple.quarantine carapace-macos-arm64
+chmod +x carapace-macos-arm64
 ```
 
-### The AppImage does not start
+### Carapace does not start on Linux
 
-Make it executable (`chmod +x carapace-linux-x64.AppImage`) and install FUSE 2: `libfuse2`, or `libfuse2t64` on Ubuntu 24.04 and later. See [Installation](installation.md#appimage).
+Make it executable (`chmod +x carapace-linux-x64`). If it reports a missing library, install the desktop libraries listed in [Installation](installation.md#linux).
 
 ## Connecting
 
@@ -106,7 +107,7 @@ CARAPACE_HOME=~/work-carapace /Applications/Carapace.app/Contents/MacOS/Carapace
 Linux:
 
 ```
-CARAPACE_HOME=~/work-carapace ./carapace-linux-x64.AppImage
+CARAPACE_HOME=~/work-carapace ./carapace-linux-x64
 ```
 
 Windows (PowerShell), for the current user:

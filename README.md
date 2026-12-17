@@ -17,19 +17,18 @@ Pick your operating system and processor. Each link downloads the latest release
 
 | OS | x64 (Intel / AMD) | ARM64 |
 | - | - | - |
-| **Windows** | [Installer (.exe)](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-windows-x64-setup.exe) (recommended)<br>[MSI package](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-windows-x64.msi) | [Installer (.exe)](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-windows-arm64-setup.exe) |
-| **macOS** | [Intel (.dmg)](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-macos-x64.dmg) | [Apple Silicon (.dmg)](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-macos-arm64.dmg) |
-| **Linux** | [AppImage](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-x64.AppImage)<br>[.deb](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-x64.deb)<br>[.rpm](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-x64.rpm) | [AppImage](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-arm64.AppImage)<br>[.deb](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-arm64.deb)<br>[.rpm](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-arm64.rpm) |
+| **Windows** | [carapace-windows-x64.exe](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-windows-x64.exe) | [carapace-windows-arm64.exe](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-windows-arm64.exe) |
+| **macOS** | [carapace-macos-x64](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-macos-x64) | [carapace-macos-arm64](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-macos-arm64) |
+| **Linux** | [carapace-linux-x64](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-x64) | [carapace-linux-arm64](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-arm64) |
 
-Checksums of every file: [SHA256SUMS.txt](https://github.com/tbounsiar/carapace/releases/latest/download/SHA256SUMS.txt). Older versions are on the [Releases page](https://github.com/tbounsiar/carapace/releases).
+Each file is the app itself, a single program with nothing to install. Checksums of every file: [SHA256SUMS.txt](https://github.com/tbounsiar/carapace/releases/latest/download/SHA256SUMS.txt). Older versions are on the [Releases page](https://github.com/tbounsiar/carapace/releases).
 
 <details>
 <summary>Which one do I need?</summary>
 
-- **Windows x64 or ARM64**: open Settings > System > About and look at "System type". "ARM-based processor" means ARM64; anything else is x64. The `.exe` installer is the usual choice; the `.msi` is for managed deployments.
+- **Windows x64 or ARM64**: open Settings > System > About and look at "System type". "ARM-based processor" means ARM64; anything else is x64.
 - **macOS Apple Silicon or Intel**: open the Apple menu > About This Mac. "Chip: Apple M…" means Apple Silicon; "Processor: Intel…" means Intel.
 - **Linux x64 or ARM64**: run `uname -m`. `x86_64` is x64, `aarch64` is ARM64.
-- **Linux package**: `.deb` for Debian, Ubuntu and derivatives; `.rpm` for Fedora, RHEL, openSUSE and derivatives; the AppImage runs on most distributions without installing.
 
 </details>
 
@@ -38,20 +37,16 @@ Checksums of every file: [SHA256SUMS.txt](https://github.com/tbounsiar/carapace/
 
 Compare the hash printed by the command with the line for the same file in `SHA256SUMS.txt`.
 
-Windows (Command Prompt or PowerShell):
-
-```
-certutil -hashfile carapace-windows-x64-setup.exe SHA256
-```
+Windows (PowerShell):
 
 ```powershell
-Get-FileHash carapace-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash carapace-windows-x64.exe -Algorithm SHA256
 ```
 
 macOS:
 
 ```
-shasum -a 256 carapace-macos-arm64.dmg
+shasum -a 256 carapace-macos-arm64
 ```
 
 Linux, with `SHA256SUMS.txt` in the same folder as the download (checks every listed file that is present):
@@ -64,16 +59,11 @@ sha256sum -c --ignore-missing SHA256SUMS.txt
 
 ## Install
 
-The builds are not code-signed, so each operating system warns on first launch. Step-by-step instructions and troubleshooting are in [docs/installation.md](docs/installation.md).
+The builds are not code-signed, so each operating system warns on first launch. More help is in [docs/installation.md](docs/installation.md).
 
-- **Windows**: run the installer. If SmartScreen shows "Windows protected your PC", choose **More info**, then **Run anyway**. Carapace is then in the Start menu.
-- **macOS**: open the `.dmg` and drag Carapace to Applications. The app is only ad-hoc signed, so Gatekeeper blocks the first launch. Open System Settings > Privacy & Security, scroll to the message about Carapace and choose **Open Anyway**. From a terminal you can instead run `xattr -dr com.apple.quarantine /Applications/Carapace.app`.
-- **Linux**:
-  - AppImage: `chmod +x carapace-linux-x64.AppImage`, then run it. It needs FUSE 2 (`libfuse2`, or `libfuse2t64` on Ubuntu 24.04 and later).
-  - Debian, Ubuntu: `sudo apt install ./carapace-linux-x64.deb`
-  - Fedora, RHEL: `sudo dnf install ./carapace-linux-x64.rpm`
-
-  Passwords and passphrases are stored through the Secret Service API, so a provider such as GNOME Keyring or KWallet must be running.
+- **Windows**: put `carapace-windows-x64.exe` in a folder of your choice and run it. If SmartScreen shows "Windows protected your PC", choose **More info**, then **Run anyway**. Updates replace the file in place, so the folder must be writable by you.
+- **macOS**: run `chmod +x carapace-macos-arm64` then `xattr -d com.apple.quarantine carapace-macos-arm64`, and start it from a terminal. Updates on macOS open the release page instead of installing.
+- **Linux**: `chmod +x carapace-linux-x64`, then run it. Passwords and passphrases are stored through the Secret Service API, so a provider such as GNOME Keyring or KWallet must be running.
 
 ## Features
 

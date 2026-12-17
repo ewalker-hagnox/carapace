@@ -6,71 +6,33 @@ Download the file for your system from the [Download section of the README](../R
 
 Windows 10 and 11, x64 or ARM64.
 
-1. Run `carapace-windows-x64-setup.exe` (or `carapace-windows-arm64-setup.exe` on an ARM PC).
-2. If SmartScreen shows "Windows protected your PC", choose **More info**, then **Run anyway**.
-3. Follow the installer. Carapace is then in the Start menu.
+1. Put `carapace-windows-x64.exe` (or `carapace-windows-arm64.exe` on an ARM PC) in a folder you can write to, for example `%LOCALAPPDATA%\Programs\Carapace`.
+2. Run it. If SmartScreen shows "Windows protected your PC", choose **More info**, then **Run anyway**.
 
-The `carapace-windows-x64.msi` package installs the same app and suits deployment tools that expect an MSI. It is available for x64 only.
-
-Carapace uses the Microsoft Edge WebView2 runtime. It ships with Windows 11 and current Windows 10; the installer downloads it if it is missing.
-
-To uninstall, use Settings > Apps > Installed apps. Your data in `%USERPROFILE%\.carapace` and the saved passwords in Credential Manager are not removed; see [Removing all data](#removing-all-data).
+To remove it, delete the file. Your data in `%USERPROFILE%\.carapace` and the saved passwords in Credential Manager stay; see [Removing all data](#removing-all-data).
 
 ## macOS
 
-Apple Silicon (`carapace-macos-arm64.dmg`) or Intel (`carapace-macos-x64.dmg`).
-
-1. Open the `.dmg` and drag **Carapace** to **Applications**.
-2. Open Carapace. macOS refuses because the app is not notarized: it is only ad-hoc signed.
-3. Open System Settings > Privacy & Security. Near the bottom, a message says Carapace was blocked. Choose **Open Anyway** and confirm with your password.
-4. Open Carapace again and confirm **Open**.
-
-Instead of steps 2 to 4 you can remove the quarantine flag from a terminal:
+Apple Silicon (`carapace-macos-arm64`) or Intel (`carapace-macos-x64`). The binary is not signed or notarized, so remove the quarantine flag before the first launch:
 
 ```
-xattr -dr com.apple.quarantine /Applications/Carapace.app
+chmod +x carapace-macos-arm64
+xattr -d com.apple.quarantine carapace-macos-arm64
+./carapace-macos-arm64
 ```
 
 Passwords and passphrases go to your default keychain (usually the login keychain). If macOS asks whether Carapace may use a keychain item, allow it.
 
 ## Linux
 
-x64 or ARM64. Three formats are published; pick one.
-
-### AppImage
-
-Runs without installing.
+x64 or ARM64.
 
 ```
-chmod +x carapace-linux-x64.AppImage
-./carapace-linux-x64.AppImage
+chmod +x carapace-linux-x64
+./carapace-linux-x64
 ```
 
-AppImages need FUSE 2. If the AppImage does not start and mentions `libfuse.so.2`, install it:
-
-```
-sudo apt install libfuse2        # Ubuntu 22.04, Debian
-sudo apt install libfuse2t64     # Ubuntu 24.04 and later
-sudo dnf install fuse-libs       # Fedora
-```
-
-### Debian, Ubuntu (.deb)
-
-```
-sudo apt install ./carapace-linux-x64.deb
-```
-
-Remove it with `sudo apt remove carapace`.
-
-### Fedora, RHEL, openSUSE (.rpm)
-
-```
-sudo dnf install ./carapace-linux-x64.rpm
-```
-
-On openSUSE use `sudo zypper install ./carapace-linux-x64.rpm`.
-
-Replace `x64` with `arm64` in the file names on an ARM64 machine.
+Replace `x64` with `arm64` on an ARM64 machine. The app needs the usual desktop libraries (`libxkbcommon`, `libxkbcommon-x11`, `libwayland-client`, `libvulkan1` or Mesa, `libfontconfig`), which most desktop installs already have.
 
 ### Keychain on Linux
 
@@ -85,15 +47,15 @@ Without a provider, saving or using a stored secret fails with a message asking 
 
 Carapace checks for a new release about 10 seconds after it starts, then once a day while it runs. When one exists, a notice offers **Update**, **Later** or **Skip this version**; nothing is installed until you choose **Update**. You can also check from **Settings > Updates** and turn the automatic check off there.
 
-**Update** downloads the new version, checks its signature and installs it, then Carapace restarts. A download whose signature does not match the key built into Carapace is refused. If terminals, file explorers or transfers are open, Carapace asks first; unsaved editors go through the usual "Quit with unsaved changes?" confirmation. On Windows the installer shows a small progress window and closes Carapace itself.
+**Update** downloads the new version, checks its signature and replaces the running program, then Carapace restarts. A download whose signature does not match the key built into Carapace is refused. If transfers are running, editors hold unsaved changes or edited files were not uploaded, Carapace asks first.
 
-Installs from the `.deb` and `.rpm` packages are not updated in place, because that would need your administrator password. The notice offers **Download** instead, which opens the release page; install the new package as described above.
+The update replaces the program file in place on Windows and Linux, so its folder must be writable by you. On macOS, and when the folder is not writable, the notice offers **Download** instead, which opens the release page.
 
-Versions before 0.3.0 have no update check: install 0.3.0 by hand once. You can always download and install a release over the old one. Your hosts, keys and settings are kept: they live in the data folder, not in the app.
+Your hosts, keys and settings live in the data folder, not in the app, so replacing the program by hand keeps them too.
 
 ## Removing all data
 
-Uninstalling leaves your data in place. To remove it as well:
+Deleting the program leaves your data in place. To remove it as well:
 
 1. Delete the data folder: `~/.carapace` (`%USERPROFILE%\.carapace` on Windows), or the folder `$CARAPACE_HOME` points to. Keys generated by Carapace are in its `keys/` subfolder; back them up first if servers still trust them.
 2. Delete the keychain entries of the service `org.tbounsiar.carapace`:
