@@ -43,11 +43,11 @@ The host dialog previews the result ("Resolves to …") as you type.
 
 ## Secret variables
 
-Set the **Type** of a variable to **Secret** for passwords and passphrases. Its value is stored in the system keychain, never in `data.json`, and is never shown again: the field shows **Set. Type to replace** or **Not set**, with a lock icon.
+Set the **Type** of a variable to **Secret** for passwords and passphrases. Its value is stored in the system keychain, never in `data.json`. The field shows it masked; press the eye to show or hide it. An empty field reads **Not set**.
 
 - The host's **Password** and **Passphrase** fields only take a secret variable, picked from a list. The other fields only take plain variables, because they are displayed and appear in messages.
 - The variable must exist before a host can pick it. Create it here first.
-- Renaming a secret variable drops its stored value. The editor warns you; type the value again.
+- Renaming a secret variable keeps its value: the editor saves it under the new name.
 - If a secret variable has no value when you connect, Carapace uses the password saved for that host and environment, if any, or asks.
 
 ## Missing variables

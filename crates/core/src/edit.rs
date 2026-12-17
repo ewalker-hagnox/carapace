@@ -158,6 +158,15 @@ pub fn optional<'a>(name: &str, value: &'a Option<String>) -> Res<Option<&'a str
     }
 }
 
+/// The stored value of secret variable `name` in `scope`, so the editor can show it on demand.
+pub fn secret_variable(
+    secrets: &SecretStore,
+    scope: &VariableScope,
+    name: &str,
+) -> Res<Option<SecretString>> {
+    Ok(secrets.get_var(&scope_key(scope, name)?)?)
+}
+
 fn scope_key(scope: &VariableScope, name: &str) -> Result<VarKey, SecretError> {
     match scope {
         VariableScope::Global => VarKey::global(name),

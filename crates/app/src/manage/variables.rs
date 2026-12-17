@@ -1,9 +1,8 @@
 //! The variables of one scope (global, a project or one of its environments) as editable rows,
 //! and the Global variables page around them.
 //!
-//! A secret's value is never read back: a row only knows whether the keychain holds one. A value
-//! typed into a secret row stays in its masked input until the save, travels to the core as a
-//! `SecretString` and the input is cleared once the keychain has it.
+//! Secret values live in the keychain only. The editor reads them into masked inputs, which show
+//! them when the eye is pressed; a changed value travels to the core as a `SecretString`.
 
 use carapace_core::config::{VariableKind, VariableScope};
 use carapace_core::edit::{self, VariableInput, VariableView};
@@ -21,7 +20,7 @@ use gpui_kit::{
     Render, SharedString, Styled as _, Subscription, Task, Window, div,
     prelude::FluentBuilder as _,
 };
-use secrecy::SecretString;
+use secrecy::{ExposeSecret as _, SecretString};
 
 use super::validate;
 use crate::backend::BackendExt;
@@ -39,6 +38,8 @@ struct Row {
     saved_name: Option<String>,
     /// Whether the keychain holds a value for `saved_name`.
     has_value: bool,
+    /// The value read from the keychain, to send only a changed one.
+    loaded: Option<SecretString>,
     _watch: [Subscription; 3],
 }
 
@@ -117,7 +118,7 @@ impl VariablesEditor {
         let scope = self.scope.clone();
         let read = backend.blocking(move || {
             let view = edit::config_view(&store, &secrets)?;
-            views_of(view, &scope)
+            Ok(with_secrets(&secrets, &scope, views_of(view, &scope)?))
         });
         self.loading = true;
         self.task = cx.spawn_in(window, async move |this, cx| {
@@ -134,20 +135,24 @@ impl VariablesEditor {
         });
     }
 
-    fn set_rows(&mut self, views: &[VariableView], window: &mut Window, cx: &mut Context<Self>) {
+    fn set_rows(&mut self, views: &[Loaded], window: &mut Window, cx: &mut Context<Self>) {
         self.rows.clear();
-        for v in views {
-            let row = self.new_row(Some(v), window, cx);
+        for (v, value) in views {
+            let row = self.new_row(Some((v, value.clone())), window, cx);
             self.rows.push(row);
         }
     }
 
     fn new_row(
         &mut self,
-        view: Option<&VariableView>,
+        loaded: Option<(&VariableView, Option<SecretString>)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Row {
+        let (view, stored) = match loaded {
+            Some((view, stored)) => (Some(view), stored),
+            None => (None, None),
+        };
         self.next_id += 1;
         let name = cx.new(|cx| {
             InputState::new(window, cx)
@@ -163,6 +168,12 @@ impl VariablesEditor {
         let secret = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
+                .default_value(
+                    stored
+                        .as_ref()
+                        .map(|v| v.expose_secret().to_owned())
+                        .unwrap_or_default(),
+                )
                 .placeholder(if has_value {
                     t("variables.editor.setReplace", "Set. Type to replace")
                 } else {
@@ -189,6 +200,7 @@ impl VariablesEditor {
             secret,
             saved_name: view.map(|v| v.name.clone()),
             has_value,
+            loaded: stored,
             _watch: watch,
         }
     }
@@ -258,12 +270,18 @@ impl VariablesEditor {
                     },
                     VariableKind::Secret => {
                         let typed = r.secret.read(cx).value();
+                        // Unchanged and not renamed: the keychain keeps what it has.
+                        let unchanged = r
+                            .loaded
+                            .as_ref()
+                            .is_some_and(|l| l.expose_secret() == typed.as_ref())
+                            && r.saved_name.as_deref() == Some(name.as_str());
                         VariableInput {
+                            secret_value: (!typed.is_empty() && !unchanged)
+                                .then(|| SecretString::from(typed.to_string())),
                             name,
                             kind: VariableKind::Secret,
                             value: None,
-                            secret_value: (!typed.is_empty())
-                                .then(|| SecretString::from(typed.to_string())),
                         }
                     }
                 }
@@ -287,7 +305,8 @@ impl VariablesEditor {
         );
         let scope = self.scope.clone();
         let save = backend.blocking(move || {
-            edit::set_variables_in(&store, &secrets, Some(&analytics), &scope, inputs)
+            let views = edit::set_variables_in(&store, &secrets, Some(&analytics), &scope, inputs)?;
+            Ok(with_secrets(&secrets, &scope, views))
         });
         self.saving = true;
         self.error = None;
@@ -414,6 +433,30 @@ impl VariablesEditor {
                     .map(|e| div().text_xs().text_color(danger).child(e)),
             )
     }
+}
+
+/// A variable and, for a secret the keychain holds, its value.
+type Loaded = (VariableView, Option<SecretString>);
+
+/// Reads the stored value of each secret; one that cannot be read shows as set but empty.
+fn with_secrets(
+    secrets: &carapace_core::secrets::SecretStore,
+    scope: &VariableScope,
+    views: Vec<VariableView>,
+) -> Vec<Loaded> {
+    views
+        .into_iter()
+        .map(|v| {
+            let value = (v.kind == VariableKind::Secret && v.has_value)
+                .then(|| {
+                    edit::secret_variable(secrets, scope, &v.name)
+                        .ok()
+                        .flatten()
+                })
+                .flatten();
+            (v, value)
+        })
+        .collect()
 }
 
 /// The variables of `scope` in a config view.
@@ -702,7 +745,8 @@ mod tests {
                 assert!(e.error.is_none());
                 assert_eq!(e.rows.len(), 2);
                 assert!(e.rows[0].has_value);
-                assert!(e.rows[0].secret.read(cx).value().is_empty());
+                assert_eq!(e.rows[0].secret.read(cx).value().as_ref(), "s3cret value");
+                assert!(e.rows[0].secret.read(cx).presentation().is_masked());
             });
             assert_eq!(
                 memory.raw("var/global/db_pw").as_deref(),
