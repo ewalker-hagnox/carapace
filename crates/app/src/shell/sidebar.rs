@@ -24,11 +24,16 @@ use gpui_kit::{
 const APP_LINKS_HEIGHT: f32 = 164.;
 
 use super::workspace::{Route, Workspace};
+use crate::backend::BackendExt as _;
 use crate::connect::{self, Connections};
 use crate::i18n::{t, tf};
 use crate::manage;
 use crate::model::AppModel;
 use crate::ui::StatusDot;
+
+fn folded(section: &str, cx: &App) -> bool {
+    crate::settings::try_get(cx).is_some_and(|s| s.folded_sections.iter().any(|f| f == section))
+}
 
 pub struct Sidebar {
     model: Entity<AppModel>,
@@ -74,9 +79,30 @@ impl Sidebar {
             filter,
             query: String::new(),
             selected: None,
-            hosts_open: true,
-            requests_open: true,
+            hosts_open: !folded("hosts", cx),
+            requests_open: !folded("requests", cx),
         }
+    }
+
+    /// Saves which sections are folded, so the sidebar opens the same way next time.
+    fn save_folds(&self, cx: &mut App) {
+        let mut folded = Vec::new();
+        if !self.hosts_open {
+            folded.push("hosts");
+        }
+        if !self.requests_open {
+            folded.push("requests");
+        }
+        let store = cx.backend().store.clone();
+        let save = cx
+            .backend()
+            .blocking(move || store.set_folded_sections(&folded));
+        cx.spawn(async move |cx| {
+            if let Some(Ok(settings)) = save.await {
+                cx.update(|cx| crate::settings::remember(settings, cx));
+            }
+        })
+        .detach();
     }
 
     pub fn focus_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -234,6 +260,7 @@ impl Sidebar {
                                             sidebar.requests_open = !sidebar.requests_open
                                         }
                                     }
+                                    sidebar.save_folds(cx);
                                     cx.notify();
                                 });
                             }),

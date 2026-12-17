@@ -33,6 +33,11 @@ pub fn reload(cx: &mut App) {
     cx.refresh_windows();
 }
 
+/// Keeps `settings` as the last saved values, after a save made outside [`update`].
+pub fn remember(settings: Settings, cx: &mut App) {
+    cx.set_global(Saved(settings));
+}
+
 pub fn get(cx: &App) -> &Settings {
     &cx.global::<Saved>().0
 }

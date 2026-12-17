@@ -161,6 +161,20 @@ impl ConfigStore {
         })
     }
 
+    /// Keeps only known section names, in their fixed order. Rewrites the file only on a change.
+    pub fn set_folded_sections(&self, folded: &[&str]) -> Result<Settings, ConfigError> {
+        let names: Vec<String> = super::super::settings::SIDEBAR_SECTIONS
+            .iter()
+            .filter(|n| folded.contains(n))
+            .map(|n| (*n).to_owned())
+            .collect();
+        self.change_settings(OnCorrupt::BackUp, |s| {
+            let changed = s.folded_sections != names;
+            s.folded_sections = names;
+            (s.clone(), changed)
+        })
+    }
+
     /// The version is validated by the caller.
     pub fn set_skipped_version(&self, version: &str) -> Result<Settings, ConfigError> {
         self.change_settings(OnCorrupt::BackUp, |s| {

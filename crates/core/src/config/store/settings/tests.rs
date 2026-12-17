@@ -469,3 +469,15 @@ fn comments_order_and_unknown_keys_survive_every_change() {
     );
     assert_eq!(read.external_editor, Some(ExternalEditor::default()));
 }
+
+#[test]
+fn folded_sections_keep_known_names_in_order() {
+    let (dir, s) = store();
+    let saved = s.set_folded_sections(&["app", "unknown", "hosts"]).unwrap();
+    assert_eq!(saved.folded_sections, ["hosts", "app"]);
+    assert!(text(dir.path(), "settings.toml").contains("folded_sections"));
+    assert_eq!(s.settings().unwrap().folded_sections, ["hosts", "app"]);
+    let cleared = s.set_folded_sections(&[]).unwrap();
+    assert!(cleared.folded_sections.is_empty());
+    assert!(!text(dir.path(), "settings.toml").contains("folded_sections"));
+}

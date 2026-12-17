@@ -185,7 +185,12 @@ pub struct Settings {
     pub external_editor: Option<ExternalEditor>,
     pub analytics: Option<AnalyticsSettings>,
     pub updates: UpdateSettings,
+    /// Sidebar sections the user folded, by name from [`SIDEBAR_SECTIONS`].
+    pub folded_sections: Vec<String>,
 }
+
+/// The sidebar sections that can be folded; other names in the file are ignored.
+pub const SIDEBAR_SECTIONS: [&str; 3] = ["hosts", "requests", "app"];
 
 /// `[updates]`; each key is read on its own. `auto_check` absent means on.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -393,6 +398,17 @@ pub(super) fn read(doc: &DocumentMut) -> Settings {
             .and_then(Item::as_table_like)
             .map(updates_of)
             .unwrap_or_default(),
+        folded_sections: root
+            .get("folded_sections")
+            .and_then(Item::as_array)
+            .map(|a| {
+                SIDEBAR_SECTIONS
+                    .iter()
+                    .filter(|name| a.iter().any(|v| v.as_str() == Some(**name)))
+                    .map(|name| (*name).to_owned())
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 
@@ -520,6 +536,11 @@ pub(super) fn write(doc: &mut DocumentMut, before: &Settings, after: &Settings) 
             "key_folder",
             after.key_folder.as_deref().map(Value::from),
         );
+    }
+    if before.folded_sections != after.folded_sections {
+        let v = (!after.folded_sections.is_empty())
+            .then(|| Value::Array(after.folded_sections.iter().map(String::as_str).collect()));
+        put(root, "folded_sections", v);
     }
     if before.legacy_imported != after.legacy_imported {
         put(
