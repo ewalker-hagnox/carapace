@@ -3,11 +3,9 @@
 //! which any executor can await.
 
 use std::future::Future;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use carapace_core::config::{self, ConfigStore};
-use carapace_core::http::HttpState;
 use carapace_core::secrets::SecretStore;
 use carapace_core::sftp::SftpManager;
 use carapace_core::ssh::{SshManager, Target};
@@ -20,13 +18,11 @@ use tokio::runtime::Runtime;
 
 pub struct Backend {
     runtime: Runtime,
-    pub home: PathBuf,
     pub store: Arc<ConfigStore>,
     pub secrets: SecretStore,
     pub ssh: Arc<SshManager>,
     pub terminals: Arc<TerminalManager>,
     pub sftp: Arc<SftpManager>,
-    pub http: Arc<HttpState>,
     pub transfers: Arc<TransferManager>,
 }
 
@@ -81,20 +77,20 @@ impl Backend {
 
         Ok(Self {
             runtime,
-            home,
             store,
             secrets,
             ssh,
             terminals: Arc::new(TerminalManager::default()),
             sftp,
-            http: Arc::new(HttpState::default()),
             transfers,
         })
     }
 
     /// A backend on `home` with an in-memory keychain, for tests.
     #[cfg(test)]
-    pub fn for_tests(home: PathBuf) -> (Self, Arc<carapace_core::secrets::MemoryBackend>) {
+    pub fn for_tests(
+        home: std::path::PathBuf,
+    ) -> (Self, Arc<carapace_core::secrets::MemoryBackend>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -109,15 +105,22 @@ impl Backend {
             Arc::new(|_: &Target| true),
         ));
         drop(_guard);
+        let sftp = Arc::new(SftpManager::default());
+        let transfers = Arc::new(TransferManager::with_observer(
+            Arc::new(AppConnections {
+                ssh: ssh.clone(),
+                sftp: sftp.clone(),
+            }),
+            Arc::new(|_| {}),
+        ));
         let backend = Self {
             runtime,
-            home,
             store,
             secrets,
             ssh,
             terminals: Arc::new(TerminalManager::default()),
-            sftp: Arc::new(SftpManager::default()),
-            http: Arc::new(HttpState::default()),
+            sftp,
+            transfers,
         };
         (backend, memory)
     }
