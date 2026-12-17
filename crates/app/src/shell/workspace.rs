@@ -16,6 +16,8 @@ pub enum Route {
     #[default]
     Home,
     Project(String),
+    /// A collection's page, by id.
+    Collection(String),
     GlobalVariables,
     Keys,
     Settings,

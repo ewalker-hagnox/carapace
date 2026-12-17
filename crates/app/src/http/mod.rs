@@ -7,7 +7,6 @@
 
 mod format;
 mod kv;
-mod list;
 mod render;
 mod response;
 mod view;
@@ -33,7 +32,6 @@ use crate::i18n::{t, tf};
 use crate::manage::{call, name_dialog, notify_error};
 use crate::model::AppModel;
 use crate::shell::workspace::Workspace;
-pub use list::RequestList;
 pub use view::RequestView;
 
 actions!(

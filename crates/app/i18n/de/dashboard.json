@@ -25,8 +25,18 @@
     "search": "Hosts suchen",
     "show": "Anzeigen",
     "all": "Alle",
-    "connected": "Verbunden"
+    "connected": "Verbunden",
+    "searchAll": "Hosts und Anfragen suchen",
+    "searchRequests": "Anfragen suchen"
   },
   "emptyHint": "Fügen Sie einen Host hinzu, um sich per SSH zu verbinden, oder eine Anfrage, um eine HTTP-API aufzurufen.",
-  "emptyHostsHint": "Fügen Sie einen Host hinzu, um sich per SSH zu verbinden."
+  "emptyHostsHint": "Fügen Sie einen Host hinzu, um sich per SSH zu verbinden.",
+  "openCollection": "Sammlung öffnen",
+  "collection": {
+    "notFound": "Sammlung nicht gefunden",
+    "empty": "Diese Sammlung ist leer",
+    "emptyHint": "Fügen Sie einen Host, eine Anfrage oder eine Sammlung hinzu.",
+    "onlyCollections": "Hier gibt es nur Sammlungen",
+    "actions": "Aktionen der Sammlung"
+  }
 }

@@ -1,5 +1,5 @@
-//! A project's page: its name and actions, then two tabs. Hosts shows the view the shell passes
-//! in; Variables shows one layer at a time: the project's own variables or one environment's,
+//! A project's page: its name and actions, then three tabs. Hosts and Requests show the views
+//! the shell passes in; Variables shows one layer at a time: the project's own variables or one environment's,
 //! with the environment actions.
 
 use carapace_core::config::{EnvironmentKind, VariableScope};
@@ -34,6 +34,7 @@ type Layer = Option<String>;
 pub struct ProjectPage {
     project_id: String,
     hosts: AnyView,
+    requests: AnyView,
     section: Section,
     layer: Layer,
     editor: Option<Entity<VariablesEditor>>,
@@ -41,7 +42,12 @@ pub struct ProjectPage {
 }
 
 impl ProjectPage {
-    pub fn new(project_id: String, hosts: AnyView, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        project_id: String,
+        hosts: AnyView,
+        requests: AnyView,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let model = AppModel::global(cx);
         cx.observe(&model, |this: &mut Self, model, cx| {
             // A deleted environment falls back to the project layer.
@@ -61,6 +67,7 @@ impl ProjectPage {
         Self {
             project_id,
             hosts,
+            requests,
             section: Section::Hosts,
             layer: None,
             editor: None,
@@ -443,16 +450,9 @@ impl Render for ProjectPage {
                 .child(div().px_6().pb_6().child(self.variables(window, cx)))
                 .into_any_element(),
             Section::Requests => div()
-                .id("project-requests")
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scrollbar()
-                .child(
-                    div()
-                        .px_6()
-                        .pb_6()
-                        .child(crate::http::RequestList::new(Some(self.project_id.clone()))),
-                )
+                .child(self.requests.clone())
                 .into_any_element(),
         };
         v_flex()

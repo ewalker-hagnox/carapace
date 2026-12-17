@@ -1,5 +1,6 @@
 //! The main window: title bar (settings), sidebar (scope pickers, tree) and the workspace.
 
+mod contents;
 mod home;
 mod scope_picker;
 mod sidebar;
@@ -68,6 +69,7 @@ pub struct Shell {
     global_variables: Entity<crate::manage::GlobalVariablesPage>,
     edited_files: Entity<crate::external::EditedFilesPage>,
     project: Option<Entity<crate::manage::ProjectPage>>,
+    collection: Option<Entity<home::HomePage>>,
     keys: Entity<crate::keys::KeysPage>,
     /// Takes the focus when Settings opens, so Escape reaches it.
     settings_focus: FocusHandle,
@@ -89,10 +91,11 @@ impl Shell {
         Self {
             sidebar: cx.new(|cx| Sidebar::new(window, cx)),
             title_bar: cx.new(|cx| title_bar::AppTitleBar::new(window, cx)),
-            home: cx.new(|cx| home::HomePage::new(window, cx)),
+            home: cx.new(|cx| home::HomePage::new(home::Mode::Home, window, cx)),
             global_variables: cx.new(|cx| crate::manage::GlobalVariablesPage::new(window, cx)),
             edited_files: cx.new(crate::external::EditedFilesPage::new),
             project: None,
+            collection: None,
             keys: cx.new(crate::keys::KeysPage::new),
             settings_focus: cx.focus_handle(),
             settings_was_open: false,
@@ -141,8 +144,20 @@ impl Shell {
         }
         match workspace.route.clone() {
             Route::Home => self.home.clone().into_any_element(),
+            Route::Collection(id) => {
+                let mode = home::Mode::Collection(id);
+                match &self.collection {
+                    Some(page) if *page.read(cx).mode() == mode => page.clone(),
+                    _ => {
+                        let page = cx.new(|cx| home::HomePage::new(mode, window, cx));
+                        self.collection = Some(page.clone());
+                        page
+                    }
+                }
+                .into_any_element()
+            }
             Route::Project(id) => {
-                let page = self.project_page(id.clone(), cx);
+                let page = self.project_page(id.clone(), window, cx);
                 let show = self
                     .workspace
                     .update(cx, |w, _| std::mem::take(&mut w.show_environments));
@@ -167,6 +182,7 @@ impl Shell {
     fn project_page(
         &mut self,
         id: String,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<crate::manage::ProjectPage> {
         if let Some(page) = &self.project
@@ -174,8 +190,12 @@ impl Shell {
         {
             return page.clone();
         }
-        let hosts = self.home.clone().into();
-        let page = cx.new(|cx| crate::manage::ProjectPage::new(id, hosts, cx));
+        let hosts =
+            cx.new(|cx| home::HomePage::new(home::Mode::ProjectHosts(id.clone()), window, cx));
+        let requests =
+            cx.new(|cx| home::HomePage::new(home::Mode::ProjectRequests(id.clone()), window, cx));
+        let page =
+            cx.new(|cx| crate::manage::ProjectPage::new(id, hosts.into(), requests.into(), cx));
         self.project = Some(page.clone());
         page
     }

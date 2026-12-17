@@ -139,6 +139,7 @@ impl Sidebar {
         cx: &App,
     ) -> Vec<SidebarMenuItem> {
         let project = model.scope.project_id();
+        let route = &self.workspace.read(cx).route;
         model
             .children(project, parent)
             .filter(|node| Self::holds(model, node, self.show) && self.matches(model, node))
@@ -158,6 +159,11 @@ impl Sidebar {
                         .suffix(move |_, _| drop_layer(drag.clone()))
                         .icon(IconName::Folder)
                         .default_open(true)
+                        .active(*route == Route::Collection(id.clone()))
+                        .on_click({
+                            let open = id.clone();
+                            move |_, _, cx| super::contents::open_collection(open.clone(), cx)
+                        })
                         .context_menu(move |popup, _, _| manage::node_context_menu(popup, &edit))
                         .children(self.items(model, Some(&id), this, cx)),
                     Node::Host(_) => {

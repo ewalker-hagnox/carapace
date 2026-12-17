@@ -13,7 +13,9 @@
 
 - Carapace is now a native app built on GPUI, with no web view. Each release is a single program per system (`carapace-windows-x64.exe`, `carapace-macos-arm64`, `carapace-linux-x64`...) instead of installers and packages. Data, settings, `known_hosts` and keychain entries are the same, so an existing `~/.carapace` keeps working.
 - Updates replace the program in place on Windows and Linux after checking its signature. On macOS, and when the program's folder is not writable, the update notice opens the release page. Versions 0.3.0 and earlier cannot update to this one automatically: download it once by hand.
-- The Home dashboard shows hosts as cards grouped by collection, with Home requests below them. It has **New host**, **New request** and **New collection**, also when Home is empty.
+- The Home dashboard shows hosts and requests as cards grouped by collection, with a search over both and an All, Hosts, Requests or Connected filter. It has **New host**, **New request** and **New collection**, also when Home is empty.
+- A project's **Requests** tab groups its requests by collection, like the **Hosts** tab.
+- Each collection has a page, opened from the sidebar or a dashboard heading: its path, everything under it, search, filter, add buttons and its actions.
 - **Move to…** is in the right-click menu of every sidebar row, requests included, and opens a dialog listing the destinations. Moving a request or a collection to another scope asks first and says how many hosts and requests change variables.
 - **New request** asks for the request's location as well as its name. An open request shows its scope and collection above the URL, and follows its request when it moves to another project.
 - Saved passwords are kept per host and per environment.

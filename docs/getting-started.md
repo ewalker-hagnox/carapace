@@ -18,7 +18,9 @@ A **project** groups hosts that share variables: for example one project per cus
 
 **Collections** are folders. They can be nested, exist both at Home and inside projects, and hold hosts and requests together: for example a collection per service, with its servers and its API calls. They only organize the tree; they do not change how variables resolve.
 
-Each scope has a dashboard: the host cards grouped by collection, a search box (Ctrl+F) that matches host names, addresses and collection names, and an **All** / **Connected** filter. A project's page also has a **Variables** tab.
+Home shows the cards of its hosts and requests, grouped by collection, with a search box (host names and addresses, request names and URLs) and an **All** / **Hosts** / **Requests** / **Connected** filter. A project's page has the same cards in a **Hosts** tab and a **Requests** tab, and a **Variables** tab.
+
+Click a collection in the sidebar, or a group heading on a dashboard, to open its page: its path, everything under it at any depth, the same search and filter, the add buttons, and a **...** menu to rename, move or delete it.
 
 ### Moving and deleting
 

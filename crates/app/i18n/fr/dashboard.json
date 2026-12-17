@@ -25,8 +25,18 @@
     "search": "Rechercher des hôtes",
     "show": "Afficher",
     "all": "Tous",
-    "connected": "Connectés"
+    "connected": "Connectés",
+    "searchAll": "Rechercher des hôtes et des requêtes",
+    "searchRequests": "Rechercher des requêtes"
   },
   "emptyHint": "Ajoutez un hôte pour vous y connecter en SSH, ou une requête pour appeler une API HTTP.",
-  "emptyHostsHint": "Ajoutez un hôte pour vous y connecter en SSH."
+  "emptyHostsHint": "Ajoutez un hôte pour vous y connecter en SSH.",
+  "openCollection": "Ouvrir la collection",
+  "collection": {
+    "notFound": "Collection introuvable",
+    "empty": "Cette collection est vide",
+    "emptyHint": "Ajoutez-y un hôte, une requête ou une collection.",
+    "onlyCollections": "Uniquement des collections ici",
+    "actions": "Actions de la collection"
+  }
 }
