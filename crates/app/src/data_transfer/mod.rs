@@ -10,7 +10,9 @@ use carapace_core::data_transfer::plan::ItemKind;
 use carapace_core::error::CommandError;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::{App, PathPromptOptions, SharedString};
+#[cfg(not(feature = "e2e-pickers"))]
+use gpui_kit::PathPromptOptions;
+use gpui_kit::{App, SharedString};
 
 use crate::i18n::{error_text, t, tf};
 
@@ -28,6 +30,7 @@ fn notify_error(title: SharedString, e: &CommandError, cx: &mut App) {
 }
 
 /// Documents when it exists, else the home folder.
+#[cfg(not(feature = "e2e-pickers"))]
 fn start_dir() -> PathBuf {
     let home = std::env::home_dir().unwrap_or_default();
     let documents = home.join("Documents");
