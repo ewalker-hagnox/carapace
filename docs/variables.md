@@ -7,7 +7,7 @@ Variables let several hosts share values, such as a jump hostname, a username or
 ## Global and project variables
 
 - **Global variables** (sidebar, bottom) apply everywhere.
-- **Project variables** apply to the hosts of one project. Open them from the project's **Variables** tab or **Project variables** in the project selector.
+- **Project variables** apply to the hosts of one project. Open them from the project's **Variables** tab.
 
 A project host looks up a name in its project first, then in the global variables: **a project variable wins over a global one** with the same name. A host at Home uses global variables only.
 
@@ -15,7 +15,7 @@ Edit the table, then **Save**. **Cancel** drops unsaved changes; leaving the pag
 
 ## Environments
 
-A project can have environments, such as Dev, Staging and Prod. Each environment holds its own values, plain or secret, for any variable name. Create one from the environment selector next to the project selector, or with **+** in the project's **Variables** tab. Its kind (Development, Staging, Production, Other) sets its color; production environments also show a shield.
+A project can have environments, such as Dev, Staging and Prod. Each environment holds its own values, plain or secret, for any variable name. Create one with **New environment…** in the environment selector at the top of the sidebar, or with **+** in the project's **Variables** tab. Its kind (Development, Staging, Production, Other) sets its color; production environments also show a shield.
 
 The active environment is picked in the selector, per project. A host then looks up a name in the active environment, then the project, then the global variables. **No environment** uses project and global variables only.
 

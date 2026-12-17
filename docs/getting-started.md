@@ -4,9 +4,9 @@ This page walks through organizing hosts and opening a first connection.
 
 ## The window
 
-- **Header**: the project selector (Home or a project) and the theme menu.
-- **Sidebar**: the tree of the current scope, where collections hold hosts and requests, with a **Filter** box (Ctrl+K) and an **All** / **Hosts** / **Requests** switch that shows only one kind with the collections that hold it. Carapace remembers the switch. At the bottom, the **App** block: **Global variables**, **SSH keys** and **Edited files**.
-- **Main area**: a location bar (Home / project / host / tab), the open tabs, and the current page.
+- **Title bar**: the app name and the **Settings** button (theme, language and the other preferences).
+- **Sidebar**: at the top, the scope selector (Home or a project) and, in a project, the environment selector. Below, the tree of the current scope, where collections hold hosts and requests, with a **Filter** box (Ctrl+K) and an **All** / **Hosts** / **Requests** switch that shows only one kind with the collections that hold it. Carapace remembers the switch. At the bottom, the **App** block: **Global variables**, **SSH keys** and **Edited files**.
+- **Main area**: the open tabs, when there are any, and the current page.
 
 ![Home with a collection tree and a project](images/home-light.png)
 
@@ -14,7 +14,7 @@ This page walks through organizing hosts and opening a first connection.
 
 **Home** is the default scope. Hosts at Home use [global variables](variables.md) only.
 
-A **project** groups hosts that share variables: for example one project per customer or per application. A project host uses the project's variables first, then the global ones. Create a project with **New project** in the sidebar **+** menu, on the Home page, or from the project selector (**New project…**). Switch between Home and projects with the project selector in the header.
+A **project** groups hosts that share variables: for example one project per customer or per application. A project host uses the project's variables first, then the global ones. Create a project with **New project** in the scope selector at the top of the sidebar, which also switches between Home and projects.
 
 **Collections** are folders. They can be nested, exist both at Home and inside projects, and hold hosts and requests together: for example a collection per service, with its servers and its API calls. They only organize the tree; they do not change how variables resolve.
 
