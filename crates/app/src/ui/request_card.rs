@@ -50,6 +50,8 @@ impl RenderOnce for RequestCard {
             .id(ElementId::Name(
                 format!("request-card-{}", self.request_id).into(),
             ))
+            .role(gpui_kit::Role::Button)
+            .aria_label(self.name.clone())
             .p_3()
             .rounded(theme.radius)
             .border_1()

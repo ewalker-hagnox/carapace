@@ -351,6 +351,32 @@ impl Render for HomePage {
                     .into_any_element(),
             );
         }
+        // Projects list their requests in their own tab; Home shows them under its hosts.
+        let home_requests = project.is_none()
+            && model
+                .config
+                .iter()
+                .flat_map(|c| c.nodes.iter())
+                .any(|n| matches!(n, Node::Request(_)) && n.project_id().is_none());
+        if home_requests && self.query.is_empty() && !self.connected_only {
+            sections.push(
+                v_flex()
+                    .id("home-requests")
+                    .gap_3()
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .text_sm()
+                            .font_semibold()
+                            .text_color(muted)
+                            .child(Icon::new(IconName::Globe).small())
+                            .child(t("requests.dashboard.tab", "Requests")),
+                    )
+                    .child(crate::http::RequestList::new(None))
+                    .into_any_element(),
+            );
+        }
         let body = if sections.is_empty() {
             EmptyState::new(t("sidebar.noMatch", "Nothing matches"))
                 .icon(IconName::Search)
