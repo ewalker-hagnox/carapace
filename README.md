@@ -133,39 +133,36 @@ Passwords and passphrases are in the OS keychain under the service `org.tbounsia
 
 ## Build from source
 
-Prerequisites on every OS: Node 26, Rust (stable) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system.
+Carapace is a native Rust app built on [GPUI](https://gpui.rs) and GPUI Kit. `rust-toolchain.toml` pins Rust 1.100.1; rustup installs it on the first build.
 
-- **Windows**: Microsoft C++ Build Tools and WebView2 (preinstalled on Windows 11).
+- **Windows**: Microsoft C++ Build Tools.
 - **macOS**: Xcode Command Line Tools (`xcode-select --install`).
 - **Linux** (Debian, Ubuntu):
 
   ```
-  sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libdbus-1-dev
+  sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libvulkan-dev libdbus-1-dev libssl-dev
   ```
 
 Then:
 
 ```
-npm ci
-npm run tauri dev      # run the app in development
-npm run tauri build    # build the app and its installers
+cargo run -p carapace-app             # run the app in development
+cargo build -p carapace-app --release # build target/release/carapace-gpui
 ```
-
-Bundles are written under `target/release/bundle/`: `nsis/` and `msi/` on Windows, `dmg/` and `macos/` on macOS, `appimage/`, `deb/` and `rpm/` on Linux.
 
 ## Development
 
 ```
-npx ng test --watch=false                   # frontend tests
-npm run lint                                # frontend lint
-npx prettier --check src                    # formatting
-
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all --check
 ```
 
-CI runs the Rust checks on Windows, macOS and Linux. End-to-end tests run against a disposable OpenSSH server in Docker; see [e2e/README.md](e2e/README.md). The end-to-end UI tests run on Windows only.
+Layout: `crates/core` holds SSH, SFTP, transfers, keys, secrets, configuration and HTTP, with no UI. `crates/app` is the GPUI app; its translations are in `crates/app/i18n/<lang>/`.
+
+The app can be driven from a script for end-to-end checks: build it with `cargo build -p carapace-app --features driver`, set `CARAPACE_HOME` to a scratch folder and `GPUI_KIT_DRIVER=stdin`, then send commands such as `click label:"Connect"` or `find role:button` on standard input; each answer is a JSON line. A disposable OpenSSH server for these checks runs in Docker; see [e2e/README.md](e2e/README.md).
+
+CI runs the checks on Windows, macOS and Linux.
 
 ## Known limitations
 
@@ -178,7 +175,7 @@ CI runs the Rust checks on Windows, macOS and Linux. End-to-end tests run agains
 - Interrupted transfers can leave hidden `.carapace-part` files behind; they are not cleaned up automatically.
 - The host dialog cannot reference a secret variable that does not exist yet; create it in the variables editor first.
 - RSA key signing relies on a crate with a known advisory (RUSTSEC-2023-0071) that has no upstream fix. Prefer Ed25519.
-- Windows, macOS and Linux are supported. The end-to-end UI tests run on Windows only, so macOS and Linux get less testing of the full app.
+- Windows, macOS and Linux are supported. Scripted end-to-end checks have been run on Windows only.
 
 ## Contributing
 

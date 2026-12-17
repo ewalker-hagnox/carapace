@@ -9,11 +9,10 @@ Thanks for your interest in Carapace. Bug reports, ideas and pull requests are w
 
 ## Setup
 
-Prerequisites: Node 26, Rust (stable, 1.90 or later) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your OS.
+Prerequisites: Rust (rustup installs the version pinned in `rust-toolchain.toml`) and the system libraries listed under "Build from source" in the [README](README.md).
 
 ```
-npm ci
-npm run tauri dev
+cargo run -p carapace-app
 ```
 
 ## Checks
@@ -21,10 +20,6 @@ npm run tauri dev
 Every pull request must pass the same checks as CI:
 
 ```
-npx ng test --watch=false
-npm run lint
-npx prettier --check src e2e
-
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
@@ -35,8 +30,9 @@ End-to-end tests need Docker; see [e2e/README.md](e2e/README.md).
 ## Guidelines
 
 - Keep changes small and focused, with tests for what they change.
-- Frontend: Angular standalone components with signals, built from Taiga UI components. Components never call `invoke` directly; they go through the typed services in `src/app/core/ipc/`.
-- Backend: Tauri commands stay thin (validate input, call a module, map errors). Each command has its own permission, granted only to the window that uses it.
+- `crates/core` has no UI: SSH, SFTP, transfers, keys, secrets, configuration and HTTP, with their tests.
+- `crates/app` is the GPUI app. Screens are built from GPUI Kit components; shared pieces live in `crates/app/src/ui/` as `RenderOnce` components that implement `Styled`, so callers can restyle them.
+- Every text goes through `t("key", "English")`; the key and its English text live in `crates/app/i18n/en/`, and a test checks they match.
 - Security rules are not negotiable: no secret in clear text anywhere (files, logs, errors, messages to the interface), host key verification always on, generated private keys owner-only.
 - Code, comments and commit messages are in English. Comments explain why, not what.
 
