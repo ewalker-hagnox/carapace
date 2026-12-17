@@ -645,7 +645,7 @@ mod tests {
     mod ui {
         use std::time::Duration;
 
-        use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext};
+        use gpui_kit::{TestAppContext, VisualTestContext};
 
         use super::*;
         use crate::backend::Backend;
