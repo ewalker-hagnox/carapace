@@ -19,6 +19,7 @@ use gpui_kit::{
 use super::workspace::{Route, Workspace};
 use crate::connect::{self, Connections};
 use crate::i18n::{t, tf};
+use crate::manage;
 use crate::model::AppModel;
 use crate::ui::StatusDot;
 
@@ -86,11 +87,13 @@ impl Sidebar {
             .map(|node| {
                 let id = node.id().to_owned();
                 let label = SharedString::from(node.name().to_owned());
+                let edit = node.clone();
                 match node {
                     Node::Collection(_) => SidebarMenuItem::new(label)
                         .id(SharedString::from(format!("node-{id}")))
                         .icon(IconName::Folder)
                         .default_open(true)
+                        .context_menu(move |popup, _, _| manage::node_context_menu(popup, &edit))
                         .children(self.items(model, Some(&id), this, cx)),
                     Node::Host(_) => {
                         let menu = HostMenu::of(model, &id, cx);
@@ -113,7 +116,10 @@ impl Sidebar {
                             })
                             .active(self.selected.as_deref() == Some(id.as_str()))
                             .on_click(select(this, id))
-                            .context_menu(move |popup, _, _| menu.build(popup))
+                            .context_menu(move |popup, _, _| {
+                                let popup = menu.build(popup).separator();
+                                manage::node_context_menu(popup, &edit)
+                            })
                     }
                     Node::Request(_) => SidebarMenuItem::new(label)
                         .id(SharedString::from(format!("node-{id}")))

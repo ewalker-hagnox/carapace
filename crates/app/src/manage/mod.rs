@@ -445,21 +445,59 @@ pub fn move_node_asking(node_id: String, to: Destination, window: &mut Window, c
     });
 }
 
-/// The edit actions of a tree row, appended to `menu`: for the sidebar's context menu and the
-/// row menus of the pages.
+/// The edit actions of a tree row, appended to `menu`, with a "Move to" submenu: for the row
+/// menus of the pages. The submenu needs the menu's own context.
 pub fn node_menu(
     menu: PopupMenu,
     node: &Node,
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
+    if matches!(node, Node::Request(_)) {
+        return menu;
+    }
+    let id = node.id().to_owned();
+    let places = destinations(AppModel::global(cx).read(cx), &id);
+    let moving = id.clone();
+    edit_items(menu, node)
+        .submenu(
+            t("manage.moveTo", "Move to"),
+            window,
+            cx,
+            move |mut sub, _, _| {
+                for place in &places {
+                    let (id, place) = (moving.clone(), place.clone());
+                    sub = sub.item(PopupMenuItem::new(place.label.clone()).on_click(
+                        move |_, window, cx| {
+                            move_node_asking(id.clone(), place.clone(), window, cx)
+                        },
+                    ));
+                }
+                sub
+            },
+        )
+        .separator()
+        .item(delete_item(id))
+}
+
+/// [`node_menu`] without "Move to", for menus built outside the popup's context (the sidebar's
+/// context menu).
+pub fn node_context_menu(menu: PopupMenu, node: &Node) -> PopupMenu {
+    if matches!(node, Node::Request(_)) {
+        return menu;
+    }
+    edit_items(menu, node)
+        .separator()
+        .item(delete_item(node.id().to_owned()))
+}
+
+fn edit_items(menu: PopupMenu, node: &Node) -> PopupMenu {
     let id = node.id().to_owned();
     let project = node.project_id().map(str::to_owned);
-    let menu = match node {
+    match node {
         Node::Collection(_) => {
             let (host_project, host_parent) = (project.clone(), Some(id.clone()));
             let (coll_project, coll_parent) = (project, Some(id.clone()));
-            let rename = id.clone();
             menu.item(
                 PopupMenuItem::new(t("projectTree.actions.newHost", "New host"))
                     .icon(IconName::Plus)
@@ -478,39 +516,20 @@ pub fn node_menu(
             .item(
                 PopupMenuItem::new(t("common.rename", "Rename"))
                     .icon(IconName::Pencil)
-                    .on_click(move |_, window, cx| rename_collection(rename.clone(), window, cx)),
+                    .on_click(move |_, window, cx| rename_collection(id.clone(), window, cx)),
             )
         }
-        Node::Host(_) => {
-            let edit = id.clone();
-            menu.item(
-                PopupMenuItem::new(t("projectTree.actions.editHost", "Edit host"))
-                    .icon(IconName::Pencil)
-                    .on_click(move |_, window, cx| edit_host(edit.clone(), window, cx)),
-            )
-        }
-        Node::Request(_) => return menu,
-    };
-    let places = destinations(AppModel::global(cx).read(cx), &id);
-    let moving = id.clone();
-    menu.submenu(
-        t("manage.moveTo", "Move to"),
-        window,
-        cx,
-        move |mut sub, _, _| {
-            for place in &places {
-                let (id, place) = (moving.clone(), place.clone());
-                sub = sub.item(PopupMenuItem::new(place.label.clone()).on_click(
-                    move |_, window, cx| move_node_asking(id.clone(), place.clone(), window, cx),
-                ));
-            }
-            sub
-        },
-    )
-    .separator()
-    .item(
-        PopupMenuItem::new(t("common.delete", "Delete"))
-            .icon(IconName::Trash)
-            .on_click(move |_, window, cx| delete_node(id.clone(), window, cx)),
-    )
+        Node::Host(_) => menu.item(
+            PopupMenuItem::new(t("projectTree.actions.editHost", "Edit host"))
+                .icon(IconName::Pencil)
+                .on_click(move |_, window, cx| edit_host(id.clone(), window, cx)),
+        ),
+        Node::Request(_) => menu,
+    }
+}
+
+fn delete_item(id: String) -> PopupMenuItem {
+    PopupMenuItem::new(t("common.delete", "Delete"))
+        .icon(IconName::Trash)
+        .on_click(move |_, window, cx| delete_node(id.clone(), window, cx))
 }
