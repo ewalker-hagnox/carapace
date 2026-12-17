@@ -61,6 +61,8 @@ pub struct Shell {
     sidebar: Entity<Sidebar>,
     title_bar: Entity<title_bar::AppTitleBar>,
     home: Entity<home::HomePage>,
+    global_variables: Entity<crate::manage::GlobalVariablesPage>,
+    project: Option<Entity<crate::manage::ProjectPage>>,
 }
 
 impl Shell {
@@ -78,6 +80,8 @@ impl Shell {
             sidebar: cx.new(|cx| Sidebar::new(window, cx)),
             title_bar: cx.new(|cx| title_bar::AppTitleBar::new(window, cx)),
             home: cx.new(home::HomePage::new),
+            global_variables: cx.new(|cx| crate::manage::GlobalVariablesPage::new(window, cx)),
+            project: None,
             model,
             workspace,
         }
@@ -114,18 +118,35 @@ impl Shell {
         self.sidebar.update(cx, |s, cx| s.focus_filter(window, cx));
     }
 
-    fn render_page(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn render_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let workspace = self.workspace.read(cx);
         if let Some(view) = workspace.active_view() {
             return view.into_any_element();
         }
-        match &workspace.route {
-            Route::Home | Route::Project(_) => self.home.clone().into_any_element(),
+        match workspace.route.clone() {
+            Route::Home => self.home.clone().into_any_element(),
+            Route::Project(id) => self.project_page(id, cx).into_any_element(),
             Route::Settings => crate::settings::page(window, cx).into_any_element(),
-            Route::GlobalVariables | Route::Keys => {
-                home::placeholder(&workspace.route).into_any_element()
-            }
+            Route::GlobalVariables => self.global_variables.clone().into_any_element(),
+            route @ Route::Keys => home::placeholder(&route).into_any_element(),
         }
+    }
+
+    /// The page of project `id`, kept while the route stays on it.
+    fn project_page(
+        &mut self,
+        id: String,
+        cx: &mut Context<Self>,
+    ) -> Entity<crate::manage::ProjectPage> {
+        if let Some(page) = &self.project
+            && page.read(cx).project_id() == id
+        {
+            return page.clone();
+        }
+        let hosts = self.home.clone().into();
+        let page = cx.new(|cx| crate::manage::ProjectPage::new(id, hosts, cx));
+        self.project = Some(page.clone());
+        page
     }
 }
 

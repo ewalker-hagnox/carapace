@@ -22,6 +22,7 @@ icon_assets!(
         Link,
         ListChecks,
         ListX,
+        Lock,
         Pencil,
         Plug,
         RotateCcw,
