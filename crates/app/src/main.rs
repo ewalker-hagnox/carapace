@@ -5,6 +5,7 @@ mod assets;
 mod backend;
 mod connect;
 mod files;
+mod http;
 mod i18n;
 mod manage;
 mod model;
@@ -44,6 +45,7 @@ fn main() {
             shell::init(cx);
             terminal::init(cx);
             files::init(cx);
+            http::init(cx);
             shell::open_main_window(cx);
         });
 }

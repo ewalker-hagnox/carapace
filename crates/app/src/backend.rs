@@ -6,6 +6,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use carapace_core::config::{self, ConfigStore};
+use carapace_core::http::HttpState;
 use carapace_core::secrets::SecretStore;
 use carapace_core::sftp::SftpManager;
 use carapace_core::ssh::{SshManager, Target};
@@ -24,6 +25,7 @@ pub struct Backend {
     pub terminals: Arc<TerminalManager>,
     pub sftp: Arc<SftpManager>,
     pub transfers: Arc<TransferManager>,
+    pub http: Arc<HttpState>,
 }
 
 /// Hands transfer jobs the SFTP channel of a live connection. Jobs outlive the call that
@@ -83,6 +85,7 @@ impl Backend {
             terminals: Arc::new(TerminalManager::default()),
             sftp,
             transfers,
+            http: Arc::new(HttpState::default()),
         })
     }
 
@@ -121,6 +124,7 @@ impl Backend {
             terminals: Arc::new(TerminalManager::default()),
             sftp,
             transfers,
+            http: Arc::new(HttpState::default()),
         };
         (backend, memory)
     }

@@ -67,6 +67,9 @@ impl Sidebar {
         if self.query.is_empty() || node.name().to_lowercase().contains(&self.query) {
             return true;
         }
+        if let Node::Request(r) = node {
+            return r.definition.url.to_lowercase().contains(&self.query);
+        }
         matches!(node, Node::Collection(_))
             && model
                 .children(node.project_id(), Some(node.id()))
@@ -127,11 +130,21 @@ impl Sidebar {
                                 manage::node_context_menu(popup, &edit)
                             })
                     }
-                    Node::Request(_) => SidebarMenuItem::new(label)
-                        .id(SharedString::from(format!("node-{id}")))
-                        .icon(IconName::Globe)
-                        .active(self.selected.as_deref() == Some(id.as_str()))
-                        .on_click(select(this, id)),
+                    Node::Request(_) => {
+                        let select = select(this, id.clone());
+                        let open = id.clone();
+                        SidebarMenuItem::new(label)
+                            .id(SharedString::from(format!("node-{id}")))
+                            .icon(IconName::Globe)
+                            .active(self.selected.as_deref() == Some(id.as_str()))
+                            .on_click(move |event, window, cx| {
+                                select(event, window, cx);
+                                crate::http::open(open.clone(), window, cx);
+                            })
+                            .context_menu(move |popup, _, _| {
+                                manage::node_context_menu(popup, &edit)
+                            })
+                    }
                 }
             })
             .collect()

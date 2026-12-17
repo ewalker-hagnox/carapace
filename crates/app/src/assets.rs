@@ -10,7 +10,9 @@ icon_assets!(
     AppIcons,
     [
         Construction,
+        CopyPlus,
         Download,
+        FilePlus,
         FileQuestionMark,
         FolderKanban,
         FolderOpen,
@@ -26,6 +28,8 @@ icon_assets!(
         Pencil,
         Plug,
         RotateCcw,
+        Save,
+        Send,
         Server,
         SquareTerminal,
         SunMoon,
