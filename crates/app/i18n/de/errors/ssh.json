@@ -14,6 +14,7 @@
   "invalidPassphrase": "die Passphrase entsperrt den privaten Schlüssel nicht",
   "io": "eine lokale Datei konnte nicht gelesen oder geschrieben werden",
   "keyNotRegular": "der Pfad des privaten Schlüssels ist keine reguläre Datei",
+  "keyNotLocal": "der private Schlüssel muss eine Datei auf diesem Computer sein, nicht auf einer Netzwerkfreigabe",
   "keyPathInvalid": "der Pfad des privaten Schlüssels muss absolut sein oder mit ~/ beginnen",
   "keyTooLarge": "die private Schlüsseldatei ist zu groß",
   "keyUnparseable": "die private Schlüsseldatei konnte nicht analysiert werden",

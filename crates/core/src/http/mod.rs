@@ -31,6 +31,8 @@ pub const MAX_REDIRECTS: usize = 10;
 pub const DISPLAY_CAP: usize = 5 * 1024 * 1024;
 pub const KEEP_CAP: usize = 50 * 1024 * 1024;
 pub const MAX_KEPT: usize = 16;
+/// Bytes of kept bodies across all responses; the oldest go first, the newest always stays.
+pub const MAX_KEPT_BYTES: usize = 128 * 1024 * 1024;
 pub const MAX_SENDS: usize = 8;
 pub const USER_AGENT: &str = concat!("Carapace/", env!("CARGO_PKG_VERSION"));
 

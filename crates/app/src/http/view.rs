@@ -560,8 +560,20 @@ impl RequestView {
     }
 
     pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A running save keeps its task: replacing it would drop its completion.
         if self.saving {
             return;
+        }
+        let saved = self.save_then(window, cx);
+        self.save_task = cx.spawn(async move |_, _| {
+            saved.await;
+        });
+    }
+
+    /// Saves the draft; the task tells whether it was written.
+    pub fn save_then(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Task<bool> {
+        if self.saving {
+            return Task::ready(false);
         }
         let draft = self.draft(cx);
         let store = cx.backend().store.clone();
@@ -572,32 +584,36 @@ impl RequestView {
         self.saving = true;
         self.save_error = None;
         cx.notify();
-        self.save_task = cx.spawn_in(window, async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let result = saving.await.unwrap_or_else(|| {
                 Err(CommandError::new(
                     "unknown",
                     "the save stopped before it finished",
                 ))
             });
-            let _ = this.update(cx, |this, cx| {
+            this.update(cx, |this, cx| {
                 this.saving = false;
-                match result {
+                let saved = match result {
                     Ok(request) => {
                         this.saved = request.definition;
                         this.saved_once = true;
                         AppModel::global(cx).update(cx, |m, cx| m.reload(cx));
+                        true
                     }
                     Err(e) => {
                         this.save_error = Some(tf(
                             "requests.bar.saveError",
                             "Not saved: {error}",
                             &[("error", &error_text(&e))],
-                        ))
+                        ));
+                        false
                     }
-                }
+                };
                 cx.notify();
-            });
-        });
+                saved
+            })
+            .unwrap_or(false)
+        })
     }
 
     pub fn copy_body(&mut self, window: &mut Window, cx: &mut Context<Self>) {

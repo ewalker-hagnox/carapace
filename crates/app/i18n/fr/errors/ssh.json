@@ -14,6 +14,7 @@
   "invalidPassphrase": "la phrase secrète ne déverrouille pas la clé privée",
   "io": "impossible de lire ou d’écrire un fichier local",
   "keyNotRegular": "le chemin de la clé privée n’est pas un fichier ordinaire",
+  "keyNotLocal": "la clé privée doit être un fichier de cet ordinateur, pas d’un partage réseau",
   "keyPathInvalid": "le chemin de la clé privée doit être absolu ou commencer par ~/",
   "keyTooLarge": "le fichier de clé privée est trop volumineux",
   "keyUnparseable": "le fichier de clé privée n’a pas pu être analysé",

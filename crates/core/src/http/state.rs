@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
-use super::{MAX_KEPT, MAX_SENDS};
+use super::{MAX_KEPT, MAX_KEPT_BYTES, MAX_SENDS};
 
 /// A response body as received and decoded, unredacted, for "Save body".
 pub struct Kept {
@@ -42,7 +42,10 @@ impl Responses {
         }
         let id = uuid::Uuid::new_v4().to_string();
         all.list.push_back((id.clone(), Arc::new(kept)));
-        while all.list.len() > MAX_KEPT {
+        while all.list.len() > MAX_KEPT
+            || (all.list.len() > 1
+                && all.list.iter().map(|(_, k)| k.bytes.len()).sum::<usize>() > MAX_KEPT_BYTES)
+        {
             all.list.pop_front();
         }
         Some(id)
@@ -169,6 +172,29 @@ mod tests {
         assert!(r.get(&ids[2]).is_none());
         r.clear();
         assert_eq!(r.len(), 0);
+    }
+
+    #[test]
+    fn kept_bodies_stay_under_the_byte_cap() {
+        let r = Responses::default();
+        let big = MAX_KEPT_BYTES / 2 + 1;
+        let keep = |n: usize| {
+            r.keep(
+                Kept {
+                    bytes: Zeroizing::new(vec![0; n]),
+                    file_name: "response".into(),
+                },
+                r.epoch(),
+            )
+            .unwrap()
+        };
+        let first = keep(big);
+        let second = keep(big);
+        assert!(r.get(&first).is_none());
+        assert!(r.get(&second).is_some());
+        let huge = keep(MAX_KEPT_BYTES + 1);
+        assert_eq!(r.len(), 1, "the newest stays even above the cap");
+        assert!(r.get(&huge).is_some());
     }
 
     #[test]

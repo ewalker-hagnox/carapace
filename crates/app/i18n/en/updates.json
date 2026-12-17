@@ -20,7 +20,6 @@
     "impactNone": "Nothing will be closed.",
     "restart": "Restart now",
     "installingTitle": "Installing Carapace {version}…",
-    "installingWindows": "Carapace closes while the installer runs, then opens again.",
     "installingOther": "Carapace restarts when the update is installed."
   },
   "error": {

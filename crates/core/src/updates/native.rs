@@ -66,6 +66,22 @@ pub fn target() -> String {
     format!("{os}-{}-native", std::env::consts::ARCH)
 }
 
+/// The release asset built for `os` and `arch`, as named by the release workflow. Its signature
+/// must carry `file:<this name>`.
+fn asset_name(os: &str, arch: &str) -> Option<String> {
+    let arch = match arch {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        _ => return None,
+    };
+    let ext = match os {
+        "windows" => ".exe",
+        "macos" | "linux" => "",
+        _ => return None,
+    };
+    Some(format!("carapace-{os}-{arch}{ext}"))
+}
+
 fn newer(candidate: &str, current: &str) -> bool {
     match (
         semver::Version::parse(candidate),
@@ -201,7 +217,15 @@ pub fn download(
 
 pub fn verify(release: &Release, bytes: &[u8]) -> Result<(), UpdateError> {
     let key = PublicKey::parse(PUBLIC_KEY).ok_or(UpdateError::Signature)?;
-    minisign::verify(&key, &release.signature, bytes, &release.info.version)
+    let file =
+        asset_name(std::env::consts::OS, std::env::consts::ARCH).ok_or(UpdateError::Signature)?;
+    minisign::verify(
+        &key,
+        &release.signature,
+        bytes,
+        &release.info.version,
+        &file,
+    )
 }
 
 fn sibling(exe: &Path, suffix: &str) -> Option<PathBuf> {
@@ -253,18 +277,22 @@ pub fn replace_exe(exe: &Path, bytes: &[u8]) -> Result<(), UpdateError> {
         std::io::Write::write_all(&mut file, bytes).map_err(failed)?;
         file.sync_all().map_err(failed)?;
     }
+    let mut restored = true;
     let swapped = if cfg!(windows) {
         let _ = std::fs::remove_file(&old);
         std::fs::rename(exe, &old).and_then(|()| {
             std::fs::rename(&new, exe).inspect_err(|_| {
-                let _ = std::fs::rename(&old, exe);
+                restored = std::fs::rename(&old, exe).is_ok();
             })
         })
     } else {
         std::fs::rename(&new, exe)
     };
     if swapped.is_err() {
-        let _ = std::fs::remove_file(&new);
+        // With nothing back at `exe`, `.new` and `.old` are the only copies left: keep both.
+        if restored {
+            let _ = std::fs::remove_file(&new);
+        }
         return Err(UpdateError::InstallFailed);
     }
     Ok(())
@@ -289,6 +317,9 @@ pub fn relaunch(exe: &Path) -> Result<(), UpdateError> {
 /// Removes what an earlier update left beside the executable.
 pub fn clean_up() {
     if let Ok(exe) = std::env::current_exe() {
+        if !exe.exists() {
+            return;
+        }
         for suffix in [".old", ".new"] {
             if let Some(path) = sibling(&exe, suffix) {
                 let _ = std::fs::remove_file(path);
@@ -299,6 +330,23 @@ pub fn clean_up() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn asset_names_match_the_release_workflow() {
+        let cases = [
+            ("windows", "x86_64", Some("carapace-windows-x64.exe")),
+            ("windows", "aarch64", Some("carapace-windows-arm64.exe")),
+            ("macos", "aarch64", Some("carapace-macos-arm64")),
+            ("macos", "x86_64", Some("carapace-macos-x64")),
+            ("linux", "x86_64", Some("carapace-linux-x64")),
+            ("linux", "aarch64", Some("carapace-linux-arm64")),
+            ("linux", "riscv64", None),
+            ("freebsd", "x86_64", None),
+        ];
+        for (os, arch, name) in cases {
+            assert_eq!(asset_name(os, arch).as_deref(), name, "{os} {arch}");
+        }
+    }
+
     use super::*;
 
     fn manifest(version: &str, url: &str) -> Vec<u8> {

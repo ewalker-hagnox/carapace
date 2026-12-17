@@ -84,7 +84,10 @@ pub fn apply<T: Send + 'static>(
 
 pub fn notify_error(title: SharedString, error: &CommandError, cx: &mut App) {
     let message = error_text(error);
-    let Some(window) = cx.active_window() else {
+    let Some(window) = cx
+        .active_window()
+        .or_else(|| cx.windows().into_iter().next())
+    else {
         log::warn!("{title}: {}", error.code);
         return;
     };

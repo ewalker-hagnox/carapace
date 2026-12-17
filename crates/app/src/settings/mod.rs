@@ -71,7 +71,10 @@ pub fn update(patch: SettingsPatch, cx: &mut App) {
 }
 
 pub(super) fn notify_failure(message: gpui_kit::SharedString, cx: &mut App) {
-    let Some(window) = cx.active_window() else {
+    let Some(window) = cx
+        .active_window()
+        .or_else(|| cx.windows().into_iter().next())
+    else {
         log::warn!("setting not saved");
         return;
     };

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use carapace_core::error::CommandError;
 use carapace_core::updates::ops::{self as update_ops};
-use carapace_core::updates::{InstallKind, OpenWork, Progress, UpdateEvent, UpdateInfo};
+use carapace_core::updates::{InstallKind, OpenWork, Prefs, Progress, UpdateEvent, UpdateInfo};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::component::alert::Alert;
@@ -39,6 +39,9 @@ struct UpdateUi {
     phase: Phase,
     /// What happens on restart, read when the download finished.
     impact: Vec<SharedString>,
+    /// Bumped by each download and each cancel: a cancelled download that ends late must not
+    /// overwrite the phase of the next one.
+    download: u64,
 }
 
 impl Global for UpdateUi {}
@@ -57,6 +60,7 @@ pub fn init(cx: &mut App) {
     cx.set_global(UpdateUi {
         phase: Phase::Idle,
         impact: Vec::new(),
+        download: 0,
     });
     let (tx, mut rx) = mpsc::unbounded::<UpdateEvent>();
     let backend = cx.backend();
@@ -73,8 +77,17 @@ pub fn init(cx: &mut App) {
     .detach();
 }
 
+/// From the settings already in memory (kept current by `settings::reload`): render paths must
+/// not read `settings.toml`.
+fn prefs(cx: &App) -> Prefs {
+    Prefs::of(crate::settings::try_get(cx))
+}
+
 fn notify(note: Notification, cx: &mut App) {
-    if let Some(window) = cx.active_window() {
+    if let Some(window) = cx
+        .active_window()
+        .or_else(|| cx.windows().into_iter().next())
+    {
         let _ = window.update(cx, |_, window, cx| window.push_notification(note, cx));
     }
 }
@@ -242,6 +255,7 @@ fn start_download(cx: &mut App) {
     if !matches!(ui(cx).phase, Phase::Idle | Phase::UpToDate) {
         return;
     }
+    let generation = next_download(cx);
     set_phase(Phase::Downloading(None), cx);
     let (tx, mut rx) = mpsc::unbounded::<Progress>();
     let backend = cx.backend();
@@ -261,7 +275,7 @@ fn start_download(cx: &mut App) {
     cx.spawn(async move |cx| {
         while let Some(p) = rx.next().await {
             cx.update(|cx| {
-                if matches!(ui(cx).phase, Phase::Downloading(_)) {
+                if ui(cx).download == generation && matches!(ui(cx).phase, Phase::Downloading(_)) {
                     set_phase(Phase::Downloading(Some(p)), cx);
                 }
             });
@@ -271,6 +285,7 @@ fn start_download(cx: &mut App) {
     cx.spawn(async move |cx| {
         let result = run.await;
         cx.update(|cx| match result {
+            _ if ui(cx).download != generation => {}
             Some((Ok(()), connections, transfers)) => {
                 cx.global_mut::<UpdateUi>().impact = restart_impact(connections, transfers);
                 set_phase(Phase::Ready, cx);
@@ -310,7 +325,14 @@ fn restart_impact(connections: usize, transfers: usize) -> Vec<SharedString> {
     lines
 }
 
+fn next_download(cx: &mut App) -> u64 {
+    let ui = cx.global_mut::<UpdateUi>();
+    ui.download += 1;
+    ui.download
+}
+
 fn cancel_download(cx: &mut App) {
+    next_download(cx);
     cx.backend().updates.cancel_download();
     set_phase(Phase::Idle, cx);
 }
@@ -339,11 +361,7 @@ fn restart(cx: &mut App) {
         cx.update(|cx| match result {
             Some(Ok(())) => cx.quit(),
             Some(Err(e)) => {
-                let downloaded = cx
-                    .backend()
-                    .updates
-                    .state(&update_ops::prefs(&cx.backend().store))
-                    .downloaded;
+                let downloaded = cx.backend().updates.state(&prefs(cx)).downloaded;
                 set_phase(
                     if downloaded {
                         Phase::Ready
@@ -381,7 +399,7 @@ pub fn open_dialog(info: UpdateInfo, window: &mut Window, cx: &mut App) {
         let version = info.version.clone();
         let backend = cx.backend();
         let current = backend.updates.current().to_owned();
-        let kind = backend.updates.state(&update_ops::prefs(&backend.store)).install_kind;
+        let kind = backend.updates.state(&prefs(cx)).install_kind;
         let phase = ui(cx).phase.clone();
         let muted = cx.theme().muted_foreground;
         let title = match phase {
@@ -439,17 +457,10 @@ pub fn open_dialog(info: UpdateInfo, window: &mut Window, cx: &mut App) {
                         .iter()
                         .map(|line| div().child(line.clone())),
                 );
-                let note = if cfg!(windows) {
-                    t(
-                        "updates.notice.installingWindows",
-                        "Carapace closes while the installer runs, then opens again.",
-                    )
-                } else {
-                    t(
-                        "updates.notice.installingOther",
-                        "Carapace restarts when the update is installed.",
-                    )
-                };
+                let note = t(
+                    "updates.notice.installingOther",
+                    "Carapace restarts when the update is installed.",
+                );
                 body = body.child(div().text_sm().text_color(muted).child(note));
                 footer = footer
                     .child(
@@ -529,7 +540,7 @@ pub fn settings_group() -> SettingGroup {
             SettingItem::new(
                 t("settings.updates.auto", "Check for updates automatically"),
                 SettingField::switch(
-                    |cx| update_ops::prefs(&cx.backend().store).auto_check,
+                    |cx| prefs(cx).auto_check,
                     |on, cx| {
                         let backend = cx.backend();
                         let (store, updates) = (backend.store.clone(), backend.updates.clone());
@@ -560,7 +571,7 @@ pub fn settings_group() -> SettingGroup {
         )
         .item(SettingItem::render(|_, _, cx| {
             let backend = cx.backend();
-            let state = backend.updates.state(&update_ops::prefs(&backend.store));
+            let state = backend.updates.state(&prefs(cx));
             let phase = ui(cx).phase.clone();
             let muted = cx.theme().muted_foreground;
             let mut status: Vec<SharedString> = Vec::new();

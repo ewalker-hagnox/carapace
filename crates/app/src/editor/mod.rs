@@ -14,6 +14,7 @@ use gpui_kit::{App, AppContext as _, Entity, KeyBinding, SharedString, Window, a
 pub use tab::{EditorTab, FileRef, MAX_EDIT_BYTES, OpenFailed};
 
 use crate::files::listing::format_size;
+use crate::http::RequestView;
 use crate::i18n::{t, tf};
 use crate::shell::workspace::Workspace;
 use choice::{Choice, ChoiceKind};
@@ -63,19 +64,47 @@ pub fn find(file: &FileRef, cx: &App) -> Option<Entity<EditorTab>> {
         .and_then(|tab| tab.view.clone().downcast::<EditorTab>().ok())
 }
 
-/// Every editor tab with unsaved changes: its name and where the file is.
+/// Every editor or request tab with unsaved changes: its name, and for a file where it is.
 pub fn modified(cx: &App) -> Vec<String> {
     Workspace::global(cx)
         .read(cx)
         .tabs
         .iter()
-        .filter_map(|tab| tab.view.clone().downcast::<EditorTab>().ok())
-        .filter(|tab| tab.read(cx).is_dirty())
-        .map(|tab| {
-            let tab = tab.read(cx);
-            format!("{} ({})", tab.name(), tab.host_name(cx))
+        .filter_map(|tab| {
+            if let Ok(editor) = tab.view.clone().downcast::<EditorTab>() {
+                let editor = editor.read(cx);
+                return editor
+                    .is_dirty()
+                    .then(|| format!("{} ({})", editor.name(), editor.host_name(cx)));
+            }
+            let request = tab.view.clone().downcast::<RequestView>().ok()?;
+            let request = request.read(cx);
+            request.dirty(cx).then(|| request.name(cx).to_string())
         })
         .collect()
+}
+
+/// The tab at `index` when it has unsaved changes, as something `close_tab` can save.
+enum Unsaved {
+    Editor(Entity<EditorTab>),
+    Request(Entity<RequestView>),
+}
+
+fn unsaved_at(workspace: &Entity<Workspace>, index: usize, cx: &App) -> Option<(Unsaved, String)> {
+    let view = workspace.read(cx).tabs.get(index)?.view.clone();
+    if let Ok(editor) = view.clone().downcast::<EditorTab>() {
+        let name = editor.read(cx).name().to_owned();
+        return editor
+            .read(cx)
+            .is_dirty()
+            .then_some((Unsaved::Editor(editor), name));
+    }
+    let request = view.downcast::<RequestView>().ok()?;
+    let name = request.read(cx).name(cx).to_string();
+    request
+        .read(cx)
+        .dirty(cx)
+        .then_some((Unsaved::Request(request), name))
 }
 
 /// Focuses the tab of `file`, or opens one; `size` comes from the listing.
@@ -142,20 +171,14 @@ pub fn open_local(path: String, size: Option<u64>, window: &mut Window, cx: &mut
     open(FileRef::Local { path }, size, window, cx);
 }
 
-/// Closes tab `index`; an editor with unsaved changes asks first (Save, Don't save, Cancel).
+/// Closes tab `index`; an editor or request with unsaved changes asks first (Save, Don't save,
+/// Cancel).
 pub fn close_tab(workspace: &Entity<Workspace>, index: usize, window: &mut Window, cx: &mut App) {
-    let editor = workspace
-        .read(cx)
-        .tabs
-        .get(index)
-        .and_then(|t| t.view.clone().downcast::<EditorTab>().ok())
-        .filter(|tab| tab.read(cx).is_dirty());
-    let Some(editor) = editor else {
+    let Some((unsaved, name)) = unsaved_at(workspace, index, cx) else {
         workspace.update(cx, |w, cx| w.close(index, cx));
         return;
     };
     let key = workspace.read(cx).tabs[index].key.clone();
-    let name = editor.read(cx).name().to_owned();
     let answer = choice::ask(ChoiceKind::Unsaved, &name, "", window, cx);
     let workspace = workspace.downgrade();
     window
@@ -171,9 +194,15 @@ pub fn close_tab(workspace: &Entity<Workspace>, index: usize, window: &mut Windo
             match choice {
                 Choice::Discard => close(cx),
                 Choice::Save => {
-                    let Ok(save) =
-                        editor.update_in(cx, |tab, window, cx| tab.save_then(window, cx))
-                    else {
+                    let save = match &unsaved {
+                        Unsaved::Editor(tab) => {
+                            tab.update_in(cx, |tab, window, cx| tab.save_then(window, cx))
+                        }
+                        Unsaved::Request(view) => {
+                            view.update_in(cx, |view, window, cx| view.save_then(window, cx))
+                        }
+                    };
+                    let Ok(save) = save else {
                         return;
                     };
                     if save.await {

@@ -296,14 +296,15 @@ impl TransferQueue {
         if self.prompt.is_some() {
             return;
         }
+        // Without a window the conflict stays queued for the next call.
+        let Some(window) = window_of(cx) else {
+            return;
+        };
         while let Some(conflict) = self.conflicts.pop_front() {
             let job = self.jobs.iter().find(|j| j.id == conflict.job_id);
             if job.is_some_and(|j| j.state.finished()) {
                 continue;
             }
-            let Some(window) = window_of(cx) else {
-                return;
-            };
             let name = job.map(|j| j.name.clone()).unwrap_or_default();
             self.prompt = Some(Prompt {
                 conflict: conflict.clone(),

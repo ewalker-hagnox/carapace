@@ -14,6 +14,9 @@
     "removeRow": "Quitar la variable {index}",
     "setReplace": "Definido. Escribe para reemplazarlo",
     "notSet": "Sin definir",
+    "showValue": "Mostrar valor",
+    "hideValue": "Ocultar valor",
+    "readFailed": "No se pudo leer este valor del llavero del sistema.",
     "set": "Definido",
     "kinds": {
       "plain": "Normal",

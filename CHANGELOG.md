@@ -12,7 +12,7 @@
 ### Changes
 
 - Carapace is now a native app built on GPUI, with no web view. Each release is a single program per system (`carapace-windows-x64.exe`, `carapace-macos-arm64`, `carapace-linux-x64`...) instead of installers and packages. Data, settings, `known_hosts` and keychain entries are the same, so an existing `~/.carapace` keeps working.
-- Updates replace the program in place on Windows and Linux after checking its signature. On macOS, and when the program's folder is not writable, the update notice opens the release page. Versions 0.3.0 and earlier cannot update to this one automatically: download it once by hand.
+- Updates replace the program in place on Windows and Linux after checking its signature. On macOS, and when the program's folder is not writable, the update notice opens the release page. Versions 0.3.0 and earlier cannot update to this one automatically, and their update check may report an error: download it once by hand.
 - The Home dashboard shows hosts and requests as cards grouped by collection, with a search over both and an All, Hosts, Requests or Connected filter. It has **New host**, **New request** and **New collection**, also when Home is empty.
 - A project's **Requests** tab groups its requests by collection, like the **Hosts** tab.
 - Each collection has a page, opened from the sidebar or a dashboard heading: its path, everything under it, search, filter, add buttons and its actions.
@@ -45,6 +45,20 @@
 - The thin line at the left of Settings is gone.
 - Screen readers can select a row in the file explorer; Enter opens it.
 - A checkbox's focus outline fits the checkbox and its label instead of the whole dialog width.
+- Closing a request tab with unsaved changes asks first (Save, Don't save, Cancel), and quitting lists unsaved requests with unsaved files.
+- On macOS, closing the window quits the app instead of leaving it running without a window.
+- Update notices and save errors show even when Carapace is not the active window.
+- Closing Settings returns to the tab that was open, even if tabs were opened or closed meanwhile.
+- A terminal tab closed while its shell was opening no longer leaves that shell open on the server.
+- A file conflict raised while no window could show it is kept until one can.
+
+### Security
+
+- The updater checks that a package was signed for this platform as well as for this version, so a signed binary for another system cannot be installed over the running one.
+- If an update cannot put the old program back after a failed swap, the downloaded copy is kept next to it instead of being deleted.
+- The variables editor no longer reads every secret value when it opens: a value is read from the keychain only when you press its eye, and cleared from the field when you hide it again unchanged.
+- A private key path on a network share, or reached through a link to one, is refused, so connecting never sends your Windows credentials to that host.
+- Responses kept for **Save body** stay under 128 MB in total; the oldest are dropped first.
 
 ## 0.3.0 (2026-11-22)
 

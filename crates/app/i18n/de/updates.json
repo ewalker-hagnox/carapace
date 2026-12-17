@@ -20,7 +20,6 @@
     "impactNone": "Es wird nichts geschlossen.",
     "restart": "Jetzt neu starten",
     "installingTitle": "Carapace {version} wird installiert…",
-    "installingWindows": "Carapace wird geschlossen, während das Installationsprogramm läuft, und dann wieder geöffnet.",
     "installingOther": "Carapace startet neu, sobald das Update installiert ist."
   },
   "error": {

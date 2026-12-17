@@ -41,6 +41,9 @@ fn main() {
 
     gpui_kit::application()
         .with_assets(assets::AppAssets)
+        // A single-window app with no menu bar: on macOS the default would leave it running,
+        // windowless, with no way to quit.
+        .with_quit_mode(gpui_kit::QuitMode::LastWindowClosed)
         .run(move |cx| {
             gpui_kit::init(cx);
             cx.set_global(backend);

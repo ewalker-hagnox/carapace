@@ -66,7 +66,7 @@ pub struct Workspace {
     pub tabs: Vec<TabEntry>,
     pub active: Option<usize>,
     /// Where closing Settings returns to: the route and the tab that were showing.
-    before_settings: Option<(Route, Option<usize>)>,
+    before_settings: Option<(Route, Option<SharedString>)>,
     /// Set by "Manage environments…": the project page opens on the active environment's
     /// variables instead of its hosts.
     pub show_environments: bool,
@@ -111,7 +111,12 @@ impl Workspace {
             self.close_settings(cx);
             return;
         }
-        let before = (self.route.clone(), self.active);
+        // By key: tabs opened or closed while Settings shows shift the indices.
+        let active = self
+            .active
+            .and_then(|i| self.tabs.get(i))
+            .map(|t| t.key.clone());
+        let before = (self.route.clone(), active);
         self.navigate(Route::Settings, cx);
         self.before_settings = Some(before);
     }
@@ -125,7 +130,7 @@ impl Workspace {
     pub fn close_settings(&mut self, cx: &mut Context<Self>) {
         let (route, active) = self.before_settings.take().unwrap_or_default();
         self.route = route;
-        self.active = active.filter(|&i| i < self.tabs.len());
+        self.active = active.and_then(|k| self.tabs.iter().position(|t| t.key == k));
         cx.notify();
     }
 

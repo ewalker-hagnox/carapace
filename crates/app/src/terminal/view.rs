@@ -156,6 +156,9 @@ impl TerminalView {
                 }
             };
             let (tx, rx) = mpsc::unbounded();
+            // Closed once this task is dropped with its tab: a shell opened after that is closed
+            // here, as no view will ever own it.
+            let probe = tx.clone();
             let emit: Emit = Arc::new(move |event| tx.unbounded_send(event).is_ok());
             let opener = terminals.clone();
             let Ok((size, opening)) = this.update(cx, |v, cx| {
@@ -163,9 +166,15 @@ impl TerminalView {
                 let opening: Pin<Box<dyn Future<Output = _>>> =
                     Box::pin(cx.backend().spawn(async move {
                         let (cols, rows) = (u32::from(size.cols), u32::from(size.rows));
-                        opener
+                        let opened = opener
                             .open(&ssh, &info.connection_id, cols, rows, emit)
-                            .await
+                            .await;
+                        if let Ok(id) = &opened
+                            && probe.is_closed()
+                        {
+                            let _ = opener.close(id);
+                        }
+                        opened
                     }));
                 (size, opening)
             }) else {

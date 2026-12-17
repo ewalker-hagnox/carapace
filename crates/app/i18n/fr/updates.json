@@ -20,7 +20,6 @@
     "impactNone": "Rien ne sera fermé.",
     "restart": "Redémarrer",
     "installingTitle": "Installation de Carapace {version}…",
-    "installingWindows": "Carapace se ferme pendant l’installation, puis se rouvre.",
     "installingOther": "Carapace redémarre une fois la mise à jour installée."
   },
   "error": {

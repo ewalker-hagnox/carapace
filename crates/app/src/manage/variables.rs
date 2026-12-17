@@ -1,8 +1,9 @@
 //! The variables of one scope (global, a project or one of its environments) as editable rows,
 //! and the Global variables page around them.
 //!
-//! Secret values live in the keychain only. The editor reads them into masked inputs, which show
-//! them when the eye is pressed; a changed value travels to the core as a `SecretString`.
+//! Secret values live in the keychain only. A stored value is read into its input only when the
+//! eye is pressed, and dropped from the input when it is masked again unchanged; a changed value
+//! travels to the core as a `SecretString`.
 
 use carapace_core::config::{VariableKind, VariableScope};
 use carapace_core::edit::{self, VariableInput, VariableView};
@@ -38,7 +39,7 @@ struct Row {
     saved_name: Option<String>,
     /// Whether the keychain holds a value for `saved_name`.
     has_value: bool,
-    /// The value read from the keychain, to send only a changed one.
+    /// The value read from the keychain by the eye, while it shows, to send only a changed one.
     loaded: Option<SecretString>,
     _watch: [Subscription; 3],
 }
@@ -89,6 +90,8 @@ pub struct VariablesEditor {
     /// Shown until the next edit.
     saved: bool,
     task: Task<()>,
+    /// The eye's read, apart from `task` so it never cancels a load or a save.
+    read_task: Task<()>,
 }
 
 impl VariablesEditor {
@@ -102,6 +105,7 @@ impl VariablesEditor {
             error: None,
             saved: false,
             task: Task::ready(()),
+            read_task: Task::ready(()),
         };
         editor.load(window, cx);
         editor
@@ -118,7 +122,7 @@ impl VariablesEditor {
         let scope = self.scope.clone();
         let read = backend.blocking(move || {
             let view = edit::config_view(&store, &secrets)?;
-            Ok(with_secrets(&secrets, &scope, views_of(view, &scope)?))
+            views_of(view, &scope)
         });
         self.loading = true;
         self.task = cx.spawn_in(window, async move |this, cx| {
@@ -135,24 +139,20 @@ impl VariablesEditor {
         });
     }
 
-    fn set_rows(&mut self, views: &[Loaded], window: &mut Window, cx: &mut Context<Self>) {
+    fn set_rows(&mut self, views: &[VariableView], window: &mut Window, cx: &mut Context<Self>) {
         self.rows.clear();
-        for (v, value) in views {
-            let row = self.new_row(Some((v, value.clone())), window, cx);
+        for v in views {
+            let row = self.new_row(Some(v), window, cx);
             self.rows.push(row);
         }
     }
 
     fn new_row(
         &mut self,
-        loaded: Option<(&VariableView, Option<SecretString>)>,
+        view: Option<&VariableView>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Row {
-        let (view, stored) = match loaded {
-            Some((view, stored)) => (Some(view), stored),
-            None => (None, None),
-        };
         self.next_id += 1;
         let name = cx.new(|cx| {
             InputState::new(window, cx)
@@ -168,12 +168,6 @@ impl VariablesEditor {
         let secret = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .default_value(
-                    stored
-                        .as_ref()
-                        .map(|v| v.expose_secret().to_owned())
-                        .unwrap_or_default(),
-                )
                 .placeholder(if has_value {
                     t("variables.editor.setReplace", "Set. Type to replace")
                 } else {
@@ -200,9 +194,77 @@ impl VariablesEditor {
             secret,
             saved_name: view.map(|v| v.name.clone()),
             has_value,
-            loaded: stored,
+            loaded: None,
             _watch: watch,
         }
+    }
+
+    /// Shows or masks the secret of row `id`. Showing a stored value that is not in the input
+    /// reads it from the keychain; masking it again unchanged empties the input.
+    fn toggle_secret(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.rows.iter_mut().find(|r| r.id == id) else {
+            return;
+        };
+        let input = row.secret.clone();
+        let masked = input.read(cx).presentation().is_masked();
+        if !masked {
+            let unchanged = row
+                .loaded
+                .as_ref()
+                .is_some_and(|l| l.expose_secret() == input.read(cx).value().as_ref());
+            if unchanged {
+                row.loaded = None;
+                self.quietly(&input, "", window, cx);
+            }
+            input.update(cx, |i, cx| i.set_masked(true, window, cx));
+            return;
+        }
+        let stored_name = row.saved_name.clone().filter(|_| row.has_value);
+        let Some(name) = stored_name.filter(|_| input.read(cx).value().is_empty()) else {
+            input.update(cx, |i, cx| i.set_masked(false, window, cx));
+            return;
+        };
+        let backend = cx.backend();
+        let secrets = backend.secrets.clone();
+        let scope = self.scope.clone();
+        let read = backend.blocking(move || edit::secret_variable(&secrets, &scope, &name));
+        self.read_task = cx.spawn_in(window, async move |this, cx| {
+            let value = read.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(row) = this.rows.iter_mut().find(|r| r.id == id) else {
+                    return;
+                };
+                match value {
+                    Some(Ok(Some(value))) => {
+                        let input = row.secret.clone();
+                        let text = value.expose_secret().to_owned();
+                        row.loaded = Some(value);
+                        this.quietly(&input, &text, window, cx);
+                        input.update(cx, |i, cx| i.set_masked(false, window, cx));
+                    }
+                    _ => {
+                        this.error = Some(t(
+                            "variables.editor.readFailed",
+                            "Could not read this value from the system keychain.",
+                        ))
+                    }
+                }
+                cx.notify();
+            });
+        });
+    }
+
+    /// Sets `input` without counting it as an edit.
+    fn quietly(
+        &mut self,
+        input: &Entity<InputState>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let saved = self.saved;
+        input.update(cx, |i, cx| i.set_value(text.to_owned(), window, cx));
+        self.saved = saved;
     }
 
     fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -306,7 +368,7 @@ impl VariablesEditor {
         let scope = self.scope.clone();
         let save = backend.blocking(move || {
             let views = edit::set_variables_in(&store, &secrets, Some(&analytics), &scope, inputs)?;
-            Ok(with_secrets(&secrets, &scope, views))
+            Ok(views)
         });
         self.saving = true;
         self.error = None;
@@ -345,10 +407,30 @@ impl VariablesEditor {
         let n = (index + 1).to_string();
         let value_input = match row.kind {
             VariableKind::Plain => Input::new(&row.value).small().into_any_element(),
-            VariableKind::Secret => Input::new(&row.secret)
-                .small()
-                .mask_toggle()
-                .into_any_element(),
+            VariableKind::Secret => {
+                let masked = row.secret.read(cx).presentation().is_masked();
+                let eye = Button::new(("secret-eye", id))
+                    .icon(if masked {
+                        IconName::Eye
+                    } else {
+                        IconName::EyeOff
+                    })
+                    .accessibility_label(if masked {
+                        t("variables.editor.showValue", "Show value")
+                    } else {
+                        t("variables.editor.hideValue", "Hide value")
+                    })
+                    .xsmall()
+                    .ghost()
+                    .tab_stop(false)
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.toggle_secret(id, window, cx)),
+                    );
+                Input::new(&row.secret)
+                    .small()
+                    .suffix(eye)
+                    .into_any_element()
+            }
         };
         let kind_index = match row.kind {
             VariableKind::Plain => 0,
@@ -436,30 +518,6 @@ impl VariablesEditor {
                     .map(|e| div().text_xs().text_color(danger).child(e)),
             )
     }
-}
-
-/// A variable and, for a secret the keychain holds, its value.
-type Loaded = (VariableView, Option<SecretString>);
-
-/// Reads the stored value of each secret; one that cannot be read shows as set but empty.
-fn with_secrets(
-    secrets: &carapace_core::secrets::SecretStore,
-    scope: &VariableScope,
-    views: Vec<VariableView>,
-) -> Vec<Loaded> {
-    views
-        .into_iter()
-        .map(|v| {
-            let value = (v.kind == VariableKind::Secret && v.has_value)
-                .then(|| {
-                    edit::secret_variable(secrets, scope, &v.name)
-                        .ok()
-                        .flatten()
-                })
-                .flatten();
-            (v, value)
-        })
-        .collect()
 }
 
 /// The variables of `scope` in a config view.
@@ -744,12 +802,31 @@ mod tests {
             wait(cx, |cx| {
                 editor.read_with(cx, |e, _| e.saved || e.error.is_some())
             });
-            editor.read_with(cx, |e, cx| {
+            let a_id = editor.read_with(cx, |e, cx| {
                 assert!(e.error.is_none());
                 assert_eq!(e.rows.len(), 2);
                 assert!(e.rows[0].has_value);
+                assert_eq!(
+                    e.rows[0].secret.read(cx).value().as_ref(),
+                    "",
+                    "a stored secret is not read until the eye is pressed"
+                );
+                e.rows[0].id
+            });
+            cx.update(|window, cx| editor.update(cx, |e, cx| e.toggle_secret(a_id, window, cx)));
+            wait(cx, |cx| {
+                editor.read_with(cx, |e, cx| !e.rows[0].secret.read(cx).value().is_empty())
+            });
+            editor.read_with(cx, |e, cx| {
                 assert_eq!(e.rows[0].secret.read(cx).value().as_ref(), "s3cret value");
+                assert!(!e.rows[0].secret.read(cx).presentation().is_masked());
+                assert!(e.saved, "showing the value is not an edit");
+            });
+            cx.update(|window, cx| editor.update(cx, |e, cx| e.toggle_secret(a_id, window, cx)));
+            editor.read_with(cx, |e, cx| {
+                assert_eq!(e.rows[0].secret.read(cx).value().as_ref(), "");
                 assert!(e.rows[0].secret.read(cx).presentation().is_masked());
+                assert!(e.rows[0].loaded.is_none());
             });
             assert_eq!(
                 memory.raw("var/global/db_pw").as_deref(),

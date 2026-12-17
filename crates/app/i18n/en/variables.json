@@ -14,6 +14,9 @@
     "removeRow": "Remove variable {index}",
     "setReplace": "Set. Type to replace",
     "notSet": "Not set",
+    "showValue": "Show value",
+    "hideValue": "Hide value",
+    "readFailed": "Could not read this value from the system keychain.",
     "set": "Set",
     "kinds": {
       "plain": "Plain",

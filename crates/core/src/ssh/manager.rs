@@ -1309,6 +1309,14 @@ fn read_key_file(key_path: &str) -> Result<Zeroizing<String>, SshError> {
             "the private key path must be absolute or start with ~/"
         ))
     })?;
+    // Opening a file on a share (or through a link to one) would hand the user's network
+    // credentials to that host.
+    if !crate::fsutil::links_stay_local(&path) {
+        return Err(SshError::InvalidInput(crate::text!(
+            "errors.ssh.keyNotLocal",
+            "the private key must be a file on this computer, not on a network share"
+        )));
+    }
     match crate::fsutil::read_regular_capped(&path, crate::keys::MAX_KEY_FILE_BYTES, true) {
         Ok(mut raw) => String::from_utf8(std::mem::take(&mut *raw))
             .map(Zeroizing::new)

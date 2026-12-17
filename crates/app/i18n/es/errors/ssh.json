@@ -14,6 +14,7 @@
   "invalidPassphrase": "la frase de contraseña no desbloquea la clave privada",
   "io": "no se pudo leer ni escribir un archivo local",
   "keyNotRegular": "la ruta de la clave privada no es un archivo normal",
+  "keyNotLocal": "la clave privada debe ser un archivo de este equipo, no de una carpeta compartida en red",
   "keyPathInvalid": "la ruta de la clave privada debe ser absoluta o empezar por ~/",
   "keyTooLarge": "el archivo de la clave privada es demasiado grande",
   "keyUnparseable": "no se pudo analizar el archivo de la clave privada",

@@ -14,6 +14,9 @@
     "removeRow": "Supprimer la variable {index}",
     "setReplace": "Définie. Saisissez une valeur pour la remplacer",
     "notSet": "Non définie",
+    "showValue": "Afficher la valeur",
+    "hideValue": "Masquer la valeur",
+    "readFailed": "Impossible de lire cette valeur dans le trousseau du système.",
     "set": "Définie",
     "kinds": {
       "plain": "Simple",

@@ -14,6 +14,7 @@
   "invalidPassphrase": "该密码短语无法解锁私钥",
   "io": "无法读取或写入本地文件",
   "keyNotRegular": "私钥路径不是普通文件",
+  "keyNotLocal": "私钥必须是本机上的文件，不能位于网络共享中",
   "keyPathInvalid": "私钥路径必须是绝对路径或以 ~/ 开头",
   "keyTooLarge": "私钥文件过大",
   "keyUnparseable": "无法解析私钥文件",

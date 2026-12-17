@@ -14,6 +14,9 @@
     "removeRow": "Remover variável {index}",
     "setReplace": "Definido. Digite para substituir",
     "notSet": "Não definido",
+    "showValue": "Mostrar valor",
+    "hideValue": "Ocultar valor",
+    "readFailed": "Não foi possível ler este valor do chaveiro do sistema.",
     "set": "Definido",
     "kinds": {
       "plain": "Comum",

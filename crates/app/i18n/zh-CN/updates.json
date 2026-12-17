@@ -20,7 +20,6 @@
     "impactNone": "不会关闭任何内容。",
     "restart": "立即重启",
     "installingTitle": "正在安装 Carapace {version}…",
-    "installingWindows": "安装程序运行期间 Carapace 会关闭，之后会重新打开。",
     "installingOther": "更新安装完成后 Carapace 会重启。"
   },
   "error": {

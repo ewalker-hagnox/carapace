@@ -14,6 +14,7 @@
   "invalidPassphrase": "the passphrase does not unlock the private key",
   "io": "could not read or write a local file",
   "keyNotRegular": "the private key path is not a regular file",
+  "keyNotLocal": "the private key must be a file on this computer, not on a network share",
   "keyPathInvalid": "the private key path must be absolute or start with ~/",
   "keyTooLarge": "the private key file is too large",
   "keyUnparseable": "the private key file could not be parsed",

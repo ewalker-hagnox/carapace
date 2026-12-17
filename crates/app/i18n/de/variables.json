@@ -14,6 +14,9 @@
     "removeRow": "Variable {index} entfernen",
     "setReplace": "Festgelegt. Zum Ersetzen tippen",
     "notSet": "Nicht festgelegt",
+    "showValue": "Wert anzeigen",
+    "hideValue": "Wert ausblenden",
+    "readFailed": "Dieser Wert konnte nicht aus dem Schlüsselbund des Systems gelesen werden.",
     "set": "Festgelegt",
     "kinds": {
       "plain": "Einfach",

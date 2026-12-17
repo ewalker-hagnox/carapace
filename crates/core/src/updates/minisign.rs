@@ -53,12 +53,14 @@ impl PublicKey {
 }
 
 /// Checks `data` against `signature` (the base64 of the four-line minisign signature file) and
-/// requires `version:<version>` among the trusted comment's fields.
+/// requires `version:<version>` and `file:<file>` among the trusted comment's fields, so a
+/// signed package cannot be served for another version or another platform.
 pub fn verify(
     key: &PublicKey,
     signature: &str,
     data: &[u8],
     version: &str,
+    file: &str,
 ) -> Result<(), UpdateError> {
     let bad = || UpdateError::Signature;
     let text = decoded_text(signature).ok_or_else(bad)?;
@@ -95,9 +97,11 @@ pub fn verify(
     let mut bound = raw[10..74].to_vec();
     bound.extend_from_slice(trusted.as_bytes());
     key.key.verify_strict(&bound, &global).map_err(|_| bad())?;
-    let wanted = format!("version:{version}");
-    if !trusted.split(['\t', ' ']).any(|field| field == wanted) {
-        return Err(bad());
+    let fields: Vec<&str> = trusted.split(['\t', ' ']).collect();
+    for wanted in [format!("version:{version}"), format!("file:{file}")] {
+        if !fields.contains(&wanted.as_str()) {
+            return Err(bad());
+        }
     }
     Ok(())
 }
@@ -153,7 +157,7 @@ mod tests {
         let k = signing(7);
         let key = PublicKey::parse(&public_b64(&k)).unwrap();
         let sig = sign_b64(&k, b"package", TRUSTED_OK);
-        assert_eq!(verify(&key, &sig, b"package", "1.2.3"), Ok(()));
+        assert_eq!(verify(&key, &sig, b"package", "1.2.3", "carapace"), Ok(()));
     }
 
     #[test]
@@ -162,22 +166,22 @@ mod tests {
         let key = PublicKey::parse(&public_b64(&k)).unwrap();
         let sig = sign_b64(&k, b"package", TRUSTED_OK);
         assert_eq!(
-            verify(&key, &sig, b"packagf", "1.2.3"),
+            verify(&key, &sig, b"packagf", "1.2.3", "carapace"),
             Err(UpdateError::Signature)
         );
         assert_eq!(
-            verify(&key, &sig, b"package", "1.2.4"),
+            verify(&key, &sig, b"package", "1.2.4", "carapace"),
             Err(UpdateError::Signature),
             "an older package signed for another version"
         );
         let other = sign_b64(&signing(8), b"package", TRUSTED_OK);
         assert_eq!(
-            verify(&key, &other, b"package", "1.2.3"),
+            verify(&key, &other, b"package", "1.2.3", "carapace"),
             Err(UpdateError::Signature)
         );
         let unversioned = sign_b64(&k, b"package", "timestamp:1700000000");
         assert_eq!(
-            verify(&key, &unversioned, b"package", "1.2.3"),
+            verify(&key, &unversioned, b"package", "1.2.3", "carapace"),
             Err(UpdateError::Signature)
         );
         // A trusted comment edited after signing breaks the global signature.
@@ -185,12 +189,17 @@ mod tests {
         let forged = text.replace("version:1.2.3", "version:9.9.9");
         let forged = BASE64.encode(forged.as_bytes());
         assert_eq!(
-            verify(&key, &forged, b"package", "9.9.9"),
+            verify(&key, &forged, b"package", "9.9.9", "carapace"),
             Err(UpdateError::Signature)
+        );
+        assert_eq!(
+            verify(&key, &sig, b"package", "1.2.3", "carapace-linux-x64"),
+            Err(UpdateError::Signature),
+            "a package signed for another platform"
         );
         for junk in ["", "!!", "aGVsbG8="] {
             assert_eq!(
-                verify(&key, junk, b"package", "1.2.3"),
+                verify(&key, junk, b"package", "1.2.3", "carapace"),
                 Err(UpdateError::Signature)
             );
         }

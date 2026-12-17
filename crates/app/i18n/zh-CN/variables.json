@@ -14,6 +14,9 @@
     "removeRow": "移除变量 {index}",
     "setReplace": "已设置。输入以替换",
     "notSet": "未设置",
+    "showValue": "显示值",
+    "hideValue": "隐藏值",
+    "readFailed": "无法从系统钥匙串读取此值。",
     "set": "已设置",
     "kinds": {
       "plain": "普通",

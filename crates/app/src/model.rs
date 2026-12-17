@@ -1,6 +1,9 @@
 //! The app-wide state views read: the configuration snapshot and the current scope (Home or a
 //! project). Views observe the [`AppModel`] entity and re-render when it notifies.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
 use carapace_core::config::model::AuthMethod;
 use carapace_core::config::{ConfigFile, Host, Node, Project};
 use carapace_core::error::CommandError;
@@ -35,6 +38,10 @@ pub struct AppModel {
     pub load_error: Option<CommandError>,
     pub scope: Scope,
     load: Task<()>,
+    /// The number of the latest scope save, and the lock saves write under. A save writes only
+    /// while it is still the latest, so saves that finish out of order never leave an older
+    /// project behind; the UI thread only bumps the number and never waits on a write.
+    scope_saves: Arc<(AtomicU64, Mutex<()>)>,
 }
 
 impl EventEmitter<ModelEvent> for AppModel {}
@@ -50,6 +57,7 @@ pub fn init(cx: &mut App) {
             load_error: None,
             scope: Scope::Home,
             load: Task::ready(()),
+            scope_saves: Arc::default(),
         };
         model.reload(cx);
         model
@@ -109,12 +117,18 @@ impl AppModel {
             Scope::Home => None,
             Scope::Project(id) => Some(id.clone()),
         };
+        let latest = self.scope_saves.clone();
+        let number = latest.0.fetch_add(1, Ordering::SeqCst) + 1;
         let store = cx.backend().store.clone();
-        let save = cx
-            .backend()
-            .blocking(move || store.set_last_project(project));
+        let save = cx.backend().blocking(move || {
+            let _writing = latest.1.lock().unwrap_or_else(PoisonError::into_inner);
+            (latest.0.load(Ordering::SeqCst) == number).then(|| store.set_last_project(project))
+        });
+        let latest = self.scope_saves.clone();
         cx.spawn(async move |_, cx| {
-            if let Some(Ok(settings)) = save.await {
+            if let Some(Some(Ok(settings))) = save.await
+                && latest.0.load(Ordering::SeqCst) == number
+            {
                 cx.update(|cx| crate::settings::remember(settings, cx));
             }
         })
@@ -248,6 +262,7 @@ mod tests {
             load_error: None,
             scope: Scope::Home,
             load: Task::ready(()),
+            scope_saves: std::sync::Arc::default(),
         }
     }
 
