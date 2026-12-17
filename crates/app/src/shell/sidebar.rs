@@ -4,6 +4,7 @@
 use carapace_core::config::Node;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::sidebar::{
@@ -11,7 +12,8 @@ use gpui_kit::component::sidebar::{
 };
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
@@ -34,6 +36,15 @@ pub struct Sidebar {
     filter: Entity<InputState>,
     query: String,
     selected: Option<String>,
+    hosts_open: bool,
+    requests_open: bool,
+}
+
+/// The sidebar's two trees: SSH hosts, and HTTP requests.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Hosts,
+    Requests,
 }
 
 impl Sidebar {
@@ -63,6 +74,8 @@ impl Sidebar {
             filter,
             query: String::new(),
             selected: None,
+            hosts_open: true,
+            requests_open: true,
         }
     }
 
@@ -84,17 +97,36 @@ impl Sidebar {
                 .any(|child| self.matches(model, child))
     }
 
+    /// Whether `node` belongs to the `kind` tree: a collection does when something of that kind
+    /// is under it; an empty collection shows with the hosts, where new things usually start.
+    fn holds(model: &AppModel, node: &Node, kind: Kind) -> bool {
+        match node {
+            Node::Host(_) => kind == Kind::Hosts,
+            Node::Request(_) => kind == Kind::Requests,
+            Node::Collection(_) => {
+                let mut children = model
+                    .children(node.project_id(), Some(node.id()))
+                    .peekable();
+                if children.peek().is_none() {
+                    return kind == Kind::Hosts;
+                }
+                children.any(|child| Self::holds(model, child, kind))
+            }
+        }
+    }
+
     fn items(
         &self,
         model: &AppModel,
         parent: Option<&str>,
+        kind: Kind,
         this: &WeakEntity<Self>,
         cx: &App,
     ) -> Vec<SidebarMenuItem> {
         let project = model.scope.project_id();
         model
             .children(project, parent)
-            .filter(|node| self.matches(model, node))
+            .filter(|node| Self::holds(model, node, kind) && self.matches(model, node))
             .map(|node| {
                 let id = node.id().to_owned();
                 let label = SharedString::from(node.name().to_owned());
@@ -105,7 +137,7 @@ impl Sidebar {
                         .icon(IconName::Folder)
                         .default_open(true)
                         .context_menu(move |popup, _, _| manage::node_context_menu(popup, &edit))
-                        .children(self.items(model, Some(&id), this, cx)),
+                        .children(self.items(model, Some(&id), kind, this, cx)),
                     Node::Host(_) => {
                         let menu = HostMenu::of(model, &id, cx);
                         let status = connect::connection_status(&id, cx);
@@ -156,6 +188,72 @@ impl Sidebar {
                 }
             })
             .collect()
+    }
+
+    /// A foldable section of the tree: its heading carries a fold button and, folded, the count.
+    fn section(
+        &self,
+        kind: Kind,
+        items: Vec<SidebarMenuItem>,
+        this: &WeakEntity<Self>,
+    ) -> SidebarGroup<SidebarMenu> {
+        let (label, open) = match kind {
+            Kind::Hosts => (t("sidebar.hosts", "Hosts"), self.hosts_open),
+            Kind::Requests => (t("sidebar.requests", "Requests"), self.requests_open),
+        };
+        let count = items.len();
+        let toggle = {
+            let this = this.clone();
+            let label = label.clone();
+            move |_: &mut Window, _: &mut App| {
+                let this = this.clone();
+                h_flex()
+                    .gap_1()
+                    .when(!open && count > 0, |row| {
+                        row.child(Tag::secondary().small().child(count.to_string()))
+                    })
+                    .child(
+                        Button::new(SharedString::from(format!("fold-{label}")))
+                            .ghost()
+                            .xsmall()
+                            .icon(if open {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            })
+                            .tooltip(if open {
+                                t("sidebar.fold", "Fold")
+                            } else {
+                                t("sidebar.unfold", "Unfold")
+                            })
+                            .on_click(move |_, _, cx| {
+                                let _ = this.update(cx, |sidebar, cx| {
+                                    match kind {
+                                        Kind::Hosts => sidebar.hosts_open = !sidebar.hosts_open,
+                                        Kind::Requests => {
+                                            sidebar.requests_open = !sidebar.requests_open
+                                        }
+                                    }
+                                    cx.notify();
+                                });
+                            }),
+                    )
+            }
+        };
+        let group = SidebarGroup::new(label).suffix(toggle);
+        if !open {
+            return group.child(SidebarMenu::new());
+        }
+        group.child(if items.is_empty() {
+            let empty = match (kind, self.query.is_empty()) {
+                (_, false) => t("sidebar.noMatch", "Nothing matches"),
+                (Kind::Hosts, true) => t("sidebar.emptyTree", "Nothing here yet"),
+                (Kind::Requests, true) => t("sidebar.noRequests", "No requests yet"),
+            };
+            SidebarMenu::new().child(SidebarMenuItem::new(empty).disable(true))
+        } else {
+            SidebarMenu::new().children(items)
+        })
     }
 
     fn page_link(
@@ -330,8 +428,9 @@ fn select(
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
-        let items = self.items(self.model.read(cx), None, &this, cx);
-        let empty = items.is_empty();
+        let model = self.model.read(cx);
+        let hosts = self.items(model, None, Kind::Hosts, &this, cx);
+        let requests = self.items(model, None, Kind::Requests, &this, cx);
         let workspace = self.workspace.read(cx);
         let route = if workspace.active.is_some() {
             None
@@ -354,7 +453,7 @@ impl Render for Sidebar {
             ),
             self.edited_link(&current, cx),
         ]);
-        let hosts = KitSidebar::new("sidebar")
+        let tree = KitSidebar::new("sidebar")
             .w_full()
             .flex_1()
             .min_h_0()
@@ -372,26 +471,14 @@ impl Render for Sidebar {
                         ),
                 ),
             )
-            .child(
-                SidebarGroup::new(t("sidebar.hosts", "Hosts")).child(if empty {
-                    SidebarMenu::new().child(
-                        SidebarMenuItem::new(if self.query.is_empty() {
-                            t("sidebar.emptyTree", "Nothing here yet")
-                        } else {
-                            t("sidebar.noMatch", "Nothing matches")
-                        })
-                        .disable(true),
-                    )
-                } else {
-                    SidebarMenu::new().children(items)
-                }),
-            );
+            .child(self.section(Kind::Hosts, hosts, &this))
+            .child(self.section(Kind::Requests, requests, &this));
         // The App links stay at the bottom, below the tree however long it is.
         let app = KitSidebar::new("sidebar-app")
             .w_full()
             .h(px(APP_LINKS_HEIGHT))
             .flex_none()
             .child(SidebarGroup::new(t("sidebar.app", "App")).child(footer));
-        v_flex().size_full().child(hosts).child(app)
+        v_flex().size_full().child(tree).child(app)
     }
 }

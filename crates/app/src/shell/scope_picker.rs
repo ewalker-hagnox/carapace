@@ -136,7 +136,8 @@ fn environment_select(model: &AppModel) -> Option<AnyElement> {
                             .icon(IconName::Settings)
                             .on_click(move |_, _, cx| {
                                 Workspace::global(cx).update(cx, |w, cx| {
-                                    w.navigate(Route::Project(manage.clone()), cx)
+                                    w.navigate(Route::Project(manage.clone()), cx);
+                                    w.show_environments = true;
                                 })
                             }),
                     )

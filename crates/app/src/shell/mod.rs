@@ -141,7 +141,21 @@ impl Shell {
         }
         match workspace.route.clone() {
             Route::Home => self.home.clone().into_any_element(),
-            Route::Project(id) => self.project_page(id, cx).into_any_element(),
+            Route::Project(id) => {
+                let page = self.project_page(id.clone(), cx);
+                let show = self
+                    .workspace
+                    .update(cx, |w, _| std::mem::take(&mut w.show_environments));
+                if show {
+                    let layer = self
+                        .model
+                        .read(cx)
+                        .project(&id)
+                        .and_then(|p| p.active_environment_id.clone());
+                    page.update(cx, |p, cx| p.show_layer(layer, cx));
+                }
+                page.into_any_element()
+            }
             Route::Settings => crate::settings::page(window, cx).into_any_element(),
             Route::GlobalVariables => self.global_variables.clone().into_any_element(),
             Route::Keys => self.keys.clone().into_any_element(),

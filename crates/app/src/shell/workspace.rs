@@ -65,6 +65,9 @@ pub struct Workspace {
     pub active: Option<usize>,
     /// Where closing Settings returns to: the route and the tab that were showing.
     before_settings: Option<(Route, Option<usize>)>,
+    /// Set by "Manage environments…": the project page opens on the active environment's
+    /// variables instead of its hosts.
+    pub show_environments: bool,
 }
 
 struct GlobalWorkspace(Entity<Workspace>);
@@ -77,6 +80,7 @@ pub fn init(cx: &mut App) {
         tabs: Vec::new(),
         active: None,
         before_settings: None,
+        show_environments: false,
     });
     cx.set_global(GlobalWorkspace(workspace));
 }

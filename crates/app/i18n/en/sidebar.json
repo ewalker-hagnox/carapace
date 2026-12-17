@@ -35,5 +35,9 @@
     "openFiles": "Browse files"
   },
   "connectionsFailed": "Connections not loaded",
-  "hostsFailed": "Hosts not loaded"
+  "hostsFailed": "Hosts not loaded",
+  "requests": "Requests",
+  "fold": "Fold",
+  "unfold": "Unfold",
+  "noRequests": "No requests yet"
 }

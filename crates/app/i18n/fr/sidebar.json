@@ -35,5 +35,9 @@
     "openFiles": "Parcourir les fichiers"
   },
   "connectionsFailed": "Connexions non chargées",
-  "hostsFailed": "Hôtes non chargés"
+  "hostsFailed": "Hôtes non chargés",
+  "requests": "Requêtes",
+  "fold": "Replier",
+  "unfold": "Déplier",
+  "noRequests": "Aucune requête"
 }

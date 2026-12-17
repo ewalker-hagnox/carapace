@@ -35,5 +35,9 @@
     "openFiles": "浏览文件"
   },
   "connectionsFailed": "连接未加载",
-  "hostsFailed": "主机未加载"
+  "hostsFailed": "主机未加载",
+  "requests": "请求",
+  "fold": "折叠",
+  "unfold": "展开",
+  "noRequests": "还没有请求"
 }
