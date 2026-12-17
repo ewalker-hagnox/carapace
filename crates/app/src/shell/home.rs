@@ -126,6 +126,7 @@ pub fn placeholder(route: &Route) -> impl IntoElement {
         Route::Keys => t("sidebar.keys", "SSH keys"),
         Route::GlobalVariables => t("sidebar.globalVariables", "Global variables"),
         Route::Settings => t("sidebar.settings", "Settings"),
+        Route::EditedFiles => t("shell.pages.editedFiles", "Edited files"),
         Route::Home | Route::Project(_) => t("shell.home", "Home"),
     };
     div().size_full().child(

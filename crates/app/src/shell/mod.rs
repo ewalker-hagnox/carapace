@@ -62,6 +62,7 @@ pub struct Shell {
     title_bar: Entity<title_bar::AppTitleBar>,
     home: Entity<home::HomePage>,
     global_variables: Entity<crate::manage::GlobalVariablesPage>,
+    edited_files: Entity<crate::external::EditedFilesPage>,
     project: Option<Entity<crate::manage::ProjectPage>>,
 }
 
@@ -81,6 +82,7 @@ impl Shell {
             title_bar: cx.new(|cx| title_bar::AppTitleBar::new(window, cx)),
             home: cx.new(home::HomePage::new),
             global_variables: cx.new(|cx| crate::manage::GlobalVariablesPage::new(window, cx)),
+            edited_files: cx.new(crate::external::EditedFilesPage::new),
             project: None,
             model,
             workspace,
@@ -106,12 +108,10 @@ impl Shell {
         });
     }
 
-    fn close_tab(&mut self, _: &CloseTab, _: &mut Window, cx: &mut Context<Self>) {
-        self.workspace.update(cx, |w, cx| {
-            if let Some(active) = w.active {
-                w.close(active, cx);
-            }
-        });
+    fn close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(active) = self.workspace.read(cx).active {
+            crate::editor::close_tab(&self.workspace, active, window, cx);
+        }
     }
 
     fn focus_filter(&mut self, _: &FocusFilter, window: &mut Window, cx: &mut Context<Self>) {
@@ -128,6 +128,7 @@ impl Shell {
             Route::Project(id) => self.project_page(id, cx).into_any_element(),
             Route::Settings => crate::settings::page(window, cx).into_any_element(),
             Route::GlobalVariables => self.global_variables.clone().into_any_element(),
+            Route::EditedFiles => self.edited_files.clone().into_any_element(),
             route @ Route::Keys => home::placeholder(&route).into_any_element(),
         }
     }

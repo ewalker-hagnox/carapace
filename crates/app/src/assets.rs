@@ -11,6 +11,7 @@ icon_assets!(
     [
         Construction,
         Download,
+        FilePen,
         FileQuestionMark,
         FolderKanban,
         FolderOpen,

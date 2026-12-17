@@ -6,6 +6,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use carapace_core::config::{self, ConfigStore};
+use carapace_core::external::{self, ExternalEdits, Launcher, OsLauncher};
 use carapace_core::secrets::SecretStore;
 use carapace_core::sftp::SftpManager;
 use carapace_core::ssh::{SshManager, Target};
@@ -24,6 +25,7 @@ pub struct Backend {
     pub terminals: Arc<TerminalManager>,
     pub sftp: Arc<SftpManager>,
     pub transfers: Arc<TransferManager>,
+    pub edits: ExternalEdits,
 }
 
 /// Hands transfer jobs the SFTP channel of a live connection. Jobs outlive the call that
@@ -40,6 +42,36 @@ impl Connections for AppConnections {
 }
 
 impl Global for Backend {}
+
+/// External edits over `home`, opening copies with the app the settings name at each launch.
+fn external_edits(
+    home: &std::path::Path,
+    store: &Arc<ConfigStore>,
+    ssh: &Arc<SshManager>,
+    sftp: &Arc<SftpManager>,
+    launcher: Arc<dyn Launcher>,
+) -> ExternalEdits {
+    let settings = store.clone();
+    let edits = ExternalEdits::new(
+        home,
+        Arc::new(AppConnections {
+            ssh: ssh.clone(),
+            sftp: sftp.clone(),
+        }),
+        launcher,
+        Arc::new(move || {
+            let cfg = settings.external_editor().ok().flatten();
+            external::setting::opener_of(cfg.as_ref())
+        }),
+    );
+    let known = store.snapshot().ok();
+    edits.retain_known_hosts(|host, env| {
+        known
+            .as_ref()
+            .is_some_and(|c| external::setting::known_host(c, host, env))
+    });
+    edits
+}
 
 impl Backend {
     pub fn start() -> Result<Self, String> {
@@ -74,6 +106,10 @@ impl Backend {
             }),
             Arc::new(|_| {}),
         ));
+        // The watchers of recovered copies start on the core runtime.
+        let _guard = runtime.enter();
+        let edits = external_edits(&home, &store, &ssh, &sftp, Arc::new(OsLauncher));
+        drop(_guard);
 
         Ok(Self {
             runtime,
@@ -83,6 +119,7 @@ impl Backend {
             terminals: Arc::new(TerminalManager::default()),
             sftp,
             transfers,
+            edits,
         })
     }
 
@@ -91,20 +128,26 @@ impl Backend {
     pub fn for_tests(
         home: std::path::PathBuf,
     ) -> (Self, Arc<carapace_core::secrets::MemoryBackend>) {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .expect("tokio runtime");
+        let runtime = Self::test_runtime();
         let (secrets, memory) = carapace_core::secrets::MemoryBackend::store();
-        let store = Arc::new(ConfigStore::new(home.clone()));
         let _guard = runtime.enter();
-        let ssh = Arc::new(SshManager::new(
-            &home,
-            secrets.clone(),
-            Arc::new(|_: &Target| true),
-        ));
+        let ssh = SshManager::new(&home, secrets.clone(), Arc::new(|_: &Target| true));
         drop(_guard);
+        let backend = Self::for_tests_with(home, runtime, secrets, ssh, Arc::new(NoLauncher));
+        (backend, memory)
+    }
+
+    /// A test backend on `runtime` around `ssh` (one connected to a test server, say).
+    #[cfg(test)]
+    pub fn for_tests_with(
+        home: std::path::PathBuf,
+        runtime: Runtime,
+        secrets: SecretStore,
+        ssh: SshManager,
+        launcher: Arc<dyn Launcher>,
+    ) -> Self {
+        let store = Arc::new(ConfigStore::new(home.clone()));
+        let ssh = Arc::new(ssh);
         let sftp = Arc::new(SftpManager::default());
         let transfers = Arc::new(TransferManager::with_observer(
             Arc::new(AppConnections {
@@ -113,7 +156,10 @@ impl Backend {
             }),
             Arc::new(|_| {}),
         ));
-        let backend = Self {
+        let _guard = runtime.enter();
+        let edits = external_edits(&home, &store, &ssh, &sftp, launcher);
+        drop(_guard);
+        Self {
             runtime,
             store,
             secrets,
@@ -121,15 +167,32 @@ impl Backend {
             terminals: Arc::new(TerminalManager::default()),
             sftp,
             transfers,
-        };
-        (backend, memory)
+            edits,
+        }
+    }
+
+    /// A multi-threaded runtime for a test backend.
+    #[cfg(test)]
+    pub fn test_runtime() -> Runtime {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("tokio runtime")
+    }
+
+    /// Runs `future` to its end on the core runtime, for test setup.
+    #[cfg(test)]
+    pub fn block_on<T>(&self, future: impl Future<Output = T>) -> T {
+        self.runtime.block_on(future)
     }
 
     /// Runs `future` on the core runtime. `None` when the runtime dropped it (app quitting).
-    pub fn spawn<T: Send + 'static>(
-        &self,
-        future: impl Future<Output = T> + Send + 'static,
-    ) -> impl Future<Output = Option<T>> + 'static {
+    pub fn spawn<T, F>(&self, future: F) -> impl Future<Output = Option<T>> + use<T, F>
+    where
+        T: Send + 'static,
+        F: Future<Output = T> + Send + 'static,
+    {
         let (tx, rx) = oneshot::channel();
         self.runtime.spawn(async move {
             let _ = tx.send(future.await);
@@ -138,15 +201,35 @@ impl Backend {
     }
 
     /// Runs blocking work (file and keychain I/O) off the UI thread.
-    pub fn blocking<T: Send + 'static>(
-        &self,
-        work: impl FnOnce() -> T + Send + 'static,
-    ) -> impl Future<Output = Option<T>> + 'static {
+    pub fn blocking<T, F>(&self, work: F) -> impl Future<Output = Option<T>> + use<T, F>
+    where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static,
+    {
         let (tx, rx) = oneshot::channel();
         self.runtime.spawn_blocking(move || {
             let _ = tx.send(work());
         });
         async move { rx.await.ok() }
+    }
+}
+
+/// Opens nothing: tests never start an editor app.
+#[cfg(test)]
+pub struct NoLauncher;
+
+#[cfg(test)]
+impl Launcher for NoLauncher {
+    fn open(
+        &self,
+        _: &std::path::Path,
+        _: &external::Opener,
+    ) -> Result<(), external::EditError> {
+        Ok(())
+    }
+
+    fn reveal(&self, _: &std::path::Path) -> Result<(), external::EditError> {
+        Ok(())
     }
 }
 

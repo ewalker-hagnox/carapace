@@ -19,6 +19,7 @@ pub enum Route {
     GlobalVariables,
     Keys,
     Settings,
+    EditedFiles,
 }
 
 /// What the tab strip shows for a tab.
