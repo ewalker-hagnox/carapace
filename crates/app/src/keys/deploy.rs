@@ -251,7 +251,7 @@ async fn deploy_to(
         ))
     });
     let Ok(Some((connecting, label, host))) = connecting else {
-        let _ = cx.update(|cx| {
+        cx.update(|cx| {
             notify(
                 Notification::error(t("keys.actions.hostGone", "The host no longer exists."))
                     .title(failed()),
