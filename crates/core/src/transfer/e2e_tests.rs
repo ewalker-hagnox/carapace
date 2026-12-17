@@ -29,7 +29,7 @@ fn enabled() -> bool {
 }
 
 fn key_path() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../e2e/.work/id_ed25519");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../e2e/.work/id_ed25519");
     assert!(path.exists(), "missing {path:?}, run setup.mjs up");
     localfs::display(&fs::canonicalize(path).unwrap()).unwrap()
 }

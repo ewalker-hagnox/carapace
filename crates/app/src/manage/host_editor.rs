@@ -1,6 +1,9 @@
 //! The host editor, in a workspace tab: name, address, user, authentication and the collection
 //! it sits in. Password and passphrase fields only take a secret variable reference (or nothing,
 //! to be asked when connecting); the values themselves live in the keychain.
+//!
+//! The key path can be picked from the registered keys or a file picker, and "Test connection"
+//! runs the form as typed (see `host_test`) without saving it.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -8,22 +11,31 @@ use carapace_core::config::model::AuthMethod;
 use carapace_core::config::{HostInput, Node};
 use carapace_core::edit;
 use carapace_core::error::CommandError;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use carapace_core::host_test::Draft;
+use gpui_kit::StatefulInteractiveElement as _;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::form::{Field, field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::notification::Notification;
 use gpui_kit::component::radio::{Radio, RadioGroup};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::select::{Select, SelectItem, SelectState};
 use gpui_kit::component::{ActiveTheme as _, IndexPath, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _, WindowExt as _};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Task, Window, div,
     prelude::FluentBuilder as _,
 };
 
-use super::{name_taken, not_saved, validate};
+use super::host_test::{self, TestState, TestView};
+use super::{name_taken, not_saved, notify_error, validate};
 use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
+use crate::keys::KeyStore;
 use crate::model::AppModel;
 use crate::shell::workspace::{TabInfo, TabItem, Workspace};
 use crate::ui::DotStatus;
@@ -211,6 +223,12 @@ pub struct HostEditor {
     error: Option<SharedString>,
     saving: bool,
     save_task: Task<()>,
+    test: Option<TestView>,
+    /// The running test; dropping it cancels the test.
+    test_task: Task<()>,
+    /// A path picked with the file picker that may need registering; cleared by any other edit.
+    browsed: Option<String>,
+    keys: Entity<KeyStore>,
     _watch: Vec<Subscription>,
 }
 
@@ -302,11 +320,25 @@ impl HostEditor {
             cx.subscribe(input, |this: &mut Self, _, event: &InputEvent, cx| {
                 if let InputEvent::Change = event {
                     this.conflict = false;
+                    this.reset_test();
                     cx.notify();
                 }
             })
         })
-        .collect();
+        .collect::<Vec<_>>();
+        let mut watch = watch;
+        watch.push(cx.subscribe(
+            &key_path,
+            |this: &mut Self, input, event: &InputEvent, cx| {
+                if let InputEvent::Change = event
+                    && this.browsed.as_deref() != Some(&input.read(cx).value())
+                {
+                    this.browsed = None;
+                }
+            },
+        ));
+        let keys = KeyStore::global(cx);
+        watch.push(cx.observe(&keys, |_, _, cx| cx.notify()));
         Self {
             title: host.as_ref().map_or_else(
                 || t("projectTree.actions.newHost", "New host"),
@@ -330,8 +362,208 @@ impl HostEditor {
             error: None,
             saving: false,
             save_task: Task::ready(()),
+            test: None,
+            test_task: Task::ready(()),
+            browsed: None,
+            keys,
             _watch: watch,
         }
+    }
+
+    fn reset_test(&mut self) {
+        self.test_task = Task::ready(());
+        self.test = None;
+    }
+
+    fn testing(&self) -> bool {
+        self.test
+            .as_ref()
+            .is_some_and(|v| v.state == TestState::Testing)
+    }
+
+    /// Why the form cannot be tested yet; `None` when it can.
+    fn test_blocker(&self, cx: &App) -> Option<SharedString> {
+        if let Some(p) = &self.project_id
+            && AppModel::global(cx).read(cx).project(p).is_none()
+        {
+            return Some(t(
+                "projectTree.hostDialog.blocker.projectGone",
+                "This project no longer exists.",
+            ));
+        }
+        let e = self.draft(cx).check();
+        if e.hostname.is_some() || e.port.is_some() || e.username.is_some() || e.key_path.is_some()
+        {
+            return Some(t(
+                "projectTree.hostDialog.blocker.invalid",
+                "Fix the highlighted fields to test the connection.",
+            ));
+        }
+        None
+    }
+
+    fn toggle_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.testing() {
+            self.test_task = Task::ready(());
+            self.test = Some(host_test::cancelled_view());
+            cx.notify();
+            return;
+        }
+        if self.test_blocker(cx).is_some() {
+            self.tried = true;
+            cx.notify();
+            return;
+        }
+        let mut input = self.draft(cx).to_input();
+        if input.name.is_empty() {
+            // The name is not part of a connection; the core still requires one.
+            input.name = "test".into();
+        }
+        let model = AppModel::global(cx);
+        let environment = self
+            .project_id
+            .as_deref()
+            .and_then(|p| model.read(cx).project(p))
+            .and_then(|p| {
+                let id = p.active_environment_id.clone()?;
+                let name = p.environment(&id)?.name.clone();
+                Some((id, name))
+            });
+        let draft = Draft {
+            host: input,
+            project_id: self.project_id.clone(),
+            host_id: self.host_id.clone(),
+            environment_id: environment.as_ref().map(|e| e.0.clone()),
+        };
+        let env_name = environment.map(|e| e.1);
+        self.test = Some(host_test::testing_view(""));
+        cx.notify();
+        self.test_task = cx.spawn_in(window, async move |this, cx| {
+            let view = match host_test::plan(&draft, cx).await {
+                Err(e) => host_test::failure_view(
+                    &e,
+                    host_test::origin(&draft.host.auth, false),
+                    &draft.host.auth,
+                    &host_test::Planned::default(),
+                ),
+                Ok(planned) => {
+                    let _ = this.update(cx, |e, cx| {
+                        e.test = Some(host_test::testing_view(&planned.address));
+                        cx.notify();
+                    });
+                    host_test::run(draft, planned, env_name, cx).await
+                }
+            };
+            let _ = this.update(cx, |e, cx| {
+                e.test = Some(view);
+                cx.notify();
+            });
+        });
+    }
+
+    /// Asks first when the field holds a template; `then` runs once the path is set.
+    fn set_key_path(
+        &mut self,
+        path: String,
+        browsed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = self.key_path.read(cx).value().to_string();
+        let refs = template_refs(&current);
+        let this = cx.entity().downgrade();
+        let apply = move |window: &mut Window, cx: &mut App| {
+            let path = path.clone();
+            let _ = this.update(cx, |e, cx| {
+                e.key_path
+                    .update(cx, |i, cx| i.set_value(path.clone(), window, cx));
+                e.browsed = browsed.then_some(path);
+                e.reset_test();
+                cx.notify();
+            });
+        };
+        if refs.is_empty() {
+            apply(window, cx);
+            return;
+        }
+        let content: SharedString = tf(
+            "projectTree.hostDialog.replace.content",
+            "Key path uses {refs}. Replace it with this file? The host will no longer follow the variable.",
+            &[("refs", &refs.join(", "))],
+        );
+        let apply = std::rc::Rc::new(apply);
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let apply = apply.clone();
+            alert
+                .title(t(
+                    "projectTree.hostDialog.replace.label",
+                    "Replace the template?",
+                ))
+                .description(content.clone())
+                .show_cancel(true)
+                .cancel_text(t("projectTree.hostDialog.replace.no", "Keep template"))
+                .ok_text(t("projectTree.hostDialog.replace.yes", "Replace"))
+                .ok_variant(ButtonVariant::Primary)
+                .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
+                    apply(window, cx);
+                    true
+                }))
+        });
+    }
+
+    fn browse_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pick = crate::keys::picker::pick(false, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let picked = pick.await;
+            let _ = this.update_in(cx, |e, window, cx| match picked {
+                Ok(Some(path)) => e.set_key_path(path, true, window, cx),
+                Ok(None) => {}
+                Err(err) => notify_error(
+                    t(
+                        "projectTree.hostDialog.pickerFailed",
+                        "File picker not opened",
+                    ),
+                    &err,
+                    cx,
+                ),
+            });
+        })
+        .detach();
+    }
+
+    /// The picked file, when it is not a registered key yet.
+    fn unregistered(&self, cx: &App) -> Option<String> {
+        let path = self.browsed.clone()?;
+        let store = self.keys.read(cx);
+        let known = store
+            .keys
+            .iter()
+            .any(|k| crate::keys::same_path(&k.key.path, &path));
+        (store.loaded && !known && self.key_path.read(cx).value() == path).then_some(path)
+    }
+
+    fn register_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.browsed.clone() else {
+            return;
+        };
+        let this = cx.entity().downgrade();
+        crate::keys::import::open(
+            t("projectTree.hostDialog.importKey", "Import key"),
+            Some(path),
+            Some(Box::new(move |key, cx| {
+                let _ = this.update(cx, |e, cx| {
+                    e.browsed = None;
+                    cx.notify();
+                });
+                if let Some(window) = cx.active_window() {
+                    let note = Notification::success(key.key.name.clone())
+                        .title(t("projectTree.hostDialog.keyRegistered", "Key registered"));
+                    let _ = window.update(cx, |_, window, cx| window.push_notification(note, cx));
+                }
+            })),
+            window,
+            cx,
+        );
     }
 
     fn draft(&self, cx: &App) -> HostDraft {
@@ -529,12 +761,7 @@ impl Render for HostEditor {
                 )),
             ),
             AuthKind::Key => form
-                .child(labelled(
-                    t("projectTree.hostDialog.fields.keyPath", "Key path"),
-                    &self.key_path,
-                    errors.key_path,
-                    show,
-                ))
+                .child(self.key_path_field(errors.key_path, show, cx))
                 .child(
                     labelled(
                         t("projectTree.hostDialog.fields.passphrase", "Passphrase"),
@@ -554,6 +781,7 @@ impl Render for HostEditor {
                 .label(t("manage.hostEditor.location", "Location"))
                 .child(Select::new(&self.location)),
         );
+        let test = self.test_section(cx);
         div()
             .id("host-editor")
             .size_full()
@@ -570,6 +798,7 @@ impl Render for HostEditor {
                         &[("example", "${host}"), ("escape", "$$"), ("dollar", "$")],
                     )))
                     .child(form)
+                    .child(test)
                     .when_some(self.error.clone(), |d, e| {
                         d.child(
                             div()
@@ -602,6 +831,178 @@ impl Render for HostEditor {
                             ),
                     ),
             )
+    }
+}
+
+/// The `${name}` references in a template, as typed.
+fn template_refs(value: &str) -> Vec<String> {
+    let mut refs = Vec::new();
+    let mut rest = value;
+    while let Some(at) = rest.find("${") {
+        if rest[..at].ends_with('$') {
+            rest = &rest[at + 2..];
+            continue;
+        }
+        let Some(end) = rest[at..].find('}') else {
+            break;
+        };
+        refs.push(rest[at..at + end + 1].to_owned());
+        rest = &rest[at + end + 1..];
+    }
+    refs
+}
+
+impl HostEditor {
+    fn key_path_field(
+        &self,
+        error: Option<SharedString>,
+        show: bool,
+        cx: &mut Context<Self>,
+    ) -> Field {
+        let this = cx.entity().downgrade();
+        let keys: Vec<(String, String)> = self
+            .keys
+            .read(cx)
+            .keys
+            .iter()
+            .map(|k| (k.key.name.clone(), k.key.path.clone()))
+            .collect();
+        let pick_hint = if keys.is_empty() {
+            t("projectTree.hostDialog.noKeys", "No registered keys yet")
+        } else {
+            t("projectTree.hostDialog.pickKey", "Pick a registered key")
+        };
+        let (menu_this, browse_this, register_this) = (this.clone(), this.clone(), this);
+        let picker = Button::new("host-key-pick")
+            .ghost()
+            .xsmall()
+            .icon(IconName::KeyRound)
+            .tooltip(pick_hint)
+            .dropdown_menu(move |mut menu, _, _| {
+                if keys.is_empty() {
+                    menu = menu.item(
+                        PopupMenuItem::new(t(
+                            "projectTree.hostDialog.noKeysList",
+                            "No registered keys. Add one in SSH keys.",
+                        ))
+                        .disabled(true),
+                    );
+                }
+                for (name, path) in &keys {
+                    let (path, this) = (path.clone(), menu_this.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new(format!("{name}  ·  {path}"))
+                            .icon(IconName::KeyRound)
+                            .on_click(move |_, window, cx| {
+                                let _ = this.update(cx, |e, cx| {
+                                    e.set_key_path(path.clone(), false, window, cx)
+                                });
+                            }),
+                    );
+                }
+                menu
+            });
+        let browse = Button::new("host-key-browse")
+            .ghost()
+            .xsmall()
+            .icon(IconName::FolderOpen)
+            .tooltip(t("projectTree.hostDialog.browseKey", "Choose a key file"))
+            .on_click(move |_, window, cx| {
+                let _ = browse_this.update(cx, |e, cx| e.browse_key(window, cx));
+            });
+        let mut f = field()
+            .label(t("projectTree.hostDialog.fields.keyPath", "Key path"))
+            .child(Input::new(&self.key_path).suffix(h_flex().gap_1().child(picker).child(browse)));
+        if self.unregistered(cx).is_some() {
+            f = f.description_fn(move |_, _| {
+                let this = register_this.clone();
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(t(
+                        "projectTree.hostDialog.notRegistered",
+                        "Not in SSH keys. Register it to remember its passphrase and deploy it.",
+                    ))
+                    .child(
+                        Button::new("host-key-register")
+                            .link()
+                            .xsmall()
+                            .label(t("projectTree.hostDialog.register", "Register this key"))
+                            .on_click(move |_, window, cx| {
+                                let _ = this.update(cx, |e, cx| e.register_key(window, cx));
+                            }),
+                    )
+            });
+        }
+        match error {
+            Some(e) if show => f.error(e),
+            _ => f,
+        }
+    }
+
+    fn test_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let (muted, danger, success) = (theme.muted_foreground, theme.danger, theme.success);
+        let testing = self.testing();
+        let blocker = self.test_blocker(cx);
+        let this = cx.entity().downgrade();
+        let button = Button::new("host-test")
+            .small()
+            .icon(if testing {
+                IconName::X
+            } else {
+                IconName::PlugZap
+            })
+            .label(if testing {
+                t("projectTree.hostDialog.cancelTest", "Cancel test")
+            } else {
+                t("projectTree.hostDialog.test", "Test connection")
+            })
+            .disabled(!testing && blocker.is_some())
+            .on_click(move |_, window, cx| {
+                let _ = this.update(cx, |e, cx| e.toggle_test(window, cx));
+            });
+        let result = self.test.clone().map(|view| {
+            let (icon, color) = match view.state {
+                TestState::Testing => (IconName::Loader, muted),
+                TestState::Success => (IconName::CircleCheck, success),
+                TestState::Failure => (IconName::CircleX, danger),
+                TestState::Cancelled => (IconName::X, muted),
+            };
+            let spoken = if view.detail.is_empty() {
+                view.title.to_string()
+            } else {
+                format!("{} {}", view.title, view.detail)
+            };
+            h_flex()
+                .id("host-test-result")
+                .role(gpui_kit::Role::Status)
+                .aria_label(spoken)
+                .gap_2()
+                .items_start()
+                .child(Icon::new(icon).small().text_color(color))
+                .child(
+                    v_flex()
+                        .gap_0p5()
+                        .min_w_0()
+                        .child(div().text_sm().font_semibold().child(view.title))
+                        .when(!view.detail.is_empty(), |d| {
+                            d.child(div().text_sm().text_color(muted).child(view.detail))
+                        }),
+                )
+        });
+        v_flex()
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_3()
+                    .items_center()
+                    .child(button)
+                    .when_some(blocker.filter(|_| !testing), |d, b| {
+                        d.child(div().text_sm().text_color(muted).child(b))
+                    }),
+            )
+            .children(result)
     }
 }
 
@@ -716,5 +1117,76 @@ mod tests {
         let e = d.check();
         assert!(e.name.is_some() && e.hostname.is_some());
         assert!(e.port.is_some() && e.username.is_some());
+    }
+
+    mod ui {
+        use std::time::Duration;
+
+        use gpui_kit::{TestAppContext, VisualTestContext};
+
+        use super::*;
+        use crate::backend::Backend;
+
+        fn wait(cx: &mut VisualTestContext, done: impl Fn(&mut VisualTestContext) -> bool) {
+            for _ in 0..1500 {
+                cx.run_until_parked();
+                if done(cx) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("timed out");
+        }
+
+        #[gpui_kit::test]
+        fn testing_a_closed_port_reports_it_without_saving(cx: &mut TestAppContext) {
+            cx.executor().allow_parking();
+            let dir = tempfile::tempdir().unwrap();
+            let (backend, _) = Backend::for_tests(dir.path().to_path_buf());
+            cx.update(|cx| {
+                gpui_kit::init(cx);
+                cx.set_global(backend);
+                crate::model::init(cx);
+            });
+            let port = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            let (editor, cx) = cx.add_window_view(|window, cx| {
+                HostEditor::new("tab".into(), None, None, None, window, cx)
+            });
+            cx.update(|window, cx| {
+                editor.update(cx, |e, cx| {
+                    for (input, value) in [
+                        (&e.hostname, "127.0.0.1".to_owned()),
+                        (&e.port, port.to_string()),
+                        (&e.username, "admin".to_owned()),
+                    ] {
+                        input.update(cx, |i, cx| i.set_value(value, window, cx));
+                    }
+                    e.auth = AuthKind::Agent;
+                    assert_eq!(e.test_blocker(cx), None);
+                    e.toggle_test(window, cx);
+                    assert!(e.testing());
+                })
+            });
+            wait(cx, |cx| editor.read_with(cx, |e, _| !e.testing()));
+            editor.read_with(cx, |e, _| {
+                let view = e.test.clone().unwrap();
+                assert_eq!(view.state, TestState::Failure);
+                assert_eq!(view.code, Some("network"));
+                assert_eq!(
+                    view.title,
+                    "Could not reach 127.0.0.1:".to_owned() + &port.to_string()
+                );
+            });
+            let data = dir.path().join("data.json");
+            assert!(
+                !std::fs::read_to_string(data)
+                    .unwrap_or_default()
+                    .contains("admin")
+            );
+        }
     }
 }

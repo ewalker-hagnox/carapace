@@ -83,6 +83,26 @@ fn mono(text: impl Into<SharedString>, cx: &App) -> AnyElement {
 
 /// Unknown host key: `true` only when the user picks "Accept and connect".
 pub fn ask_host_key(question: HostKeyQuestion, window: &mut Window, cx: &mut App) -> Pending<bool> {
+    let accept = t("hostKeyDialog.unknown.acceptConnect", "Accept and connect");
+    ask_host_key_to(question, accept, window, cx)
+}
+
+/// [`ask_host_key`] for a connection test: "Accept and test".
+pub fn ask_test_host_key(
+    question: HostKeyQuestion,
+    window: &mut Window,
+    cx: &mut App,
+) -> Pending<bool> {
+    let accept = t("hostKeyDialog.unknown.acceptTest", "Accept and test");
+    ask_host_key_to(question, accept, window, cx)
+}
+
+fn ask_host_key_to(
+    question: HostKeyQuestion,
+    accept_label: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) -> Pending<bool> {
     let (answer, rx) = answer_channel();
     let dialog = window.open_dialog(cx, move |dialog, _, cx| {
         let host = format!("{}:{}", question.hostname, question.port);
@@ -130,7 +150,7 @@ pub fn ask_host_key(question: HostKeyQuestion, window: &mut Window, cx: &mut App
                     .child(
                         Button::new("host-key-accept")
                             .primary()
-                            .label(t("hostKeyDialog.unknown.acceptConnect", "Accept and connect"))
+                            .label(accept_label.clone())
                             .on_click(move |_, window, cx| {
                                 settle(&accept, true);
                                 window.close_dialog(cx);
@@ -231,6 +251,26 @@ pub fn ask_secret(
     window: &mut Window,
     cx: &mut App,
 ) -> Pending<Option<Credential>> {
+    secret_dialog(prompt, subject, false, window, cx)
+}
+
+/// [`ask_secret`] for a connection test: the value is used once and never remembered.
+pub fn ask_test_secret(
+    prompt: SecretPrompt,
+    subject: String,
+    window: &mut Window,
+    cx: &mut App,
+) -> Pending<Option<Credential>> {
+    secret_dialog(prompt, subject, true, window, cx)
+}
+
+fn secret_dialog(
+    prompt: SecretPrompt,
+    subject: String,
+    for_test: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Pending<Option<Credential>> {
     let (answer, rx) = answer_channel();
     let input = cx.new(|cx| InputState::new(window, cx).masked(true));
     let remember = Rc::new(Cell::new(false));
@@ -255,7 +295,7 @@ pub fn ask_secret(
                 &answer,
                 Some(Credential {
                     secret,
-                    remember: remember.get(),
+                    remember: !for_test && remember.get(),
                 }),
             );
             true
@@ -295,7 +335,16 @@ pub fn ask_secret(
                                 div().text_sm().text_color(cx.theme().danger).child(message)
                             })),
                     )
-                    .child(
+                    .child(if for_test {
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(t(
+                                "credentialDialog.testNote",
+                                "Used for this test only. It is not saved.",
+                            ))
+                            .into_any_element()
+                    } else {
                         Checkbox::new("credential-remember")
                             .label(t(
                                 "credentialDialog.remember",
@@ -305,8 +354,9 @@ pub fn ask_secret(
                             .on_click(move |checked, window, _| {
                                 toggle.set(*checked);
                                 window.refresh();
-                            }),
-                    ),
+                            })
+                            .into_any_element()
+                    }),
             )
             .footer(
                 DialogFooter::new()
@@ -319,7 +369,11 @@ pub fn ask_secret(
                         DialogAction::new().child(
                             Button::new("credential-submit")
                                 .primary()
-                                .label(t("credentialDialog.connect", "Connect")),
+                                .label(if for_test {
+                                    t("credentialDialog.test", "Test")
+                                } else {
+                                    t("credentialDialog.connect", "Connect")
+                                }),
                         ),
                     ),
             )

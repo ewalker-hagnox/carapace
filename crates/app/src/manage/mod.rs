@@ -9,8 +9,9 @@
 
 mod confirm;
 pub mod environments;
-mod form_dialog;
+pub mod form_dialog;
 mod host_editor;
+mod host_test;
 pub(crate) mod name_dialog;
 mod project_page;
 pub mod validate;

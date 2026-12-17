@@ -25,7 +25,7 @@ fn enabled() -> bool {
 }
 
 fn e2e_key() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../e2e/.work/id_ed25519");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../e2e/.work/id_ed25519");
     assert!(path.exists(), "missing {path:?}, run setup.mjs up");
     crate::fsutil::canonical(&path)
         .unwrap()

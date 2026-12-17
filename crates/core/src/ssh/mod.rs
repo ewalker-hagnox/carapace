@@ -12,7 +12,7 @@ pub use error::SshError;
 #[cfg(test)]
 pub use manager::MAX_EXTRAS;
 pub use manager::{
-    ChannelError, ConnectEvent, ConnectState, Connected, ConnectionInfo, Credential, Emit,
-    HostIdentity, HostTestResult, IsCurrent, Lease, RegisteredKey, SessionEnd, SessionRef,
-    SshManager, Target, TargetAuth, TestTicket, connection_id, split_connection_id,
+    AuthKind, ChannelError, ConnectEvent, ConnectState, Connected, ConnectionInfo, Credential,
+    Emit, HostIdentity, HostTestResult, IsCurrent, Lease, RegisteredKey, SecretSource, SessionEnd,
+    SessionRef, SshManager, Target, TargetAuth, TestTicket, connection_id, split_connection_id,
 };

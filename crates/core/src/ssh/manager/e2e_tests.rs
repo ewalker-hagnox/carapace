@@ -20,7 +20,7 @@ fn enabled() -> bool {
 }
 
 fn e2e_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../e2e")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../e2e")
 }
 
 fn key_path(name: &str) -> String {

@@ -7,6 +7,7 @@ mod connect;
 mod files;
 mod http;
 mod i18n;
+mod keys;
 mod manage;
 mod model;
 mod settings;
