@@ -89,7 +89,10 @@ jobs:
       # trusted comment names the version: the app refuses a signature that does not.
       - name: Sign and write the update manifest
         env:
-          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          # The minisign secret key of the Tauri releases (base64 of the encrypted key file) and
+          # its password: the same key, so 0.3.0 and the new builds trust one public key.
+          MINISIGN_SECRET_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           CARAPACE_UPDATE_PUBKEY: ${{ vars.CARAPACE_UPDATE_PUBKEY }}
           BASE: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}
         shell: bash
@@ -105,7 +108,9 @@ jobs:
             file=carapace-$name
             [ -f "out/$file" ] || file=$file.exe
             [ -f "out/$file" ] || { echo "no binary for $name"; continue; }
-            minisign -S -s "$key" -m "out/$file" -t "version:$version file:$file"
+            # minisign reads the password from stdin when it is not a terminal.
+            printf '%s\n' "$MINISIGN_PASSWORD" |
+              minisign -S -s "$key" -m "out/$file" -t "version:$version file:$file"
             # A release its own installs would refuse fails here rather than after publishing.
             minisign -V -p pub.key -m "out/$file"
             case $name in

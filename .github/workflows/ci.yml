@@ -40,5 +40,5 @@ jobs:
           # Keep the compiled dependencies even when a test fails, so the next run starts warm.
           cache-on-failure: true
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
