@@ -12,7 +12,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::connect::{self, Connections};
@@ -176,8 +177,9 @@ fn card(host: &Host, cx: &App) -> AnyElement {
     }
 }
 
+/// Home also offers a new request; a project's page has it on its Requests tab.
 fn add_buttons(project: Option<String>) -> impl IntoElement {
-    let collection = project.clone();
+    let (home, collection) = (project.is_none(), project.clone());
     h_flex()
         .gap_2()
         .child(
@@ -188,6 +190,15 @@ fn add_buttons(project: Option<String>) -> impl IntoElement {
                 .label(t("projectTree.actions.newHost", "New host"))
                 .on_click(move |_, window, cx| manage::new_host(project.clone(), None, window, cx)),
         )
+        .when(home, |row| {
+            row.child(
+                Button::new("home-new-request")
+                    .small()
+                    .icon(IconName::Globe)
+                    .label(t("requests.new", "New request"))
+                    .on_click(|_, window, cx| crate::http::new_request(None, None, window, cx)),
+            )
+        })
         .child(
             Button::new("home-new-collection")
                 .small()
@@ -279,13 +290,33 @@ impl Render for HomePage {
             .filter(|n| n.project_id() == project.as_deref())
             .filter(|n| matches!(n, Node::Collection(_)))
             .count();
-        if hosts.is_empty() && collection_count == 0 {
-            return EmptyState::new(t("dashboard.stats.noHosts", "No hosts yet"))
+        // Projects list their requests in their own tab; Home shows them under its hosts.
+        let home_requests = project.is_none()
+            && model
+                .config
+                .iter()
+                .flat_map(|c| c.nodes.iter())
+                .any(|n| matches!(n, Node::Request(_)) && n.project_id().is_none());
+        if hosts.is_empty() && collection_count == 0 && !home_requests {
+            let (title, hint) = match project {
+                None => (
+                    t("welcome.empty.title", "Nothing here yet"),
+                    t(
+                        "home.emptyHint",
+                        "Add a host to connect to it over SSH, or a request to call an HTTP API.",
+                    ),
+                ),
+                Some(_) => (
+                    t("dashboard.stats.noHosts", "No hosts yet"),
+                    t(
+                        "home.emptyHostsHint",
+                        "Add a host to connect to it over SSH.",
+                    ),
+                ),
+            };
+            return EmptyState::new(title)
                 .icon(IconName::Server)
-                .description(t(
-                    "home.emptyHint",
-                    "Add a host from the sidebar to connect to it over SSH.",
-                ))
+                .description(hint)
                 .size_full()
                 .child(add_buttons(project))
                 .into_any_element();
@@ -351,13 +382,6 @@ impl Render for HomePage {
                     .into_any_element(),
             );
         }
-        // Projects list their requests in their own tab; Home shows them under its hosts.
-        let home_requests = project.is_none()
-            && model
-                .config
-                .iter()
-                .flat_map(|c| c.nodes.iter())
-                .any(|n| matches!(n, Node::Request(_)) && n.project_id().is_none());
         if home_requests && self.query.is_empty() && !self.connected_only {
             sections.push(
                 v_flex()
