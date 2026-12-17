@@ -27,7 +27,6 @@
   "pathTooLong": "path is too long",
   "permissionDenied": "permission denied on {path}",
   "renameRoot": "cannot rename /",
-  "required": "{name} is required",
   "retargeted": "{path} now points to another file on the server",
   "sessionRejected": "the host refused to open a session for file transfers",
   "sourceChanged": "the local copy changed during the upload",

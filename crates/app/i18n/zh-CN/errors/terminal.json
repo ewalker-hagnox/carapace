@@ -5,7 +5,6 @@
   "notConnected": "该主机未连接",
   "notFound": "未找到终端",
   "ptyRefused": "该主机拒绝分配终端（pty）",
-  "required": "{name} 为必填项",
   "sessionRejected": "该主机拒绝为终端打开会话",
   "shellRefused": "该主机拒绝启动 shell",
   "size": "cols 必须为 1 到 {cols}，rows 必须为 1 到 {rows}",

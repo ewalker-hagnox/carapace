@@ -6,6 +6,8 @@ use gpui_kit::{App, Global, Window};
 
 use crate::backend::BackendExt;
 
+pub mod palette;
+
 /// The user's choice; `System` follows the window appearance.
 pub struct ThemeChoice(pub Choice);
 
@@ -24,7 +26,7 @@ pub fn init(cx: &mut App) {
 }
 
 pub fn choice(cx: &App) -> Choice {
-    cx.global::<ThemeChoice>().0
+    cx.try_global::<ThemeChoice>().map_or(Choice::System, |c| c.0)
 }
 
 /// Applies the current choice; with `System`, reads the appearance of `window` when given.
@@ -34,6 +36,10 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
         Choice::Light => Theme::change(ThemeMode::Light, window, cx),
         Choice::Dark => Theme::change(ThemeMode::Dark, window, cx),
     }
+    let (set, accent) = crate::settings::try_get(cx).map_or((Default::default(), None), |s| {
+        (s.palette.unwrap_or_default(), s.accent_color.clone())
+    });
+    palette::apply(set, accent.as_deref(), cx);
 }
 
 /// Switches the theme and saves the choice. A failed save keeps the new theme for this run.

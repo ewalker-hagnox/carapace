@@ -27,7 +27,6 @@
   "pathTooLong": "路径过长",
   "permissionDenied": "对 {path} 的权限被拒绝",
   "renameRoot": "无法重命名 /",
-  "required": "{name} 为必填项",
   "retargeted": "{path} 现在指向服务器上的另一个文件",
   "sessionRejected": "该主机拒绝打开用于文件传输的会话",
   "sourceChanged": "上传过程中本地副本已更改",

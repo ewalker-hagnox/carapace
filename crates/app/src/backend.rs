@@ -5,14 +5,17 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use carapace_core::analytics::{self, Analytics};
 use carapace_core::config::{self, ConfigStore};
+use carapace_core::data_transfer::pending::PendingImports;
 use carapace_core::external::{self, ExternalEdits, Launcher, OsLauncher};
 use carapace_core::http::HttpState;
 use carapace_core::secrets::SecretStore;
 use carapace_core::sftp::SftpManager;
 use carapace_core::ssh::{SshManager, Target};
 use carapace_core::terminal::TerminalManager;
-use carapace_core::transfer::{Connections, RemoteFuture, TransferManager};
+use carapace_core::transfer::{self, Connections, RemoteFuture, TransferManager};
+use carapace_core::updates::ops::{self as updates, AppUpdates};
 use carapace_core::{keychain, native_text, resolve};
 use futures::channel::oneshot;
 use gpui_kit::{App, Global};
@@ -28,7 +31,13 @@ pub struct Backend {
     pub transfers: Arc<TransferManager>,
     pub http: Arc<HttpState>,
     pub edits: ExternalEdits,
+    pub analytics: Analytics,
+    pub updates: Arc<AppUpdates>,
+    pub pending_imports: Arc<PendingImports>,
 }
+
+/// The version the analytics, the exports and the update check report.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Hands transfer jobs the SFTP channel of a live connection. Jobs outlive the call that
 /// queued them, so they hold the managers rather than borrowing them.
@@ -88,6 +97,14 @@ impl Backend {
         let store = Arc::new(keychain::config_store(home.clone(), &secrets));
         native_text::remember(store.settings().ok().and_then(|s| s.language));
         keychain::forget_legacy(&store, &secrets);
+        // Read before any window opens; a failed read keeps analytics off and silent until a
+        // later read succeeds.
+        let analytics = Analytics::for_app(store.analytics(), VERSION);
+        analytics.set_crash_dir(home.clone());
+        analytics::crash::install(analytics.crashes());
+        analytics.launched();
+        analytics.resume_crash_report();
+        carapace_core::updates::native::clean_up();
 
         let _guard = runtime.enter();
         let current = store.clone();
@@ -106,7 +123,7 @@ impl Backend {
                 ssh: ssh.clone(),
                 sftp: sftp.clone(),
             }),
-            Arc::new(|_| {}),
+            transfer::observer(analytics.clone()),
         ));
         // The watchers of recovered copies start on the core runtime.
         let _guard = runtime.enter();
@@ -123,6 +140,9 @@ impl Backend {
             transfers,
             http: Arc::new(HttpState::default()),
             edits,
+            analytics,
+            updates: Arc::new(updates::app_updates(VERSION)),
+            pending_imports: Arc::new(PendingImports::default()),
         })
     }
 
@@ -172,6 +192,12 @@ impl Backend {
             transfers,
             http: Arc::new(HttpState::default()),
             edits,
+            analytics: Analytics::granted_for_tests(),
+            updates: Arc::new(AppUpdates::new(
+                VERSION,
+                carapace_core::updates::InstallKind::DownloadOnly,
+            )),
+            pending_imports: Arc::new(PendingImports::default()),
         }
     }
 
@@ -183,6 +209,46 @@ impl Backend {
             .enable_all()
             .build()
             .expect("tokio runtime")
+    }
+
+    /// The periodic analytics work and the daily update check, on the core runtime.
+    pub fn start_background(&self) {
+        let (analytics, store) = (self.analytics.clone(), self.store.clone());
+        self.runtime.spawn(async move {
+            loop {
+                tokio::time::sleep(analytics::FLUSH_INTERVAL).await;
+                analytics.expire_attempts(analytics::ATTEMPT_TTL);
+                let (sender, store) = (analytics.clone(), store.clone());
+                let _ = tokio::task::spawn_blocking(move || {
+                    sender.reload(|| store.analytics());
+                    sender.resume_crash_report();
+                    sender.retry_save(|w| store.update_analytics(w));
+                    sender.flush(analytics::PERIODIC_FLUSH);
+                })
+                .await;
+            }
+        });
+        // Dev builds have nothing to update and must not reach GitHub on their own.
+        if cfg!(debug_assertions) {
+            return;
+        }
+        let (updates, store) = (self.updates.clone(), self.store.clone());
+        self.runtime.spawn(async move {
+            tokio::time::sleep(carapace_core::updates::FIRST_CHECK_DELAY).await;
+            loop {
+                let (updates, store) = (updates.clone(), store.clone());
+                let _ = tokio::task::spawn_blocking(move || updates::auto_check(&store, &updates))
+                    .await;
+                tokio::time::sleep(carapace_core::updates::CHECK_INTERVAL).await;
+            }
+        });
+    }
+
+    /// Work done once when the app leaves: saves refusals not saved yet, sends what is queued.
+    pub fn exit_tasks(&self) {
+        self.analytics
+            .retry_save(|w| self.store.update_analytics(w));
+        self.analytics.shutdown();
     }
 
     /// Runs `future` on the core runtime. `None` when the runtime dropped it (app quitting).

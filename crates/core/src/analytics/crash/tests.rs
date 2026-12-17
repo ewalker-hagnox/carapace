@@ -311,7 +311,7 @@ fn the_body_holds_codes_and_the_system_fields_only() {
             "stackTrace": "crates/core/src/ssh/session.rs:214",
             "timestamp": report.time,
             "sessionId": report.session_id,
-            "platform": "Tauri",
+            "platform": "GPUI",
             "osName": "Windows",
             "osVersion": "10.0.26300",
             "appVersion": "0.2.0",

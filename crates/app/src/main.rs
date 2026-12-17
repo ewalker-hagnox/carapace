@@ -1,9 +1,12 @@
 // Release builds open no console window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod analytics;
 mod assets;
 mod backend;
+use backend::BackendExt as _;
 mod connect;
+mod data_transfer;
 mod editor;
 mod external;
 mod files;
@@ -17,6 +20,7 @@ mod shell;
 mod terminal;
 mod theme;
 mod ui;
+mod updates;
 
 fn main() {
     // Release builds keep dependencies at warn: some quote endpoints or certificate names.
@@ -51,6 +55,20 @@ fn main() {
             http::init(cx);
             editor::init(cx);
             external::init(cx);
+            updates::init(cx);
+            cx.backend().start_background();
+            cx.on_app_quit(|cx| {
+                cx.backend().exit_tasks();
+                async {}
+            })
+            .detach();
+            // Asked once the main window is up, never stacked on its first render.
+            cx.observe_new::<shell::Shell>(|_, window, cx| {
+                if let Some(window) = window {
+                    window.defer(cx, analytics::init);
+                }
+            })
+            .detach();
             shell::open_main_window(cx);
         });
 }

@@ -333,6 +333,15 @@ impl TransferManager {
             .any(|j| !j.view.state.finished())
     }
 
+    /// Jobs queued, running or waiting for a conflict answer.
+    pub fn active_count(&self) -> usize {
+        lock(&self.inner)
+            .jobs
+            .iter()
+            .filter(|j| !j.view.state.finished())
+            .count()
+    }
+
     #[cfg(test)]
     pub fn list(&self) -> Vec<TransferView> {
         lock(&self.inner)

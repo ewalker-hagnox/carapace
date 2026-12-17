@@ -27,7 +27,6 @@
   "pathTooLong": "le chemin est trop long",
   "permissionDenied": "permission refusée sur {path}",
   "renameRoot": "impossible de renommer /",
-  "required": "{name} est requis",
   "retargeted": "{path} pointe désormais vers un autre fichier sur le serveur",
   "sessionRejected": "l’hôte a refusé d’ouvrir une session pour les transferts de fichiers",
   "sourceChanged": "la copie locale a changé pendant l’envoi",

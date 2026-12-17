@@ -1,22 +1,25 @@
 //! The Settings page: appearance, language, keys and terminal preferences, built from GPUI
 //! Kit's setting components.
 
+use carapace_core::config::app_settings::parse_patch;
 use carapace_core::config::{
-    DEFAULT_FONT_SIZE, EditorMode, FONT_SIZE_MAX, FONT_SIZE_MIN, KeyType, Language, SettingsPatch,
-    ThemeMode,
+    DEFAULT_FONT_SIZE, EditorMode, FONT_SIZE_MAX, FONT_SIZE_MIN, KeyType, Language, Palette,
+    SettingsPatch, ThemeMode,
 };
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::setting::{
     NumberFieldOptions, SettingField, SettingGroup, SettingItem, SettingPage, Settings,
 };
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
     App, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
-use crate::i18n::{self, t, tf};
-use crate::theme;
+use crate::backend::BackendExt;
+use crate::i18n::{self, error_text, t, tf};
+use crate::theme::{self, palette};
 
 /// The language names, each written in its own language.
 const LANGUAGES: [(Language, &str, &str); 6] = [
@@ -37,7 +40,16 @@ pub fn page(_: &mut Window, cx: &mut App) -> impl IntoElement {
             ))
             .default_open(true)
             .resettable(false)
-            .groups([appearance(), keys(), terminal(), external_editor(cx)]),
+            .groups([
+                appearance(),
+                colors(cx),
+                keys(),
+                terminal(),
+                crate::analytics::settings_group(),
+                data(),
+                crate::updates::settings_group(),
+                external_editor(cx),
+            ]),
     );
     div().size_full().child(settings)
 }
@@ -293,6 +305,272 @@ fn external_editor(cx: &App) -> SettingGroup {
     SettingGroup::new()
         .title(t("settings.externalEditor.title", "External editor"))
         .items(items)
+}
+
+fn palette_label(p: Palette) -> SharedString {
+    match p {
+        Palette::Default => t("settings.colors.default", "Default"),
+        Palette::HighContrast => t("settings.colors.highContrast", "High contrast"),
+        Palette::Pine => t("settings.colors.pine", "Pine"),
+        Palette::Plum => t("settings.colors.plum", "Plum"),
+    }
+}
+
+fn palette_note(p: Palette) -> SharedString {
+    match p {
+        Palette::Default => t(
+            "settings.colors.defaultNote",
+            "Standard look with readable text",
+        ),
+        Palette::HighContrast => t(
+            "settings.colors.highContrastNote",
+            "Strongest text, borders and focus",
+        ),
+        Palette::Pine => t(
+            "settings.colors.pineNote",
+            "Green-gray surfaces, teal accent",
+        ),
+        Palette::Plum => t(
+            "settings.colors.plumNote",
+            "Violet-gray surfaces, purple accent",
+        ),
+    }
+}
+
+/// Saves a change given in the settings' interface shape, checked like any other.
+fn save_checked(patch: serde_json::Value, cx: &mut App) {
+    match parse_patch(&patch, false) {
+        Ok(patch) => super::update(patch, cx),
+        Err(e) => super::notify_failure(error_text(&e), cx),
+    }
+}
+
+fn colors(cx: &App) -> SettingGroup {
+    let accent_on = super::try_get(cx).is_some_and(|s| s.accent_color.is_some());
+    let group = SettingGroup::new()
+        .title(t("settings.colors.title", "Colors"))
+        .item(
+            SettingItem::new(
+                t("settings.colors.title", "Colors"),
+                SettingField::dropdown(
+                    palette::PALETTES
+                        .iter()
+                        .map(|p| {
+                            (
+                                SharedString::from(p.name()),
+                                SharedString::from(format!(
+                                    "{} — {}",
+                                    palette_label(*p),
+                                    palette_note(*p)
+                                )),
+                            )
+                        })
+                        .collect(),
+                    |cx| {
+                        super::get(cx)
+                            .palette
+                            .unwrap_or_default()
+                            .name()
+                            .into()
+                    },
+                    |value, cx| save_checked(serde_json::json!({ "palette": value.as_ref() }), cx),
+                ),
+            )
+            .id("palette")
+            .description(t(
+                "settings.colors.note",
+                "Each set has a light and a dark version; Theme picks which one shows. Terminals follow too.",
+            )),
+        )
+        .item(
+            SettingItem::new(
+                t("settings.accent.title", "Custom accent color"),
+                SettingField::switch(
+                    |cx| super::get(cx).accent_color.is_some(),
+                    |on, cx| {
+                        let value = if on {
+                            let set = super::get(cx).palette.unwrap_or_default();
+                            let dark = cx.theme().is_dark();
+                            serde_json::Value::from(palette::hex(palette::set_accent(set, dark)))
+                        } else {
+                            serde_json::Value::Null
+                        };
+                        save_checked(serde_json::json!({ "accentColor": value }), cx);
+                    },
+                ),
+            )
+            .id("accent")
+            .description(t(
+                "settings.accent.note",
+                "Buttons, links, focus and selection. Status colors do not change.",
+            )),
+        )
+        ;
+    if !accent_on {
+        return group;
+    }
+    group
+        .item(
+            SettingItem::new(
+                t("settings.accent.label", "Accent color"),
+                SettingField::input(
+                    |cx| {
+                        super::get(cx)
+                            .accent_color
+                            .clone()
+                            .unwrap_or_default()
+                            .into()
+                    },
+                    |value, cx| {
+                        // Partial values while typing are not applied; each complete one is.
+                        if palette::parse_hex(value.trim()).is_some() {
+                            save_checked(serde_json::json!({ "accentColor": value.trim() }), cx);
+                        }
+                    },
+                ),
+            )
+            .id("accent-color"),
+        )
+        .item(SettingItem::render(|_, _, cx| accent_applied(cx)))
+}
+
+/// The colors applied in each variant for the custom accent.
+fn accent_applied(cx: &mut App) -> gpui_kit::AnyElement {
+    let settings = super::get(cx);
+    let Some(pick) = settings.accent_color.clone() else {
+        return div().into_any_element();
+    };
+    let set = settings.palette.unwrap_or_default();
+    let muted = cx.theme().muted_foreground;
+    let derived = palette::parse_hex(&pick).map(|p| {
+        (
+            palette::derive(p, set, false),
+            palette::derive(p, set, true),
+        )
+    });
+    let swatch = |color: u32, label: SharedString| {
+        h_flex()
+            .gap_1()
+            .child(div().size(px(12.)).rounded_full().bg(gpui_kit::rgb(color)))
+            .child(label)
+            .child(palette::hex(color))
+    };
+    let mut column = v_flex().gap_2().w_full();
+    if let Some((light, dark)) = derived {
+        column = column.child(
+            h_flex()
+                .gap_4()
+                .text_sm()
+                .child(swatch(
+                    light.accent,
+                    tf("settings.accent.light", "Light {hex}", &[("hex", "")]),
+                ))
+                .child(swatch(
+                    dark.accent,
+                    tf("settings.accent.dark", "Dark {hex}", &[("hex", "")]),
+                )),
+        );
+        let adjusted = match (light.adjusted, dark.adjusted) {
+            (true, true) => Some(t(
+                "settings.accent.adjustedBoth",
+                "Made darker in light mode and lighter in dark mode so text stays readable.",
+            )),
+            (true, false) => Some(t(
+                "settings.accent.adjustedLight",
+                "Made darker in light mode so text stays readable.",
+            )),
+            (false, true) => Some(t(
+                "settings.accent.adjustedDark",
+                "Made lighter in dark mode so text stays readable.",
+            )),
+            _ => None,
+        };
+        if let Some(note) = adjusted {
+            column = column.child(div().text_sm().text_color(muted).child(note));
+        }
+    }
+    column.into_any_element()
+}
+
+fn data() -> SettingGroup {
+    SettingGroup::new()
+        .title(t("settings.data.title", "Data"))
+        .item(SettingItem::render(|_, _, cx| {
+            let model = crate::model::AppModel::global(cx).read(cx);
+            let empty = model.config.as_ref().is_some_and(|c| {
+                c.variables.is_empty()
+                    && c.projects.is_empty()
+                    && c.nodes.is_empty()
+                    && c.keys.is_empty()
+            });
+            let muted = cx.theme().muted_foreground;
+            v_flex()
+                .gap_2()
+                .w_full()
+                .child(div().text_sm().text_color(muted).child(if empty {
+                    t("settings.data.nothing", "Nothing to export yet.")
+                } else {
+                    t(
+                        "settings.data.note",
+                        "Export projects, hosts, collections and variables to a file, or import one. Passwords and other secrets are never included. App settings are not included.",
+                    )
+                }))
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            Button::new("settings-export")
+                                .small()
+                                .icon(IconName::Download)
+                                .label(t("settings.data.export", "Export…"))
+                                .disabled(empty)
+                                .on_click(|_, window, cx| {
+                                    crate::data_transfer::export_data(None, window, cx)
+                                }),
+                        )
+                        .child(
+                            Button::new("settings-import")
+                                .small()
+                                .icon(IconName::Upload)
+                                .label(t("settings.data.import", "Import…"))
+                                .on_click(|_, _, cx| crate::data_transfer::import_data(cx)),
+                        )
+                        .child(
+                            Button::new("settings-backups")
+                                .small()
+                                .ghost()
+                                .icon(IconName::FolderOpen)
+                                .label(t("settings.data.backups", "Open backups folder"))
+                                .on_click(|_, _, cx| {
+                                    let home = cx.backend().store.dir().to_path_buf();
+                                    let backups = home.join("backups");
+                                    cx.reveal_path(if backups.is_dir() { &backups } else { &home });
+                                }),
+                        ),
+                )
+        }))
+        .item(
+            SettingItem::new(
+                t("settings.keyFolder.title", "Key folder"),
+                SettingField::input(
+                    |cx| super::get(cx).key_folder.clone().unwrap_or_default().into(),
+                    |value, cx| {
+                        let value = value.trim();
+                        let folder = if value.is_empty() {
+                            serde_json::Value::Null
+                        } else {
+                            serde_json::Value::from(value)
+                        };
+                        save_checked(serde_json::json!({ "keyFolder": folder }), cx);
+                    },
+                ),
+            )
+            .id("key-folder")
+            .description(t(
+                "settings.keyFolder.note",
+                "Where generated keys are saved. Empty uses the keys folder in the Carapace folder.",
+            )),
+        )
 }
 
 fn theme_name(mode: ThemeMode) -> &'static str {

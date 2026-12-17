@@ -27,7 +27,6 @@
   "pathTooLong": "der Pfad ist zu lang",
   "permissionDenied": "Zugriff auf {path} verweigert",
   "renameRoot": "/ kann nicht umbenannt werden",
-  "required": "{name} ist erforderlich",
   "retargeted": "{path} verweist jetzt auf eine andere Datei auf dem Server",
   "sessionRejected": "der Host hat das Öffnen einer Sitzung für Dateiübertragungen abgelehnt",
   "sourceChanged": "die lokale Kopie hat sich während des Uploads geändert",

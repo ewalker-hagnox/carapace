@@ -5,6 +5,7 @@
 pub mod backup;
 pub mod export;
 pub mod format;
+pub mod ops;
 pub mod pending;
 pub mod plan;
 

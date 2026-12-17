@@ -5,7 +5,6 @@
   "notConnected": "the host is not connected",
   "notFound": "terminal not found",
   "ptyRefused": "the host refused to allocate a terminal (pty)",
-  "required": "{name} is required",
   "sessionRejected": "the host refused to open a session for the terminal",
   "shellRefused": "the host refused to start a shell",
   "size": "cols must be 1 to {cols} and rows 1 to {rows}",

@@ -33,7 +33,7 @@ const MAX_LINE_CHARS: usize = 120;
 const LOCK_POLL: Duration = Duration::from_millis(20);
 /// How long a fatal crash waits for another use of the pending file to finish.
 const FILE_WAIT: Duration = Duration::from_millis(200);
-const PLATFORM: &str = "Tauri";
+const PLATFORM: &str = "GPUI";
 
 #[cfg(test)]
 type FatalStep = Box<dyn Fn(&str) + Send>;

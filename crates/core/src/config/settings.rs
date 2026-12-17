@@ -153,7 +153,7 @@ impl Palette {
         }
     }
 
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Default => "default",
             Self::HighContrast => "high-contrast",

@@ -595,10 +595,11 @@ impl HostEditor {
             .filter(|id| !id.is_empty())
             .cloned();
         let backend = cx.backend();
-        let (store, secrets, ssh) = (
+        let (store, secrets, ssh, analytics) = (
             backend.store.clone(),
             backend.secrets.clone(),
             backend.ssh.clone(),
+            backend.analytics.clone(),
         );
         let (host_id, project_id, moved) = (
             self.host_id.clone(),
@@ -609,7 +610,7 @@ impl HostEditor {
             match host_id {
                 None => edit::create_host_in(
                     &store,
-                    None,
+                    Some(&analytics),
                     project_id.as_deref(),
                     parent.as_deref(),
                     &input,

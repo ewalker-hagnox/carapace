@@ -65,7 +65,7 @@ A crash report contains:
 - a fixed code for what went wrong (for example `unwrap_none` or `index`)
 - the severity (`fatal` or `error`) and the kind (`crash`, `taskException` or `unhandled`)
 - for crashes in Carapace's own code only, the source file and line, relative to the source tree (for example `src/ssh/session.rs:214`)
-- the Carapace version, the operating system name and version, the platform `Tauri`, the SDK version and the time
+- the Carapace version, the operating system name and version, the platform `GPUI`, the SDK version and the time
 
 A crash report never contains the crash message, the stack trace, file paths (other than the source location above), the language, the country, or anything listed under "What is never sent".
 
@@ -94,7 +94,7 @@ If a future version needs to send a new kind of data, this page is updated and C
 
 ## Update check
 
-Unless you turn it off in **Settings > Updates**, Carapace downloads `latest.json` from the project's GitHub releases about 10 seconds after it starts and once a day. The request carries no identifier and nothing about your hosts or usage. Like any web request, it reveals your public IP address to GitHub. The request names the update component (`tauri-plugin-updater` and its version), not your Carapace version or operating system. GitHub handles it under the [GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement). An update you choose to install is downloaded from GitHub the same way.
+Unless you turn it off in **Settings > Updates**, Carapace downloads `latest.json` from the project's GitHub releases about 10 seconds after it starts and once a day. The request carries no identifier and nothing about your hosts or usage. Like any web request, it reveals your public IP address to GitHub. Its user agent is `Carapace`, without your Carapace version or operating system. GitHub handles it under the [GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement). An update you choose to install is downloaded from GitHub the same way.
 
 ## Contact
 

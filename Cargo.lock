@@ -1141,7 +1141,9 @@ dependencies = [
 name = "carapace-core"
 version = "0.3.0"
 dependencies = [
+ "blake2",
  "data-encoding",
+ "ed25519-dalek",
  "flate2",
  "getrandom 0.4.3",
  "hmac",
@@ -1160,6 +1162,7 @@ dependencies = [
  "russh-sftp",
  "rustls-platform-verifier",
  "secrecy",
+ "semver",
  "serde",
  "serde_json",
  "sha1",

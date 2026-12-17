@@ -27,7 +27,6 @@
   "pathTooLong": "la ruta es demasiado larga",
   "permissionDenied": "permiso denegado en {path}",
   "renameRoot": "no se puede cambiar el nombre de /",
-  "required": "se requiere {name}",
   "retargeted": "{path} ahora apunta a otro archivo en el servidor",
   "sessionRejected": "el host se negó a abrir una sesión para transferir archivos",
   "sourceChanged": "la copia local cambió durante la subida",
