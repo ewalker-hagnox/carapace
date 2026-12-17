@@ -9,7 +9,6 @@ mod selection;
 mod source;
 pub mod transfers;
 
-use carapace_core::config::Node;
 use carapace_core::error::CommandError;
 use carapace_core::ssh::ConnectionInfo;
 use carapace_core::transfer::Direction;
@@ -22,7 +21,7 @@ use gpui_kit::{
     Styled as _, Task, Window, div,
 };
 
-use crate::i18n::{error_text, t};
+use crate::i18n::t;
 use crate::model::AppModel;
 use crate::shell::workspace::{TabInfo, TabItem, Workspace};
 use crate::ui::{DotStatus, EmptyState};
@@ -57,21 +56,10 @@ pub fn open(host_id: String, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// The environment a host connects under: its project's active one (none for Home hosts).
-fn environment_of(host_id: &str, cx: &App) -> Option<String> {
-    let model = AppModel::global(cx);
-    let model = model.read(cx);
-    let project = match model.node(host_id)? {
-        Node::Host(host) => host.project_id.as_deref()?,
-        _ => return None,
-    };
-    model.project(project)?.active_environment_id.clone()
-}
-
 enum Remote {
     Connecting,
     Connected(Entity<FilePane>),
-    Failed(CommandError),
+    Failed,
     Disconnected,
 }
 
@@ -115,7 +103,9 @@ impl FilesTab {
         }
         self.remote = Remote::Connecting;
         cx.notify();
-        let env = environment_of(&self.host_id, cx);
+        let env = AppModel::global(cx)
+            .read(cx)
+            .active_environment(&self.host_id);
         let connect = crate::connect::connect(self.host_id.clone(), env, window, cx);
         self.connect_task = cx.spawn(async move |this, cx| {
             let result = connect.await;
@@ -136,7 +126,7 @@ impl FilesTab {
                 self.connection = Some(info);
                 self.remote = Remote::Connected(pane);
             }
-            Err(e) => self.remote = Remote::Failed(e),
+            Err(_) => self.remote = Remote::Failed,
         }
         self.sync(cx);
     }
@@ -237,11 +227,8 @@ impl FilesTab {
             Remote::Connecting => EmptyState::new(title)
                 .icon(IconName::Unplug)
                 .child(connect(true)),
-            Remote::Failed(e) => EmptyState::new(title)
-                .icon(IconName::TriangleAlert)
-                .description(error_text(e))
-                .child(connect(false)),
-            Remote::Disconnected => EmptyState::new(title)
+            // The connect flow already notified the failure.
+            Remote::Failed | Remote::Disconnected => EmptyState::new(title)
                 .icon(IconName::Unplug)
                 .description(t(
                     "files.panel.connectHint",
@@ -257,11 +244,15 @@ impl TabItem for FilesTab {
     fn tab_info(&self, cx: &App) -> TabInfo {
         let status = match &self.remote {
             Remote::Connecting => DotStatus::Connecting,
-            Remote::Connected(_) => match crate::connect::status(&self.host_id, cx) {
-                DotStatus::Lost => DotStatus::Lost,
-                _ => DotStatus::Connected,
-            },
-            Remote::Failed(_) | Remote::Disconnected => crate::connect::status(&self.host_id, cx),
+            Remote::Connected(_) => {
+                match crate::connect::connection_status(&self.host_id, cx).dot {
+                    DotStatus::Idle => DotStatus::Connected,
+                    dot => dot,
+                }
+            }
+            Remote::Failed | Remote::Disconnected => {
+                crate::connect::connection_status(&self.host_id, cx).dot
+            }
         };
         TabInfo {
             title: t("workspace.tab.files", "Files"),

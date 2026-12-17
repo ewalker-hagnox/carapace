@@ -9,14 +9,18 @@ use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::sidebar::{
     Sidebar as KitSidebar, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuItem,
 };
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, WeakEntity, Window, div,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    WeakEntity, Window, div,
 };
 
 use super::workspace::{Route, Workspace};
-use crate::i18n::t;
+use crate::connect::{self, Connections};
+use crate::i18n::{t, tf};
 use crate::model::AppModel;
+use crate::ui::StatusDot;
 
 pub struct Sidebar {
     model: Entity<AppModel>,
@@ -32,6 +36,9 @@ impl Sidebar {
         let workspace = Workspace::global(cx);
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
+        if let Some(connections) = Connections::global(cx) {
+            cx.observe(&connections, |_, _, cx| cx.notify()).detach();
+        }
         let filter =
             cx.new(|cx| InputState::new(window, cx).placeholder(t("sidebar.filter", "Filter")));
         cx.subscribe(&filter, |this, input, event: &InputEvent, cx| {
@@ -70,6 +77,7 @@ impl Sidebar {
         model: &AppModel,
         parent: Option<&str>,
         this: &WeakEntity<Self>,
+        cx: &App,
     ) -> Vec<SidebarMenuItem> {
         let project = model.scope.project_id();
         model
@@ -83,15 +91,29 @@ impl Sidebar {
                         .id(SharedString::from(format!("node-{id}")))
                         .icon(IconName::Folder)
                         .default_open(true)
-                        .children(self.items(model, Some(&id), this)),
+                        .children(self.items(model, Some(&id), this, cx)),
                     Node::Host(_) => {
-                        let menu_id = id.clone();
-                        SidebarMenuItem::new(label)
+                        let menu = HostMenu::of(model, &id, cx);
+                        let status = connect::connection_status(&id, cx);
+                        let dot_id = SharedString::from(format!("status-{id}"));
+                        let word = status.word.clone();
+                        SidebarMenuItem::new(label.clone())
                             .id(SharedString::from(format!("node-{id}")))
+                            .accessibility_label(format!("{label}, {}", status.word))
                             .icon(IconName::Server)
+                            .suffix(move |_, _| {
+                                let word = word.clone();
+                                div()
+                                    .id(dot_id.clone())
+                                    .p_1()
+                                    .tooltip(move |window, cx| {
+                                        Tooltip::new(word.clone()).build(window, cx)
+                                    })
+                                    .child(StatusDot::new(status.dot))
+                            })
                             .active(self.selected.as_deref() == Some(id.as_str()))
                             .on_click(select(this, id))
-                            .context_menu(move |menu, _, _| host_menu(menu, &menu_id))
+                            .context_menu(move |popup, _, _| menu.build(popup))
                     }
                     Node::Request(_) => SidebarMenuItem::new(label)
                         .id(SharedString::from(format!("node-{id}")))
@@ -121,20 +143,104 @@ impl Sidebar {
     }
 }
 
-/// The actions on a host row: open a terminal, open its files.
-fn host_menu(menu: PopupMenu, host_id: &str) -> PopupMenu {
-    let terminal = host_id.to_owned();
-    let files = host_id.to_owned();
-    menu.item(
-        PopupMenuItem::new(t("sidebar.openTerminal", "Open terminal"))
-            .icon(IconName::SquareTerminal)
-            .on_click(move |_, window, cx| crate::terminal::open(terminal.clone(), window, cx)),
-    )
-    .item(
-        PopupMenuItem::new(t("sidebar.openFiles", "Open files"))
-            .icon(IconName::FolderOpen)
-            .on_click(move |_, window, cx| crate::files::open(files.clone(), window, cx)),
-    )
+/// The actions on a host row: open a terminal, open its files, connect or disconnect under
+/// the active environment, and disconnect the host's other environments.
+struct HostMenu {
+    host_id: String,
+    environment_id: Option<String>,
+    connected: bool,
+    busy: bool,
+    /// Open connections under other environments: (environment id, name).
+    others: Vec<(Option<String>, String)>,
+}
+
+impl HostMenu {
+    fn of(model: &AppModel, host_id: &str, cx: &App) -> Self {
+        let environment_id = model.active_environment(host_id);
+        let status = connect::connection_status(host_id, cx);
+        let project = model
+            .host(host_id)
+            .and_then(|h| h.project_id.as_deref())
+            .and_then(|p| model.project(p));
+        let others = Connections::global(cx)
+            .map(|c| {
+                c.read(cx)
+                    .registry
+                    .connected_of(host_id)
+                    .into_iter()
+                    .filter(|e| e.environment_id != environment_id)
+                    .filter_map(|e| {
+                        let name = match &e.environment_id {
+                            Some(env) => project?.environment(env)?.name.clone(),
+                            None => t("environments.none", "No environment").to_string(),
+                        };
+                        Some((e.environment_id.clone(), name))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self {
+            host_id: host_id.to_owned(),
+            environment_id,
+            connected: status.dot == crate::ui::DotStatus::Connected,
+            busy: status.busy,
+            others,
+        }
+    }
+
+    fn build(&self, menu: PopupMenu) -> PopupMenu {
+        let terminal = self.host_id.clone();
+        let files = self.host_id.clone();
+        let host = self.host_id.clone();
+        let env = self.environment_id.clone();
+        let mut menu = menu
+            .item(
+                PopupMenuItem::new(t("sidebar.openTerminal", "Open terminal"))
+                    .icon(IconName::SquareTerminal)
+                    .on_click(move |_, window, cx| {
+                        crate::terminal::open(terminal.clone(), window, cx)
+                    }),
+            )
+            .item(
+                PopupMenuItem::new(t("sidebar.openFiles", "Open files"))
+                    .icon(IconName::FolderOpen)
+                    .on_click(move |_, window, cx| crate::files::open(files.clone(), window, cx)),
+            );
+        menu = if self.connected {
+            menu.item(
+                PopupMenuItem::new(t("sidebar.disconnect", "Disconnect"))
+                    .icon(IconName::Unplug)
+                    .on_click(move |_, window, cx| {
+                        connect::disconnect_notifying(&host, env.as_deref(), window, cx)
+                    }),
+            )
+        } else {
+            menu.item(
+                PopupMenuItem::new(t("sidebar.connect", "Connect"))
+                    .icon(IconName::Plug)
+                    .disabled(self.busy)
+                    .on_click(move |_, window, cx| {
+                        connect::connect(host.clone(), env.clone(), window, cx).detach()
+                    }),
+            )
+        };
+        for (env, name) in &self.others {
+            let host = self.host_id.clone();
+            let env = env.clone();
+            menu = menu.item(
+                PopupMenuItem::new(tf(
+                    "environments.disconnectIn",
+                    "Disconnect in {env}",
+                    &[("env", name)],
+                ))
+                .icon(IconName::Unplug)
+                .on_click(move |_, window, cx| {
+                    connect::disconnect_notifying(&host, env.as_deref(), window, cx)
+                }),
+            );
+        }
+        menu
+    }
 }
 
 fn select(
@@ -153,7 +259,7 @@ fn select(
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
-        let items = self.items(self.model.read(cx), None, &this);
+        let items = self.items(self.model.read(cx), None, &this, cx);
         let empty = items.is_empty();
         let workspace = self.workspace.read(cx);
         let route = if workspace.active.is_some() {
