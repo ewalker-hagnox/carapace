@@ -11,7 +11,7 @@ mod confirm;
 mod environments;
 mod form_dialog;
 mod host_editor;
-mod name_dialog;
+pub(crate) mod name_dialog;
 mod node_list;
 mod project_page;
 pub mod validate;
@@ -454,7 +454,7 @@ pub fn node_menu(
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
     if matches!(node, Node::Request(_)) {
-        return menu;
+        return crate::http::request_menu(menu, node.id());
     }
     let id = node.id().to_owned();
     let places = destinations(AppModel::global(cx).read(cx), &id);
@@ -484,7 +484,7 @@ pub fn node_menu(
 /// context menu).
 pub fn node_context_menu(menu: PopupMenu, node: &Node) -> PopupMenu {
     if matches!(node, Node::Request(_)) {
-        return menu;
+        return crate::http::request_menu(menu, node.id());
     }
     edit_items(menu, node)
         .separator()
@@ -497,6 +497,7 @@ fn edit_items(menu: PopupMenu, node: &Node) -> PopupMenu {
     match node {
         Node::Collection(_) => {
             let (host_project, host_parent) = (project.clone(), Some(id.clone()));
+            let (req_project, req_parent) = (project.clone(), Some(id.clone()));
             let (coll_project, coll_parent) = (project, Some(id.clone()));
             menu.item(
                 PopupMenuItem::new(t("projectTree.actions.newHost", "New host"))
@@ -505,6 +506,7 @@ fn edit_items(menu: PopupMenu, node: &Node) -> PopupMenu {
                         new_host(host_project.clone(), host_parent.clone(), window, cx)
                     }),
             )
+            .item(crate::http::new_request_item(req_project, req_parent))
             .item(
                 PopupMenuItem::new(t("projectTree.actions.newCollection", "New collection"))
                     .icon(IconName::FolderPlus)

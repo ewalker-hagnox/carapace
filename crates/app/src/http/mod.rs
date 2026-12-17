@@ -1,0 +1,325 @@
+//! HTTP requests: a saved request opens in a workspace tab (key `request:{id}`) where it is
+//! edited, sent and its response read. Sends and edits run in `carapace_core::http`; secret
+//! variables are read from the keychain there and never reach this module.
+//!
+//! Entry points: [`open`], [`new_request`], [`request_menu`] (row menus of a request),
+//! [`init`] for the key bindings.
+
+mod format;
+mod kv;
+mod list;
+mod render;
+mod response;
+mod view;
+
+#[cfg(test)]
+mod tests;
+
+use std::rc::Rc;
+
+use carapace_core::config::Node;
+use carapace_core::http::requests;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::component::dialog::DialogButtonProps;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::{App, AppContext as _, KeyBinding, SharedString, Window, actions};
+
+use crate::backend::BackendExt as _;
+use crate::i18n::{t, tf};
+use crate::manage::{call, name_dialog, notify_error};
+use crate::model::AppModel;
+use crate::shell::workspace::Workspace;
+pub use list::RequestList;
+pub use view::RequestView;
+
+actions!(
+    request,
+    [
+        /// Sends the request of the active tab, or cancels its send.
+        SendRequest,
+        /// Saves the request of the active tab.
+        SaveRequest,
+    ]
+);
+
+const CONTEXT: &str = "Request";
+
+pub fn init(cx: &mut App) {
+    let (send, save) = if cfg!(target_os = "macos") {
+        ("cmd-enter", "cmd-s")
+    } else {
+        ("ctrl-enter", "ctrl-s")
+    };
+    cx.bind_keys([
+        KeyBinding::new(send, SendRequest, Some(CONTEXT)),
+        KeyBinding::new(save, SaveRequest, Some(CONTEXT)),
+    ]);
+}
+
+fn tab_key(request_id: &str) -> SharedString {
+    format!("request:{request_id}").into()
+}
+
+/// Opens (or focuses) the tab of a saved request.
+pub fn open(request_id: String, window: &mut Window, cx: &mut App) {
+    let Some(request) = AppModel::global(cx)
+        .read(cx)
+        .node(&request_id)
+        .and_then(Node::as_request)
+        .cloned()
+    else {
+        return;
+    };
+    Workspace::global(cx).update(cx, |w, cx| {
+        w.open(
+            tab_key(&request_id),
+            |cx| cx.new(|cx| RequestView::new(request, window, cx)),
+            cx,
+        )
+    });
+}
+
+fn close_tab(request_id: &str, cx: &mut App) {
+    let key = tab_key(request_id);
+    Workspace::global(cx).update(cx, |w, cx| {
+        if let Some(i) = w.tabs.iter().position(|t| t.key == key) {
+            w.close(i, cx);
+        }
+    });
+}
+
+/// The open tab of a request, if any.
+fn open_view(request_id: &str, cx: &App) -> Option<gpui_kit::Entity<RequestView>> {
+    let key = tab_key(request_id);
+    Workspace::global(cx)
+        .read(cx)
+        .tabs
+        .iter()
+        .find(|t| t.key == key)
+        .and_then(|t| t.view.clone().downcast::<RequestView>().ok())
+}
+
+/// Asks for a name, creates a GET request with an empty URL and opens it. `project_id` and
+/// `parent_id` `None`: the top level of Home.
+pub fn new_request(
+    project_id: Option<String>,
+    parent_id: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    name_dialog::open(
+        name_dialog::Spec {
+            title: t("requests.dialog.newTitle", "New request"),
+            submit: t("common.create", "Create"),
+            initial: String::new(),
+            placeholder: Some(t("requests.dialog.placeholder", "Get user")),
+            noun: "request",
+        },
+        move |name, cx, done| {
+            let store = cx.backend().store.clone();
+            let (project, parent) = (project_id.clone(), parent_id.clone());
+            call(
+                async move {
+                    requests::create(&store, project.as_deref(), parent.as_deref(), &name, None)
+                },
+                move |result, cx| {
+                    let id = result.as_ref().ok().map(|r| r.id.clone());
+                    done(result.map(|_| ()), cx);
+                    if let Some(id) = id
+                        && let Some(window) = cx.active_window()
+                    {
+                        let _ = window.update(cx, |_, window, cx| open(id, window, cx));
+                    }
+                },
+                cx,
+            );
+        },
+        window,
+        cx,
+    );
+}
+
+pub fn rename_request(request_id: String, window: &mut Window, cx: &mut App) {
+    let Some(current) = AppModel::global(cx)
+        .read(cx)
+        .node(&request_id)
+        .map(|n| n.name().to_owned())
+    else {
+        return;
+    };
+    name_dialog::open(
+        name_dialog::Spec {
+            title: t("requests.dialog.renameTitle", "Rename request"),
+            submit: t("common.rename", "Rename"),
+            initial: current,
+            placeholder: None,
+            noun: "request",
+        },
+        move |name, cx, done| {
+            let store = cx.backend().store.clone();
+            let id = request_id.clone();
+            call(
+                async move { requests::rename(&store, &id, &name).map(|_| ()) },
+                done,
+                cx,
+            );
+        },
+        window,
+        cx,
+    );
+}
+
+/// Copies the saved request next to it under the first free "{name} copy" name, then opens
+/// the copy.
+pub fn duplicate_request(request_id: String, cx: &mut App) {
+    let model = AppModel::global(cx).read(cx);
+    let Some(source) = model.node(&request_id).map(|n| n.name().to_owned()) else {
+        return;
+    };
+    let Some(name) = model.config.as_ref().and_then(|config| {
+        requests::free_name(
+            config,
+            &request_id,
+            || {
+                tf(
+                    "requests.duplicate.name",
+                    "{name} copy",
+                    &[("name", &source)],
+                )
+                .to_string()
+            },
+            |n| {
+                tf(
+                    "requests.duplicate.nameN",
+                    "{name} copy {n}",
+                    &[("name", &source), ("n", &n.to_string())],
+                )
+                .to_string()
+            },
+        )
+    }) else {
+        return;
+    };
+    let store = cx.backend().store.clone();
+    call(
+        async move { requests::duplicate(&store, &request_id, &name) },
+        move |result, cx| match result {
+            Ok(copy) => {
+                if let Some(window) = cx.active_window() {
+                    let _ = window.update(cx, |_, window, cx| {
+                        window.push_notification(
+                            Notification::success(tf(
+                                "requests.duplicate.toast",
+                                "Duplicated “{name}”",
+                                &[("name", &source)],
+                            )),
+                            cx,
+                        );
+                        open(copy.id, window, cx);
+                    });
+                }
+            }
+            Err(e) => notify_error(
+                t("requests.duplicate.failed", "Request not duplicated"),
+                &e,
+                cx,
+            ),
+        },
+        cx,
+    );
+}
+
+/// Asks, then deletes the request and closes its tab.
+pub fn delete_request(request_id: String, window: &mut Window, cx: &mut App) {
+    let Some(name) = AppModel::global(cx)
+        .read(cx)
+        .node(&request_id)
+        .map(|n| n.name().to_owned())
+    else {
+        return;
+    };
+    let mut body = tf(
+        "requests.delete.body",
+        "“{name}” will be deleted.",
+        &[("name", &name)],
+    )
+    .to_string();
+    if open_view(&request_id, cx).is_some_and(|v| v.read(cx).dirty(cx)) {
+        body.push(' ');
+        body.push_str(&tf(
+            "requests.delete.unsaved",
+            "Unsaved changes in {name} will be lost.",
+            &[("name", &name)],
+        ));
+    }
+    let id = Rc::new(request_id);
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let id = id.clone();
+        alert
+            .title(t("requests.delete.title", "Delete request?"))
+            .description(body.clone())
+            .show_cancel(true)
+            .cancel_text(t("common.cancel", "Cancel"))
+            .ok_text(t("common.delete", "Delete"))
+            .ok_variant(ButtonVariant::Danger)
+            .button_props(DialogButtonProps::default().on_ok(move |_, _, cx| {
+                let id = (*id).clone();
+                let store = cx.backend().store.clone();
+                let deleted = id.clone();
+                call(
+                    async move { requests::delete(&store, &deleted) },
+                    move |result, cx| match result {
+                        Ok(()) => close_tab(&id, cx),
+                        Err(e) => {
+                            notify_error(t("requests.delete.failed", "Request not deleted"), &e, cx)
+                        }
+                    },
+                    cx,
+                );
+                true
+            }))
+    });
+}
+
+/// The actions on a request row: open, rename, duplicate, delete.
+pub fn request_menu(menu: PopupMenu, request_id: &str) -> PopupMenu {
+    let (open_id, rename_id, dup_id, delete_id) = (
+        request_id.to_owned(),
+        request_id.to_owned(),
+        request_id.to_owned(),
+        request_id.to_owned(),
+    );
+    menu.item(
+        PopupMenuItem::new(t("requests.menu.open", "Open"))
+            .icon(IconName::Globe)
+            .on_click(move |_, window, cx| open(open_id.clone(), window, cx)),
+    )
+    .item(
+        PopupMenuItem::new(t("requests.menu.rename", "Rename"))
+            .icon(IconName::Pencil)
+            .on_click(move |_, window, cx| rename_request(rename_id.clone(), window, cx)),
+    )
+    .item(
+        PopupMenuItem::new(t("requests.menu.duplicate", "Duplicate"))
+            .icon(IconName::CopyPlus)
+            .on_click(move |_, _, cx| duplicate_request(dup_id.clone(), cx)),
+    )
+    .separator()
+    .item(
+        PopupMenuItem::new(t("requests.menu.delete", "Delete"))
+            .icon(IconName::Trash)
+            .on_click(move |_, window, cx| delete_request(delete_id.clone(), window, cx)),
+    )
+}
+
+/// The "New request" item of a collection or scope menu.
+pub fn new_request_item(project_id: Option<String>, parent_id: Option<String>) -> PopupMenuItem {
+    PopupMenuItem::new(t("requests.new", "New request"))
+        .icon(IconName::FilePlus)
+        .on_click(move |_, window, cx| {
+            new_request(project_id.clone(), parent_id.clone(), window, cx)
+        })
+}

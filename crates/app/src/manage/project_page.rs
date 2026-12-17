@@ -25,6 +25,7 @@ use crate::ui::EmptyState;
 enum Section {
     Hosts,
     Variables,
+    Requests,
 }
 
 /// The variables layer shown: the project's (`None`) or an environment's.
@@ -134,7 +135,11 @@ impl ProjectPage {
                             .dropdown_menu(move |menu, _, _| {
                                 let (coll, rename, delete) =
                                     (menu_id.clone(), menu_id.clone(), menu_id.clone());
-                                menu.item(
+                                menu.item(crate::http::new_request_item(
+                                    Some(menu_id.clone()),
+                                    None,
+                                ))
+                                .item(
                                     PopupMenuItem::new(t(
                                         "projectHome.menu.newCollection",
                                         "New collection",
@@ -387,17 +392,19 @@ impl Render for ProjectPage {
         let selected = match self.section {
             Section::Hosts => 0,
             Section::Variables => 1,
+            Section::Requests => 2,
         };
         let tabs = TabBar::new("project-sections")
             .child(Tab::new().label(t("projectHome.hosts", "Hosts")))
             .child(Tab::new().label(t("projectHome.variables", "Variables")))
+            .child(Tab::new().label(t("requests.dashboard.tab", "Requests")))
             .selected_index(selected)
             .on_click(move |ix, _, cx| {
                 let _ = this.update(cx, |p, cx| {
-                    p.section = if *ix == 1 {
-                        Section::Variables
-                    } else {
-                        Section::Hosts
+                    p.section = match *ix {
+                        1 => Section::Variables,
+                        2 => Section::Requests,
+                        _ => Section::Hosts,
                     };
                     cx.notify();
                 });
@@ -415,6 +422,18 @@ impl Render for ProjectPage {
                 .min_h_0()
                 .overflow_y_scrollbar()
                 .child(div().px_6().pb_6().child(self.variables(window, cx)))
+                .into_any_element(),
+            Section::Requests => div()
+                .id("project-requests")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scrollbar()
+                .child(
+                    div()
+                        .px_6()
+                        .pb_6()
+                        .child(crate::http::RequestList::new(Some(self.project_id.clone()))),
+                )
                 .into_any_element(),
         };
         v_flex()

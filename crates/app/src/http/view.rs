@@ -1,0 +1,699 @@
+//! The request tab: method and URL bar, the request's sections, and its last response.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use carapace_core::config::model::{
+    HttpMethod, Part, PartKind, Request, RequestAuth, RequestBody, RequestDefinition,
+    RequestSettings, Row,
+};
+use carapace_core::error::CommandError;
+use carapace_core::http::requests::{self, Preview};
+use carapace_core::http::{self, HttpResult};
+use gpui_kit::component::input::{EditorState, InputEvent, InputState};
+use gpui_kit::{
+    App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle, Focusable, SharedString,
+    Subscription, Task, Window,
+};
+
+use super::format;
+use super::kv::KvRows;
+use crate::backend::BackendExt as _;
+use crate::i18n::{error_text, t, tf};
+use crate::model::AppModel;
+use crate::shell::workspace::{TabInfo, TabItem};
+use crate::ui::DotStatus;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Params,
+    Headers,
+    Body,
+    Auth,
+    Settings,
+}
+
+pub const SECTIONS: [Section; 5] = [
+    Section::Params,
+    Section::Headers,
+    Section::Body,
+    Section::Auth,
+    Section::Settings,
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BodyKind {
+    None,
+    Raw,
+    Json,
+    Form,
+    Multipart,
+}
+
+pub const BODY_KINDS: [BodyKind; 5] = [
+    BodyKind::None,
+    BodyKind::Raw,
+    BodyKind::Json,
+    BodyKind::Form,
+    BodyKind::Multipart,
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthKind {
+    None,
+    Basic,
+    Bearer,
+}
+
+pub const AUTH_KINDS: [AuthKind; 3] = [AuthKind::None, AuthKind::Basic, AuthKind::Bearer];
+
+pub const METHODS: [HttpMethod; 7] = [
+    HttpMethod::Get,
+    HttpMethod::Post,
+    HttpMethod::Put,
+    HttpMethod::Patch,
+    HttpMethod::Delete,
+    HttpMethod::Head,
+    HttpMethod::Options,
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResponseTab {
+    Body,
+    Headers,
+    Request,
+}
+
+pub enum Phase {
+    Idle,
+    Sending { send_id: String, started: Instant },
+    Done(Box<HttpResult>),
+    Failed(CommandError),
+    Cancelled,
+}
+
+static SENDS: AtomicUsize = AtomicUsize::new(0);
+
+pub struct RequestView {
+    pub request_id: String,
+    pub(super) project_id: Option<String>,
+    fallback_name: SharedString,
+    pub(super) saved: RequestDefinition,
+    pub(super) method: HttpMethod,
+    pub(super) url: Entity<InputState>,
+    pub(super) query: Entity<KvRows>,
+    pub(super) headers: Entity<KvRows>,
+    pub(super) body_kind: BodyKind,
+    pub(super) body_text: Entity<EditorState>,
+    pub(super) content_type: Entity<InputState>,
+    pub(super) form: Entity<KvRows>,
+    pub(super) parts: Entity<KvRows>,
+    pub(super) auth_kind: AuthKind,
+    pub(super) username: Entity<InputState>,
+    pub(super) password: Entity<InputState>,
+    pub(super) token: Entity<InputState>,
+    pub(super) follow_redirects: bool,
+    pub(super) timeout: Entity<InputState>,
+    pub(super) section: Section,
+    pub(super) response_tab: ResponseTab,
+    pub(super) phase: Phase,
+    pub(super) pretty: bool,
+    pub(super) response_body: Entity<EditorState>,
+    pub(super) saving: bool,
+    pub(super) save_error: Option<SharedString>,
+    pub(super) saved_once: bool,
+    pub(super) focus: FocusHandle,
+    send_task: Task<()>,
+    save_task: Task<()>,
+    tick: Task<()>,
+    _watch: Vec<Subscription>,
+}
+
+fn text_input(
+    value: &str,
+    placeholder: &str,
+    window: &mut Window,
+    cx: &mut Context<RequestView>,
+) -> Entity<InputState> {
+    let placeholder = placeholder.to_owned();
+    cx.new(|cx| {
+        InputState::new(window, cx)
+            .default_value(value.to_owned())
+            .placeholder(placeholder)
+    })
+}
+
+fn parts_as_rows(parts: &[Part]) -> Vec<Row> {
+    parts
+        .iter()
+        .map(|p| Row {
+            name: p.name.clone(),
+            value: p.value.clone(),
+            enabled: p.enabled,
+        })
+        .collect()
+}
+
+impl RequestView {
+    pub fn new(request: Request, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let request_id = request.id.clone();
+        let d = request.definition.clone();
+        let url = text_input(&d.url, "https://${base_url}/users", window, cx);
+        url.update(cx, |input, cx| input.focus(window, cx));
+        let query = cx.new(|cx| KvRows::new(&d.query, "name", window, cx));
+        let headers = cx.new(|cx| KvRows::new(&d.headers, "Header-Name", window, cx));
+        let (body_kind, text, content_type, fields, parts) = match &d.body {
+            RequestBody::None => (BodyKind::None, "", "text/plain", vec![], vec![]),
+            RequestBody::Raw { text, content_type } => (
+                BodyKind::Raw,
+                text.as_str(),
+                content_type.as_str(),
+                vec![],
+                vec![],
+            ),
+            RequestBody::Json { text } => {
+                (BodyKind::Json, text.as_str(), "text/plain", vec![], vec![])
+            }
+            RequestBody::Form { fields } => {
+                (BodyKind::Form, "", "text/plain", fields.clone(), vec![])
+            }
+            RequestBody::Multipart { parts } => (
+                BodyKind::Multipart,
+                "",
+                "text/plain",
+                vec![],
+                parts_as_rows(parts),
+            ),
+        };
+        let text = text.to_owned();
+        let body_text = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language("json")
+                .line_number(true)
+                .default_value(text)
+        });
+        let content_type = text_input(content_type, "text/plain", window, cx);
+        let form = cx.new(|cx| KvRows::new(&fields, "name", window, cx));
+        let parts = cx.new(|cx| KvRows::new(&parts, "name", window, cx));
+        let (auth_kind, username, password, token) = match &d.auth {
+            RequestAuth::None => (AuthKind::None, "", "", ""),
+            RequestAuth::Basic { username, password } => (
+                AuthKind::Basic,
+                username.as_str(),
+                password.as_deref().unwrap_or(""),
+                "",
+            ),
+            RequestAuth::Bearer { token } => {
+                (AuthKind::Bearer, "", "", token.as_deref().unwrap_or(""))
+            }
+        };
+        let username = text_input(username, "", window, cx);
+        let password = text_input(password, "${password}", window, cx);
+        let token = text_input(token, "${token}", window, cx);
+        let timeout = text_input(&d.settings.timeout_secs.to_string(), "30", window, cx);
+        let response_body = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .language("json")
+                .line_number(true)
+        });
+
+        let mut watch: Vec<Subscription> =
+            [&url, &content_type, &username, &password, &token, &timeout]
+                .into_iter()
+                .map(|input| {
+                    cx.subscribe(input, |this: &mut Self, _, event: &InputEvent, cx| {
+                        if let InputEvent::Change = event {
+                            this.save_error = None;
+                            cx.notify();
+                        }
+                    })
+                })
+                .collect();
+        watch.push(cx.subscribe(&body_text, |_, _, event: &InputEvent, cx| {
+            if let InputEvent::Change = event {
+                cx.notify();
+            }
+        }));
+        for rows in [&query, &headers, &form, &parts] {
+            watch.push(cx.observe(rows, |_, _, cx| cx.notify()));
+        }
+        watch.push(cx.observe(&AppModel::global(cx), |_, _, cx| cx.notify()));
+        watch.push(cx.on_release(|this: &mut Self, cx| {
+            if let Phase::Done(r) = &this.phase {
+                http::send::drop_response(&cx.backend().http, &r.response_id);
+            }
+            if let Phase::Sending { send_id, .. } = &this.phase {
+                http::send::cancel(&cx.backend().http, send_id);
+            }
+        }));
+
+        Self {
+            request_id,
+            project_id: request.project_id.clone(),
+            fallback_name: request.name.clone().into(),
+            saved: d.clone(),
+            method: d.method,
+            url,
+            query,
+            headers,
+            body_kind,
+            body_text,
+            content_type,
+            form,
+            parts,
+            auth_kind,
+            username,
+            password,
+            token,
+            follow_redirects: d.settings.follow_redirects,
+            timeout,
+            section: Section::Params,
+            response_tab: ResponseTab::Body,
+            phase: Phase::Idle,
+            pretty: true,
+            response_body,
+            saving: false,
+            save_error: None,
+            saved_once: false,
+            focus: cx.focus_handle(),
+            send_task: Task::ready(()),
+            save_task: Task::ready(()),
+            tick: Task::ready(()),
+            _watch: watch,
+        }
+    }
+
+    /// The definition as currently typed.
+    pub fn draft(&self, cx: &App) -> RequestDefinition {
+        let v = |i: &Entity<InputState>| i.read(cx).value().to_string();
+        let secret = |i: &Entity<InputState>| {
+            let value = v(i).trim().to_owned();
+            (!value.is_empty()).then_some(value)
+        };
+        let body = match self.body_kind {
+            BodyKind::None => RequestBody::None,
+            BodyKind::Raw => RequestBody::Raw {
+                text: self.body_text.read(cx).value().to_string(),
+                content_type: v(&self.content_type),
+            },
+            BodyKind::Json => RequestBody::Json {
+                text: self.body_text.read(cx).value().to_string(),
+            },
+            BodyKind::Form => RequestBody::Form {
+                fields: self.form.read(cx).values(cx),
+            },
+            BodyKind::Multipart => RequestBody::Multipart {
+                parts: self
+                    .parts
+                    .read(cx)
+                    .values(cx)
+                    .into_iter()
+                    .map(|r| Part {
+                        kind: PartKind::Text,
+                        name: r.name,
+                        value: r.value,
+                        enabled: r.enabled,
+                    })
+                    .collect(),
+            },
+        };
+        let auth = match self.auth_kind {
+            AuthKind::None => RequestAuth::None,
+            AuthKind::Basic => RequestAuth::Basic {
+                username: v(&self.username),
+                password: secret(&self.password),
+            },
+            AuthKind::Bearer => RequestAuth::Bearer {
+                token: secret(&self.token),
+            },
+        };
+        RequestDefinition {
+            method: self.method,
+            url: v(&self.url).trim().to_owned(),
+            query: self.query.read(cx).values(cx),
+            headers: self.headers.read(cx).values(cx),
+            body,
+            auth,
+            settings: RequestSettings {
+                follow_redirects: self.follow_redirects,
+                timeout_secs: v(&self.timeout).trim().parse().unwrap_or(0),
+            },
+        }
+    }
+
+    pub fn dirty(&self, cx: &App) -> bool {
+        self.draft(cx) != self.saved
+    }
+
+    pub fn sending(&self) -> bool {
+        matches!(self.phase, Phase::Sending { .. })
+    }
+
+    pub fn name(&self, cx: &App) -> SharedString {
+        AppModel::global(cx)
+            .read(cx)
+            .node(&self.request_id)
+            .map(|n| SharedString::from(n.name().to_owned()))
+            .unwrap_or_else(|| self.fallback_name.clone())
+    }
+
+    /// The environment a send uses: the project's active one; none at Home.
+    pub fn environment(&self, cx: &App) -> Option<(String, String)> {
+        let model = AppModel::global(cx).read(cx);
+        let project = model.project(self.project_id.as_deref()?)?;
+        let id = project.active_environment_id.as_deref()?;
+        let env = project.environment(id)?;
+        Some((env.id.clone(), env.name.clone()))
+    }
+
+    pub fn preview(&self, cx: &App) -> Preview {
+        let draft = self.draft(cx);
+        let env = self.environment(cx).map(|(id, _)| id);
+        match AppModel::global(cx).read(cx).config.as_ref() {
+            Some(config) => {
+                requests::preview(config, self.project_id.as_deref(), env.as_deref(), &draft)
+            }
+            None => Preview {
+                state: requests::PreviewState::Empty,
+                url: String::new(),
+                secrets: Vec::new(),
+                plain_http_host: None,
+            },
+        }
+    }
+
+    pub fn set_method(&mut self, method: HttpMethod, cx: &mut Context<Self>) {
+        self.method = method;
+        cx.notify();
+    }
+
+    pub fn set_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        self.section = section;
+        cx.notify();
+    }
+
+    pub fn set_body_kind(&mut self, kind: BodyKind, cx: &mut Context<Self>) {
+        self.body_kind = kind;
+        cx.notify();
+    }
+
+    pub fn set_auth_kind(&mut self, kind: AuthKind, cx: &mut Context<Self>) {
+        self.auth_kind = kind;
+        cx.notify();
+    }
+
+    pub fn set_follow_redirects(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.follow_redirects = on;
+        cx.notify();
+    }
+
+    pub fn set_pretty(&mut self, pretty: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.pretty = pretty;
+        self.show_body(window, cx);
+        cx.notify();
+    }
+
+    /// Formats a JSON body; references stay where they were.
+    pub fn format_body(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.body_text.read(cx).value().to_string();
+        if let Some(pretty) = format::format_json_template(&text) {
+            self.body_text
+                .update(cx, |editor, cx| editor.set_value(pretty, window, cx));
+            cx.notify();
+        }
+    }
+
+    /// The body text of the response as the code view shows it.
+    pub fn shown_body(&self) -> Option<String> {
+        let Phase::Done(result) = &self.phase else {
+            return None;
+        };
+        let http::BodyView::Text {
+            text, content_type, ..
+        } = &result.body
+        else {
+            return None;
+        };
+        if self.pretty
+            && (format::is_json(content_type.as_deref())
+                || text.trim_start().starts_with(['{', '[']))
+            && let Some(pretty) = format::pretty_json(text)
+        {
+            return Some(pretty);
+        }
+        Some(text.clone())
+    }
+
+    fn show_body(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.shown_body().unwrap_or_default();
+        self.response_body
+            .update(cx, |editor, cx| editor.set_value(text, window, cx));
+    }
+
+    pub fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sending() {
+            return;
+        }
+        let draft = self.draft(cx);
+        let environment = self.environment(cx).map(|(id, _)| id);
+        let backend = cx.backend();
+        let (store, secrets, client) = (
+            backend.store.clone(),
+            backend.secrets.clone(),
+            backend.http.clone(),
+        );
+        if let Phase::Done(previous) = &self.phase {
+            http::send::drop_response(&client, &previous.response_id);
+        }
+        let send_id = format!(
+            "{}:{}",
+            self.request_id,
+            SENDS.fetch_add(1, Ordering::Relaxed)
+        );
+        let request_id = self.request_id.clone();
+        let id = send_id.clone();
+        let running = backend.spawn(async move {
+            http::send::send(
+                &store,
+                &secrets,
+                &client,
+                &request_id,
+                &draft,
+                environment.as_deref(),
+                &id,
+            )
+            .await
+        });
+        self.phase = Phase::Sending {
+            send_id,
+            started: Instant::now(),
+        };
+        self.send_task = cx.spawn_in(window, async move |this, cx| {
+            let result = running.await.unwrap_or_else(|| {
+                Err(CommandError::new(
+                    "unknown",
+                    "the send stopped before it finished",
+                ))
+            });
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.phase = match result {
+                    Ok(r) => Phase::Done(Box::new(r)),
+                    Err(e) if e.code == "cancelled" => Phase::Cancelled,
+                    Err(e) => Phase::Failed(e),
+                };
+                this.tick = Task::ready(());
+                this.show_body(window, cx);
+                cx.notify();
+            });
+        });
+        self.tick = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        });
+        cx.notify();
+    }
+
+    pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        if let Phase::Sending { send_id, .. } = &self.phase {
+            http::send::cancel(&cx.backend().http, send_id);
+        }
+    }
+
+    pub fn send_or_cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sending() {
+            self.cancel(cx);
+        } else {
+            self.send(window, cx);
+        }
+    }
+
+    pub fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving {
+            return;
+        }
+        let draft = self.draft(cx);
+        let store = cx.backend().store.clone();
+        let id = self.request_id.clone();
+        let saving = cx
+            .backend()
+            .spawn(async move { requests::update(&store, &id, &draft) });
+        self.saving = true;
+        self.save_error = None;
+        cx.notify();
+        self.save_task = cx.spawn_in(window, async move |this, cx| {
+            let result = saving.await.unwrap_or_else(|| {
+                Err(CommandError::new(
+                    "unknown",
+                    "the save stopped before it finished",
+                ))
+            });
+            let _ = this.update(cx, |this, cx| {
+                this.saving = false;
+                match result {
+                    Ok(request) => {
+                        this.saved = request.definition;
+                        this.saved_once = true;
+                        AppModel::global(cx).update(cx, |m, cx| m.reload(cx));
+                    }
+                    Err(e) => {
+                        this.save_error = Some(tf(
+                            "requests.bar.saveError",
+                            "Not saved: {error}",
+                            &[("error", &error_text(&e))],
+                        ))
+                    }
+                }
+                cx.notify();
+            });
+        });
+    }
+
+    pub fn copy_body(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::component::WindowExt as _;
+        use gpui_kit::component::notification::Notification;
+        let Some(text) = self.shown_body() else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        window.push_notification(
+            Notification::success(t("requests.response.copied", "Body copied")),
+            cx,
+        );
+    }
+
+    /// Asks where to save the body as received (decoded, unmasked), then writes it there.
+    pub fn save_body(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Phase::Done(result) = &self.phase else {
+            return;
+        };
+        let response_id = result.response_id.clone();
+        let truncated = matches!(
+            result.body,
+            http::BodyView::Text {
+                stopped_at_cap: true,
+                ..
+            } | http::BodyView::Binary {
+                stopped_at_cap: true,
+                ..
+            }
+        );
+        let backend = cx.backend();
+        let client = backend.http.clone();
+        let home = backend.store.dir().to_path_buf();
+        let Some(name) = http::send::body_file_name(&client, &response_id) else {
+            let gone = t(
+                "errors.http.responseGone",
+                "the response is no longer available; send the request again",
+            );
+            notify_save_failed(gone, window, cx);
+            return;
+        };
+        let start = std::env::home_dir()
+            .map(|h| h.join("Downloads"))
+            .filter(|d| d.is_dir())
+            .or_else(std::env::home_dir)
+            .unwrap_or_default();
+        let picked = cx.prompt_for_new_path(&start, Some(&name));
+        cx.spawn_in(window, async move |_, cx| {
+            let Ok(Ok(Some(path))) = picked.await else {
+                return;
+            };
+            // File I/O off the UI thread; the picked path never leaves this machine.
+            let (tx, rx) = futures::channel::oneshot::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(http::send::save_body(&client, &home, &response_id, path));
+            });
+            let result = rx.await.unwrap_or_else(|_| {
+                Err(CommandError::new(
+                    "unknown",
+                    "the save stopped before it finished",
+                ))
+            });
+            let _ = cx.update(|window, cx| match result {
+                Ok(file) => {
+                    use gpui_kit::component::WindowExt as _;
+                    use gpui_kit::component::notification::Notification;
+                    let text = if truncated {
+                        tf(
+                            "requests.response.savedTruncated",
+                            "Saved {file}. Only the first {size} was received.",
+                            &[
+                                ("file", &file),
+                                ("size", &format::size(http::KEEP_CAP as u64)),
+                            ],
+                        )
+                    } else {
+                        tf(
+                            "requests.response.saved",
+                            "Saved {file}",
+                            &[("file", &file)],
+                        )
+                    };
+                    window.push_notification(Notification::success(text), cx);
+                }
+                Err(e) => notify_save_failed(error_text(&e), window, cx),
+            });
+        })
+        .detach();
+    }
+}
+
+fn notify_save_failed(message: SharedString, window: &mut Window, cx: &mut App) {
+    use gpui_kit::component::WindowExt as _;
+    use gpui_kit::component::notification::Notification;
+    window.push_notification(
+        Notification::error(message).title(t("requests.response.saveFailed", "Body not saved")),
+        cx,
+    );
+}
+
+impl Focusable for RequestView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl TabItem for RequestView {
+    fn tab_info(&self, cx: &App) -> TabInfo {
+        let name = self.name(cx);
+        TabInfo {
+            title: if self.dirty(cx) {
+                format!("{name} \u{2022}").into()
+            } else {
+                name
+            },
+            status: if self.sending() {
+                DotStatus::Connecting
+            } else {
+                DotStatus::Idle
+            },
+            host_id: None,
+        }
+    }
+}

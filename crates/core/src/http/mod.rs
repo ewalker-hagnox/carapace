@@ -16,7 +16,8 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-pub use build::SecretValues;
+pub use body::BodyView;
+pub use build::{SecretUse, SecretValues, Sent, SentHeader, Where};
 pub use client::Client;
 pub use error::HttpError;
 pub use redact::MASK;
@@ -25,15 +26,13 @@ pub use state::{Busy, Kept, Responses, Sends};
 use crate::config::EnvironmentKind;
 use crate::config::validate::{MAX_TIMEOUT_SECS, MIN_TIMEOUT_SECS};
 use crate::vars::ResolvedRequest;
-use body::BodyView;
-use build::Sent;
 
 pub const MAX_REDIRECTS: usize = 10;
 pub const DISPLAY_CAP: usize = 5 * 1024 * 1024;
 pub const KEEP_CAP: usize = 50 * 1024 * 1024;
 pub const MAX_KEPT: usize = 16;
 pub const MAX_SENDS: usize = 8;
-const USER_AGENT: &str = concat!("Carapace/", env!("CARGO_PKG_VERSION"));
+pub const USER_AGENT: &str = concat!("Carapace/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Sizes {
