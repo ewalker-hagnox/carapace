@@ -237,19 +237,22 @@ fn render_row(ix: usize, row: Row, cx: &App) -> impl IntoElement + use<> {
                 .flex_1()
                 .min_w_0()
                 .child(
-                    Button::new(("edited-open", ix))
-                        .link()
-                        .label(name.clone())
-                        .tooltip(tf(
-                            "externalEditor.page.openAria",
-                            "Open {name} in the external editor",
-                            &[("name", &name)],
-                        ))
-                        .disabled(row.blocked.is_some())
-                        .on_click({
-                            let file = file.clone();
-                            move |_, window, cx| actions::reopen(file.clone(), window, cx)
-                        }),
+                    // Its own row, so the link keeps its width instead of the column's.
+                    h_flex().min_w_0().child(
+                        Button::new(("edited-open", ix))
+                            .link()
+                            .label(name.clone())
+                            .tooltip(tf(
+                                "externalEditor.page.openAria",
+                                "Open {name} in the external editor",
+                                &[("name", &name)],
+                            ))
+                            .disabled(row.blocked.is_some())
+                            .on_click({
+                                let file = file.clone();
+                                move |_, window, cx| actions::reopen(file.clone(), window, cx)
+                            }),
+                    ),
                 )
                 .child(
                     div()

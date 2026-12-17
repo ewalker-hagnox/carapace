@@ -31,7 +31,7 @@ Every connection checks the server's host key. There is no option to turn this o
 Carapace looks the host up in its own `known_hosts` file (in the data folder) first, then in your `~/.ssh/known_hosts`, which it reads but never writes. Plain and hashed (`|1|…`) entries are supported, on `host` or `[host]:port`. Keys listed under `@revoked` are refused.
 
 - **Unknown host**: Carapace shows the host, the key algorithm and the SHA256 fingerprint and waits for your decision (up to two minutes). **Accept and connect** adds the key to Carapace's `known_hosts`; **Reject** or no answer stops the connection.
-- **Changed key**: if the host has a known key and the server presents a different one, the connection is refused and **Host key has changed** shows the known and presented fingerprints. This happens when a server is reinstalled or its keys are rotated, and also when someone intercepts the connection. Check the new fingerprint with the server administrator before choosing **Replace stored key**, then connect again. **Close** leaves everything as it was.
+- **Changed key**: if the host has a known key and the server presents a different one, the connection is refused and **Host key has changed** shows the known and presented fingerprints. This happens when a server is reinstalled or its keys are rotated, and also when someone intercepts the connection. Check the new fingerprint with the server administrator before choosing **Replace stored key**, which stores the new key and connects. **Close** leaves everything as it was.
 - If a `known_hosts` file cannot be read (permissions, a folder in its place), the connection fails instead of treating the host as unknown.
 
 ![Host key has changed](images/host-key-changed-light.png)

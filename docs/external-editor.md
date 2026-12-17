@@ -46,7 +46,7 @@ When the server file changed since your last upload, **File changed on the serve
 
 ![Conflict dialog](images/external-conflict-light.png)
 
-- **Overwrite server**: upload your copy over the server's version.
+- **Overwrite server**: upload your copy over the server's version. The changes made on the server are lost.
 - **Use server version**: replace your local copy with the server's. Unsaved edits in your editor may be lost.
 - **Keep my copy**: decide later; the file stays held in the "Changed on server" state.
 

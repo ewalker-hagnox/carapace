@@ -120,11 +120,17 @@ pub fn buttons(kind: ChoiceKind) -> Vec<ChoiceButton> {
             cancel(),
         ],
         ChoiceKind::ExternalChanged => vec![
-            button(
-                Choice::Overwrite,
-                t("editor.choice.overwriteServer", "Overwrite server"),
-                Look::Danger,
-            ),
+            ChoiceButton {
+                hint: Some(t(
+                    "editor.choice.overwriteServerHint",
+                    "Replaces the server's version with your copy. The changes made on the server are lost.",
+                )),
+                ..button(
+                    Choice::Overwrite,
+                    t("editor.choice.overwriteServer", "Overwrite server"),
+                    Look::Danger,
+                )
+            },
             ChoiceButton {
                 hint: Some(t(
                     "editor.choice.useServerHint",
@@ -240,7 +246,11 @@ pub fn ask(
     let (text, detail) = text(kind, name, host);
     window.open_dialog(cx, move |dialog, _, _| {
         let buttons = buttons(kind);
-        let hints: Vec<SharedString> = buttons.iter().filter_map(|b| b.hint.clone()).collect();
+        // A hint names its button: it sits above all of them.
+        let hints: Vec<(SharedString, SharedString)> = buttons
+            .iter()
+            .filter_map(|b| Some((b.label.clone(), b.hint.clone()?)))
+            .collect();
         let body = if kind == ChoiceKind::Unsaved {
             div().child(text.clone()).into_any_element()
         } else {
@@ -280,7 +290,13 @@ pub fn ask(
                 v_flex()
                     .gap_2()
                     .child(body)
-                    .children(hints.into_iter().map(|h| div().text_sm().child(h))),
+                    .children(hints.into_iter().map(|(label, hint)| {
+                        div().text_sm().child(tf(
+                            "editor.choice.hintLine",
+                            "{button}: {hint}",
+                            &[("button", &label), ("hint", &hint)],
+                        ))
+                    })),
             )
             .footer(footer)
             .on_cancel(move |_, _, _| {

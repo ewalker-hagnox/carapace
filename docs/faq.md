@@ -31,7 +31,7 @@ Ask the server administrator for the new fingerprint, or read it on the server:
 for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
 ```
 
-If it matches the **Presented** fingerprint, choose **Replace stored key** and connect again. If the old key came from your `~/.ssh/known_hosts`, Carapace stores the new key in its own file and leaves yours unchanged; update yours with `ssh-keygen -R <host>` if you also use `ssh`.
+If it matches the **Presented** fingerprint, choose **Replace stored key**: Carapace stores the new key and connects. If the old key came from your `~/.ssh/known_hosts`, Carapace stores the new key in its own file and leaves yours unchanged; update yours with `ssh-keygen -R <host>` if you also use `ssh`.
 
 ### "Missing variables: …"
 

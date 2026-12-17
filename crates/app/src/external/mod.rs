@@ -11,6 +11,7 @@ mod page;
 pub mod view;
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -222,12 +223,30 @@ impl EditedFiles {
             if recovered > 0 {
                 cx.update(|cx| alert_recovered(recovered, cx));
             }
+            // The alerts on screen, by `alert_key`: each goes once no file is in its state.
+            let mut shown: HashSet<String> = HashSet::new();
             while let Some(event) = rx.next().await {
-                let Ok(alert) = this.update(cx, |this, cx| this.apply(event, cx)) else {
+                let Ok((alert, live)) = this.update(cx, |this, cx| {
+                    let alert = this.apply(event, cx);
+                    let live: HashSet<String> = this.files.iter().map(alert_key).collect();
+                    (alert, live)
+                }) else {
                     break;
                 };
                 if let Some(file) = alert {
+                    shown.insert(alert_key(&file));
                     cx.update(|cx| alert_file(&file, cx));
+                }
+                let gone: Vec<String> = shown.difference(&live).cloned().collect();
+                for key in gone {
+                    shown.remove(&key);
+                    cx.update(|cx| {
+                        if let Some(window) = cx.active_window() {
+                            let _ = window.update(cx, |_, window, cx| {
+                                window.remove_notification1::<FileAlert>(key, cx)
+                            });
+                        }
+                    });
                 }
             }
         });
@@ -338,8 +357,14 @@ fn alert_recovered(count: usize, cx: &mut App) {
     push(note, cx);
 }
 
+struct FileAlert;
+
+fn alert_key(file: &EditedFile) -> String {
+    format!("{}:{:?}", file.host_id, file.state)
+}
+
 /// One alert per host and state: a file entering a state other files of its host are already
-/// in says how many there are.
+/// in says how many there are, and replaces the alert shown for them.
 fn alert_file(file: &EditedFile, cx: &mut App) {
     let host = host_name(&file.host_id, cx);
     let count = EditedFiles::global(cx)
@@ -428,6 +453,7 @@ fn alert_file(file: &EditedFile, cx: &mut App) {
         Notification::warning(text)
     }
     .title(title)
+    .id1::<FileAlert>(alert_key(file))
     .action(review_button(Some(file.id.clone())));
     push(note, cx);
 }

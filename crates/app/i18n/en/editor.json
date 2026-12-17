@@ -18,6 +18,8 @@
     "overwriteServer": "Overwrite server",
     "useServer": "Use server version",
     "useServerHint": "Replaces your local copy. Unsaved edits in your editor may be lost.",
+    "overwriteServerHint": "Replaces the server's version with your copy. The changes made on the server are lost.",
+    "hintLine": "{button}: {hint}",
     "keepMine": "Keep my copy",
     "uploadAnyway": "Upload anyway",
     "stopEditing": "Stop editing"

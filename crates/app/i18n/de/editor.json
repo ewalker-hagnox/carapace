@@ -18,6 +18,8 @@
     "overwriteServer": "Auf dem Server überschreiben",
     "useServer": "Serverversion verwenden",
     "useServerHint": "Ersetzt Ihre lokale Kopie. Nicht gespeicherte Änderungen in Ihrem Editor können verloren gehen.",
+    "overwriteServerHint": "Ersetzt die Version auf dem Server durch Ihre Kopie. Die Änderungen auf dem Server gehen verloren.",
+    "hintLine": "{button}: {hint}",
     "keepMine": "Meine Kopie behalten",
     "uploadAnyway": "Trotzdem hochladen",
     "stopEditing": "Bearbeitung beenden"

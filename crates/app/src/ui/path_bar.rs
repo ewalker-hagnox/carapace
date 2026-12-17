@@ -59,11 +59,21 @@ impl RenderOnce for PathBar {
                     _ => item,
                 }
             });
+        // A path too long for the bar loses its start, not the folder being shown: the end is
+        // pinned right and the inner box is at least as wide as the bar, so a short path stays
+        // on the left.
         div()
             .min_w_0()
+            .flex()
+            .justify_end()
             .overflow_hidden()
             .text_sm()
             .refine_style(&self.style)
-            .child(Breadcrumb::new().id(self.id).children(items))
+            .child(
+                div()
+                    .flex_none()
+                    .min_w_full()
+                    .child(Breadcrumb::new().id(self.id).children(items)),
+            )
     }
 }

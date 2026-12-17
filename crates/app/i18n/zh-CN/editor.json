@@ -18,6 +18,8 @@
     "overwriteServer": "覆盖服务器",
     "useServer": "使用服务器版本",
     "useServerHint": "替换您的本地副本。编辑器中未保存的编辑可能会丢失。",
+    "overwriteServerHint": "用你的副本替换服务器上的版本。服务器上所做的更改将丢失。",
+    "hintLine": "{button}：{hint}",
     "keepMine": "保留我的副本",
     "uploadAnyway": "仍然上传",
     "stopEditing": "停止编辑"

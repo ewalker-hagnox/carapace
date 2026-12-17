@@ -18,6 +18,8 @@
     "overwriteServer": "Sobrescrever servidor",
     "useServer": "Usar versão do servidor",
     "useServerHint": "Substitui sua cópia local. Edições não salvas no seu editor podem ser perdidas.",
+    "overwriteServerHint": "Substitui a versão do servidor pela sua cópia. As alterações feitas no servidor são perdidas.",
+    "hintLine": "{button}: {hint}",
     "keepMine": "Manter minha cópia",
     "uploadAnyway": "Enviar mesmo assim",
     "stopEditing": "Parar de editar"

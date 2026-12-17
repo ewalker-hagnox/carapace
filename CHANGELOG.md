@@ -35,6 +35,10 @@
 - A request stayed highlighted in the sidebar after its tab was closed.
 - A long warning on an SSH key ran into the **Actions** column instead of wrapping.
 - A host editor tab is titled "web-1 · Edit host" instead of "web-1 · web-1".
+- A long path in the file explorer keeps the current folder visible and cuts the start instead.
+- In **Edited files**, the file name is aligned left instead of centered.
+- The "File changed on the server" dialog says which button each warning is about, and warns that **Overwrite server** loses the server's changes.
+- The alert for a file changed on the server goes away once the conflict is resolved.
 
 ## 0.3.0 (2026-11-22)
 
