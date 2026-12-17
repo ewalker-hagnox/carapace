@@ -79,3 +79,6 @@ pub fn cancel(ssh: &SshManager, test_id: &str) -> Res<()> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod e2e_tests;

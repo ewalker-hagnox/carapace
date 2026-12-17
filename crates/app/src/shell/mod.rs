@@ -63,6 +63,7 @@ pub struct Shell {
     home: Entity<home::HomePage>,
     global_variables: Entity<crate::manage::GlobalVariablesPage>,
     project: Option<Entity<crate::manage::ProjectPage>>,
+    keys: Entity<crate::keys::KeysPage>,
 }
 
 impl Shell {
@@ -82,6 +83,7 @@ impl Shell {
             home: cx.new(home::HomePage::new),
             global_variables: cx.new(|cx| crate::manage::GlobalVariablesPage::new(window, cx)),
             project: None,
+            keys: cx.new(crate::keys::KeysPage::new),
             model,
             workspace,
         }
@@ -128,7 +130,7 @@ impl Shell {
             Route::Project(id) => self.project_page(id, cx).into_any_element(),
             Route::Settings => crate::settings::page(window, cx).into_any_element(),
             Route::GlobalVariables => self.global_variables.clone().into_any_element(),
-            route @ Route::Keys => home::placeholder(&route).into_any_element(),
+            Route::Keys => self.keys.clone().into_any_element(),
         }
     }
 

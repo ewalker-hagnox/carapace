@@ -21,6 +21,10 @@ pub struct Closer {
 }
 
 impl Closer {
+    pub fn window(&self) -> AnyWindowHandle {
+        self.window
+    }
+
     pub fn close(&self, cx: &mut App) {
         if let Some(id) = self.id.get() {
             let _ = self

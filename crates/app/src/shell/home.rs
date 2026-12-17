@@ -11,7 +11,6 @@ use gpui_kit::{
     Window, div,
 };
 
-use super::workspace::Route;
 use crate::i18n::{t, tf};
 use crate::manage::{self, NodeList};
 use crate::model::AppModel;
@@ -118,19 +117,4 @@ impl Render for HomePage {
             )
             .into_any_element()
     }
-}
-
-/// Pages that are not built yet.
-pub fn placeholder(route: &Route) -> impl IntoElement {
-    let title = match route {
-        Route::Keys => t("sidebar.keys", "SSH keys"),
-        Route::GlobalVariables => t("sidebar.globalVariables", "Global variables"),
-        Route::Settings => t("sidebar.settings", "Settings"),
-        Route::Home | Route::Project(_) => t("shell.home", "Home"),
-    };
-    div().size_full().child(
-        EmptyState::new(title)
-            .icon(IconName::Construction)
-            .size_full(),
-    )
 }

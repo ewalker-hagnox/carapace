@@ -9,7 +9,7 @@
 
 mod confirm;
 mod environments;
-mod form_dialog;
+pub mod form_dialog;
 mod host_editor;
 mod name_dialog;
 mod node_list;
