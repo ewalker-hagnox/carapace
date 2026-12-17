@@ -115,7 +115,13 @@ impl Sidebar {
                                     .child(StatusDot::new(status.dot))
                             })
                             .active(self.selected.as_deref() == Some(id.as_str()))
-                            .on_click(select(this, id))
+                            .on_click({
+                                let select = select(this, id.clone());
+                                move |event, window, cx| {
+                                    select(event, window, cx);
+                                    crate::terminal::focus_existing(&id, window, cx);
+                                }
+                            })
                             .context_menu(move |popup, _, _| {
                                 let popup = menu.build(popup).separator();
                                 manage::node_context_menu(popup, &edit)
@@ -201,14 +207,14 @@ impl HostMenu {
         let env = self.environment_id.clone();
         let mut menu = menu
             .item(
-                PopupMenuItem::new(t("sidebar.openTerminal", "Open terminal"))
+                PopupMenuItem::new(t("sidebar.menu.newTerminal", "New terminal"))
                     .icon(IconName::SquareTerminal)
                     .on_click(move |_, window, cx| {
                         crate::terminal::open(terminal.clone(), window, cx)
                     }),
             )
             .item(
-                PopupMenuItem::new(t("sidebar.openFiles", "Open files"))
+                PopupMenuItem::new(t("sidebar.menu.openFiles", "Browse files"))
                     .icon(IconName::FolderOpen)
                     .on_click(move |_, window, cx| crate::files::open(files.clone(), window, cx)),
             );

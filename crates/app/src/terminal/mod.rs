@@ -103,6 +103,30 @@ fn next_number(host_id: &str, cx: &mut App) -> usize {
 }
 
 /// Opens a new terminal tab on `host_id` (connecting first when needed).
+/// Brings the host's most recent terminal tab to the front. `false` when it has none.
+pub fn focus_existing(host_id: &str, window: &mut Window, cx: &mut App) -> bool {
+    let prefix = format!("terminal:{host_id}:");
+    let workspace = Workspace::global(cx);
+    let Some(index) = workspace
+        .read(cx)
+        .tabs
+        .iter()
+        .rposition(|tab| tab.key.starts_with(&prefix))
+    else {
+        return false;
+    };
+    workspace.update(cx, |w, cx| w.activate(index, cx));
+    if let Ok(view) = workspace.read(cx).tabs[index]
+        .view
+        .clone()
+        .downcast::<TerminalView>()
+    {
+        view.update(cx, |v, cx| window.focus(&v.focus, cx));
+    }
+    true
+}
+
+/// Always a new terminal tab, numbered per host.
 pub fn open(host_id: String, window: &mut Window, cx: &mut App) {
     let number = next_number(&host_id, cx);
     let key = format!("terminal:{host_id}:{number}");
