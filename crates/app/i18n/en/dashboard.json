@@ -26,5 +26,7 @@
     "show": "Show",
     "all": "All",
     "connected": "Connected"
-  }
+  },
+  "emptyHint": "Add a host to connect to it over SSH, or a request to call an HTTP API.",
+  "emptyHostsHint": "Add a host to connect to it over SSH."
 }

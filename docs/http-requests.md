@@ -6,11 +6,11 @@ A request is an HTTP call saved next to your hosts: a method, a URL, query param
 
 ## Create and open a request
 
-A request can live wherever a host can: at Home, in a project, or in any collection. Create one with **+** > **New request** in the sidebar, **New request here** in a collection's menu, or **New request** in the project's **Requests** tab. Its name must be unique among the requests of its collection; a host and a request can share a name.
+A request can live wherever a host can: at Home, in a project, or in any collection. Create one with **New request** on the Home page or in a project's **Requests** tab, or **New request here** in a collection's menu. The dialog asks for its name and its **Location**: the top level or a collection of the scope. Its name must be unique among the requests of its collection; a host and a request can share a name.
 
 Click a request in the sidebar to open it in a workspace tab, next to the terminal and file tabs. A request has at most one tab. The sidebar filter also matches request URLs, and each project's dashboard has a **Requests** tab with search.
 
-Rename, duplicate, move and delete work from the row's menu, as for hosts. **Duplicate** copies the saved request, not unsaved edits. Moving a request never asks for confirmation, even to another project, and can be undone.
+Rename, duplicate, **Move to…** and delete are in the right-click menu of the request in the sidebar. **Duplicate** copies the saved request, not unsaved edits. Moving a request to another scope changes the variables it resolves with, so Carapace asks first. An open request shows where it is (scope and collections) above its URL.
 
 ## Edit and send
 

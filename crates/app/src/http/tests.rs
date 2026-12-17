@@ -228,3 +228,31 @@ fn the_tab_closes_when_its_request_is_deleted(cx: &mut TestAppContext) {
     });
     wait(cx, |cx| tabs(cx) == 0);
 }
+
+#[gpui_kit::test]
+fn an_open_request_follows_its_move_to_another_project(cx: &mut TestAppContext) {
+    let (f, cx) = open("https://a.example/".into(), cx);
+    let id = f.view.read_with(cx, |v, _| v.request_id.clone());
+    let project = cx.update(|_, cx| {
+        let store = crate::backend::BackendExt::backend(cx).store.clone();
+        let project = store.create_project("Shop").unwrap();
+        let collection = store
+            .create_collection(Some(&project.id), None, "Storefront")
+            .unwrap();
+        store
+            .move_node(&id, Some(&project.id), Some(&collection.id), |_| {})
+            .unwrap();
+        crate::model::AppModel::global(cx).update(cx, |m, cx| m.reload(cx));
+        project.id
+    });
+    wait(cx, |cx| {
+        f.view
+            .read_with(cx, |v, _| v.project_id.as_deref() == Some(project.as_str()))
+    });
+    let place = cx.read(|cx| {
+        let model = crate::model::AppModel::global(cx).read(cx);
+        let node = model.node(&id).unwrap();
+        crate::manage::location::path(model, node.project_id(), node.parent_id())
+    });
+    assert_eq!(place, "Shop / Storefront");
+}

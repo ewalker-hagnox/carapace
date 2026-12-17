@@ -20,6 +20,7 @@ icon_assets!(
         FilePen,
         FilePlus,
         FileQuestionMark,
+        FolderInput,
         FolderKanban,
         FolderOpen,
         FolderPlus,

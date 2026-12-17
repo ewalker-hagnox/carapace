@@ -1,16 +1,19 @@
-//! Asks for a name: new and renamed projects and collections.
+//! Asks for a name: new and renamed projects, collections and requests; a new request also
+//! picks its location.
 
 use std::rc::Rc;
 
 use carapace_core::error::CommandError;
 use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::select::Select;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
     SharedString, Window,
 };
 
 use super::form_dialog::{self, Closer};
+use super::location::{self, Picker};
 use super::{name_taken, validate};
 use crate::i18n::{error_text, t};
 
@@ -27,6 +30,7 @@ pub struct Spec {
 
 pub struct NameForm {
     input: Entity<InputState>,
+    location: Option<Picker>,
     error: Option<SharedString>,
     busy: bool,
     noun: &'static str,
@@ -66,7 +70,15 @@ impl Render for NameForm {
         if let Some(error) = &self.error {
             name = name.error(error.clone());
         }
-        v_form().child(name)
+        let form = v_form().child(name);
+        match &self.location {
+            Some(location) => form.child(
+                field()
+                    .label(t("manage.hostEditor.location", "Location"))
+                    .child(Select::new(location)),
+            ),
+            None => form,
+        }
     }
 }
 
@@ -78,6 +90,32 @@ pub fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
+    open_form(
+        spec,
+        None,
+        Rc::new(move |name, _, cx, done| save(name, cx, done)),
+        window,
+        cx,
+    );
+}
+
+/// [`open`] with a location select under the name, on `parent_id` of scope `project_id`;
+/// `save` also gets the picked collection (`None`: the top level).
+pub fn open_placed(
+    spec: Spec,
+    project_id: Option<&str>,
+    parent_id: Option<&str>,
+    save: impl Fn(String, Option<String>, &mut App, Done) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let picker = location::picker(project_id, parent_id, window, cx);
+    open_form(spec, Some(picker), Rc::new(save), window, cx);
+}
+
+type Save = Rc<dyn Fn(String, Option<String>, &mut App, Done)>;
+
+fn open_form(spec: Spec, location: Option<Picker>, save: Save, window: &mut Window, cx: &mut App) {
     let input = cx.new(|cx| {
         let state = InputState::new(window, cx).default_value(spec.initial.clone());
         match spec.placeholder.clone() {
@@ -96,28 +134,32 @@ pub fn open(
         .detach();
         NameForm {
             input: input.clone(),
+            location: location.clone(),
             error: None,
             busy: false,
             noun: spec.noun,
         }
     });
-    let save = Rc::new(save);
     let submit: form_dialog::Submit = {
         let form = form.clone();
         Rc::new(move |closer: &Closer, cx: &mut App| {
-            let Some(name) = form.update(cx, |f, cx| {
+            let Some((name, parent)) = form.update(cx, |f, cx| {
                 if f.busy {
                     return None;
                 }
                 let name = f.checked(cx)?;
                 f.busy = true;
-                Some(name)
+                Some((
+                    name,
+                    f.location.as_ref().and_then(|l| location::picked(l, cx)),
+                ))
             }) else {
                 return;
             };
             let (form, closer) = (form.clone(), closer.clone());
             save(
                 name,
+                parent,
                 cx,
                 Box::new(move |result, cx| match result {
                     Ok(()) => closer.close(cx),

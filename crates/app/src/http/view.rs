@@ -244,7 +244,12 @@ impl RequestView {
             cx.observe(&AppModel::global(cx), |this: &mut Self, model, cx| {
                 // Deleted with its collection or project: the tab goes too. Only once the model
                 // has listed it, as a request just created reaches the model after its tab opens.
-                let listed = model.read(cx).node(&this.request_id).is_some();
+                let node = model.read(cx).node(&this.request_id);
+                let listed = node.is_some();
+                if let Some(node) = node {
+                    // Moved to another scope: its variables and environments change with it.
+                    this.project_id = node.project_id().map(str::to_owned);
+                }
                 if listed {
                     this.listed = true;
                 } else if this.listed {

@@ -2,7 +2,7 @@
 //! edited, sent and its response read. Sends and edits run in `carapace_core::http`; secret
 //! variables are read from the keychain there and never reach this module.
 //!
-//! Entry points: [`open`], [`new_request`], [`request_menu`] (row menus of a request),
+//! Entry points: [`open`], [`new_request`], [`request_items`] and [`delete_item`] (row menus of a request),
 //! [`init`] for the key bindings.
 
 mod format;
@@ -115,7 +115,7 @@ fn open_view(request_id: &str, cx: &App) -> Option<gpui_kit::Entity<RequestView>
         .and_then(|t| t.view.clone().downcast::<RequestView>().ok())
 }
 
-/// Asks for a name, creates a GET request with an empty URL and opens it. `project_id` and
+/// Asks for a name and a location (preset on `parent_id`), creates a GET request with an empty URL and opens it. `project_id` and
 /// `parent_id` `None`: the top level of Home.
 pub fn new_request(
     project_id: Option<String>,
@@ -124,7 +124,8 @@ pub fn new_request(
     cx: &mut App,
 ) {
     let handle = window.window_handle();
-    name_dialog::open(
+    let scope = project_id.clone();
+    name_dialog::open_placed(
         name_dialog::Spec {
             title: t("requests.dialog.newTitle", "New request"),
             submit: t("common.create", "Create"),
@@ -132,9 +133,11 @@ pub fn new_request(
             placeholder: Some(t("requests.dialog.placeholder", "Get user")),
             noun: "request",
         },
-        move |name, cx, done| {
+        scope.as_deref(),
+        parent_id.as_deref(),
+        move |name, parent, cx, done| {
             let store = cx.backend().store.clone();
-            let (project, parent) = (project_id.clone(), parent_id.clone());
+            let project = project_id.clone();
             call(
                 async move {
                     requests::create(&store, project.as_deref(), parent.as_deref(), &name, None)
@@ -297,9 +300,9 @@ pub fn delete_request(request_id: String, window: &mut Window, cx: &mut App) {
 }
 
 /// The actions on a request row: open, rename, duplicate, delete.
-pub fn request_menu(menu: PopupMenu, request_id: &str) -> PopupMenu {
-    let (open_id, rename_id, dup_id, delete_id) = (
-        request_id.to_owned(),
+/// The request actions of a row menu, before "Move to…": open, rename and duplicate.
+pub fn request_items(menu: PopupMenu, request_id: &str) -> PopupMenu {
+    let (open_id, rename_id, dup_id) = (
         request_id.to_owned(),
         request_id.to_owned(),
         request_id.to_owned(),
@@ -319,12 +322,12 @@ pub fn request_menu(menu: PopupMenu, request_id: &str) -> PopupMenu {
             .icon(IconName::CopyPlus)
             .on_click(move |_, window, cx| duplicate_request(dup_id.clone(), window, cx)),
     )
-    .separator()
-    .item(
-        PopupMenuItem::new(t("requests.menu.delete", "Delete"))
-            .icon(IconName::Trash)
-            .on_click(move |_, window, cx| delete_request(delete_id.clone(), window, cx)),
-    )
+}
+
+pub fn delete_item(request_id: String) -> PopupMenuItem {
+    PopupMenuItem::new(t("requests.menu.delete", "Delete"))
+        .icon(IconName::Trash)
+        .on_click(move |_, window, cx| delete_request(request_id.clone(), window, cx))
 }
 
 /// The "New request" item of a scope menu, "New request here" in a collection's.

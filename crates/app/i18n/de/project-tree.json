@@ -70,7 +70,8 @@
     "locations": "Orte",
     "noMatch": "Kein Ort entspricht „{query}“.",
     "current": "(aktueller Ort)",
-    "move": "Verschieben"
+    "move": "Verschieben",
+    "destination": "Ziel"
   },
   "move": {
     "title": "„{name}“ verschieben",
@@ -93,10 +94,14 @@
       },
       "hostToProject": "{name} verwendet dann die Variablen von {project}. Seine offenen Verbindungen werden geschlossen und seine gespeicherten Passwörter vergessen.",
       "hostToHome": "{name} verwendet dann nur globale Variablen. Seine offenen Verbindungen werden geschlossen und seine gespeicherten Passwörter vergessen.",
-      "collectionToProject": "{count, plural, one {Der Host} other {Die # Hosts}} in {name} {count, plural, one {verwendet} other {verwenden}} dann die Variablen von {project}. {count, plural, one {Seine offenen Verbindungen werden geschlossen und seine gespeicherten Passwörter vergessen.} other {Ihre offenen Verbindungen werden geschlossen und ihre gespeicherten Passwörter vergessen.}}",
-      "collectionToHome": "{count, plural, one {Der Host} other {Die # Hosts}} in {name} {count, plural, one {verwendet} other {verwenden}} dann nur globale Variablen. {count, plural, one {Seine offenen Verbindungen werden geschlossen und seine gespeicherten Passwörter vergessen.} other {Ihre offenen Verbindungen werden geschlossen und ihre gespeicherten Passwörter vergessen.}}",
-      "missing": "Nicht definiert in {scope}: {names}."
-    }
+      "missing": "Nicht definiert in {scope}: {names}.",
+      "requestToProject": "{name} verwendet dann die Variablen von {project}.",
+      "requestToHome": "{name} verwendet dann nur globale Variablen.",
+      "contentToProject": "Alles in {name} ({content}) verwendet dann die Variablen von {project}.",
+      "contentToHome": "Alles in {name} ({content}) verwendet dann nur globale Variablen.",
+      "hostsClosed": "Die offenen Verbindungen seiner Hosts werden geschlossen und ihre gespeicherten Passwörter vergessen."
+    },
+    "requestFailed": "Anfrage nicht verschoben"
   },
   "actions": {
     "newProject": "Neues Projekt",

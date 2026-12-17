@@ -10,7 +10,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+    ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
     AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -758,6 +758,13 @@ impl RequestView {
 
 impl Render for RequestView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let place = {
+            let model = AppModel::global(cx).read(cx);
+            model
+                .node(&self.request_id)
+                .map(|n| crate::manage::location::path(model, n.project_id(), n.parent_id()))
+        };
+        let muted = cx.theme().muted_foreground;
         let bar = self.bar(cx);
         let preview = self.preview_line(cx);
         let sections = self.sections(cx);
@@ -777,6 +784,17 @@ impl Render for RequestView {
                     .px_4()
                     .pt_3()
                     .pb_2()
+                    .when_some(place, |d, place| {
+                        d.child(
+                            h_flex()
+                                .gap_1()
+                                .items_center()
+                                .text_xs()
+                                .text_color(muted)
+                                .child(Icon::new(IconName::Folder).xsmall())
+                                .child(place),
+                        )
+                    })
                     .child(bar)
                     .when_some(preview, |d, p| d.child(p)),
             )

@@ -22,15 +22,15 @@ Each scope has a dashboard: the host cards grouped by collection, a search box (
 
 ### Moving and deleting
 
-Drag a host, a request or a collection in the sidebar onto a collection to move it there, or onto the **Hosts** or **Requests** heading to move it to the top level. **Move to…** in its **…** menu does the same and also reaches other projects.
+Drag a host, a request or a collection in the sidebar onto a collection to move it there, or onto the **Hosts** or **Requests** heading to move it to the top level. **Move to…**, in the right-click menu of a sidebar row or in a host card's **…** menu, does the same and also reaches other projects.
 
-Moving a host to another scope (Home to a project, or between projects) changes the variables it resolves with. Carapace warns before the move: the host's open connections are closed and its saved passwords are forgotten, and the warning lists variables that are not defined in the destination.
+Moving a host, a request or a collection to another scope (Home to a project, or between projects) changes the variables they resolve with, and Carapace asks first. The open connections of the moved hosts are closed and their saved passwords are forgotten.
 
-Deleting a collection or a project deletes everything in it. The confirmation says how many hosts and collections that is. Saved secrets of the deleted hosts are removed from the keychain.
+Deleting a collection or a project deletes everything in it. The confirmation says how many collections, hosts and requests that is. Saved secrets of the deleted hosts are removed from the keychain.
 
 ## Add a host
 
-Choose **New host** (sidebar **+**, a dashboard, or **New host here** in a collection's menu). The dialog shows where the host goes ("In: …").
+Choose **New host** (on a dashboard, or **New host here** in a collection's menu). The editor's **Location** field says where the host goes.
 
 ![The host dialog](images/host-dialog-light.png)
 

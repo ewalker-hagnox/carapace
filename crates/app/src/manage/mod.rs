@@ -12,6 +12,8 @@ pub mod environments;
 pub mod form_dialog;
 mod host_editor;
 mod host_test;
+pub(crate) mod location;
+mod move_dialog;
 pub(crate) mod name_dialog;
 mod project_page;
 pub mod validate;
@@ -271,6 +273,7 @@ pub fn move_node(
 ) {
     let failed = match AppModel::global(cx).read(cx).node(&node_id) {
         Some(Node::Host(_)) => t("projectTree.move.hostFailed", "Host not moved"),
+        Some(Node::Request(_)) => t("projectTree.move.requestFailed", "Request not moved"),
         _ => t("projectTree.move.collectionFailed", "Collection not moved"),
     };
     let backend = cx.backend();
@@ -363,8 +366,8 @@ pub fn destinations(model: &AppModel, node_id: &str) -> Vec<Destination> {
     out
 }
 
-/// Moves a node, asking first when it leaves its scope: its hosts then use other variables,
-/// lose their open connections and their saved passwords.
+/// Moves a node, asking first when it leaves its scope: its hosts and requests then use other
+/// variables, and its hosts lose their open connections and their saved passwords.
 pub fn move_node_asking(node_id: String, to: Destination, window: &mut Window, cx: &mut App) {
     let model = AppModel::global(cx).read(cx);
     let Some(node) = model.node(&node_id) else {
@@ -381,11 +384,11 @@ pub fn move_node_asking(node_id: String, to: Destination, window: &mut Window, c
         .and_then(|id| model.project(id))
         .map(|p| p.name.clone());
     let nodes: &[Node] = model.config.as_ref().map_or(&[], |c| &c.nodes);
-    let hosts = confirm::descendants(nodes, &node_id)
-        .iter()
-        .filter(|n| matches!(n, Node::Host(_)))
-        .count()
-        .to_string();
+    let inside = confirm::Counts::of(confirm::descendants(nodes, &node_id));
+    let content = confirm::Counts {
+        collections: 0,
+        ..inside
+    };
     let way = match (node.project_id(), &to.project_id) {
         (Some(_), None) => "out",
         (None, Some(_)) => "into",
@@ -402,16 +405,47 @@ pub fn move_node_asking(node_id: String, to: Destination, window: &mut Window, c
             "{name} will use global variables only. Its open connections are closed and its saved passwords are forgotten.",
             &[("name", &name)],
         ),
-        (_, Some(project)) => tf(
-            "projectTree.move.warning.collectionToProject",
-            "{count, plural, one {The # host} other {The # hosts}} in {name} will use the variables of {project}. Their open connections are closed and their saved passwords are forgotten.",
-            &[("count", &hosts), ("name", &name), ("project", project)],
+        (Node::Request(_), Some(project)) => tf(
+            "projectTree.move.warning.requestToProject",
+            "{name} will use the variables of {project}.",
+            &[("name", &name), ("project", project)],
         ),
-        (_, None) => tf(
-            "projectTree.move.warning.collectionToHome",
-            "{count, plural, one {The # host} other {The # hosts}} in {name} will use global variables only. Their open connections are closed and their saved passwords are forgotten.",
-            &[("count", &hosts), ("name", &name)],
+        (Node::Request(_), None) => tf(
+            "projectTree.move.warning.requestToHome",
+            "{name} will use global variables only.",
+            &[("name", &name)],
         ),
+        // An empty collection changes nothing that needs a warning.
+        (Node::Collection(_), _) if content.hosts + content.requests == 0 => {
+            move_node(node_id, to.project_id, to.parent_id, cx);
+            return;
+        }
+        (Node::Collection(_), project) => {
+            let text = content.text();
+            let uses = match project {
+                Some(project) => tf(
+                    "projectTree.move.warning.contentToProject",
+                    "Everything in {name} ({content}) will use the variables of {project}.",
+                    &[("content", &text), ("name", &name), ("project", project)],
+                ),
+                None => tf(
+                    "projectTree.move.warning.contentToHome",
+                    "Everything in {name} ({content}) will use global variables only.",
+                    &[("content", &text), ("name", &name)],
+                ),
+            };
+            if content.hosts == 0 {
+                uses
+            } else {
+                SharedString::from(format!(
+                    "{uses} {}",
+                    t(
+                        "projectTree.move.warning.hostsClosed",
+                        "The open connections of its hosts are closed and their saved passwords are forgotten.",
+                    )
+                ))
+            }
+        }
     };
     let title = match way {
         "out" => t(
@@ -453,7 +487,7 @@ pub fn node_menu(
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
     if matches!(node, Node::Request(_)) {
-        return crate::http::request_menu(menu, node.id());
+        return node_context_menu(menu, node);
     }
     let id = node.id().to_owned();
     let places = destinations(AppModel::global(cx).read(cx), &id);
@@ -479,15 +513,24 @@ pub fn node_menu(
         .item(delete_item(id))
 }
 
-/// [`node_menu`] without "Move to", for menus built outside the popup's context (the sidebar's
-/// context menu).
+/// [`node_menu`] with "Move to…" opening a dialog instead of a submenu, for menus built outside
+/// the popup's context (the sidebar's context menu) and for requests.
 pub fn node_context_menu(menu: PopupMenu, node: &Node) -> PopupMenu {
-    if matches!(node, Node::Request(_)) {
-        return crate::http::request_menu(menu, node.id());
-    }
-    edit_items(menu, node)
-        .separator()
-        .item(delete_item(node.id().to_owned()))
+    let id = node.id().to_owned();
+    let (menu, delete) = match node {
+        Node::Request(_) => (
+            crate::http::request_items(menu, &id),
+            crate::http::delete_item(id.clone()),
+        ),
+        _ => (edit_items(menu, node), delete_item(id.clone())),
+    };
+    menu.item(
+        PopupMenuItem::new(t("shell.locationBar.moveTo", "Move to…"))
+            .icon(IconName::FolderInput)
+            .on_click(move |_, window, cx| move_dialog::open(id.clone(), window, cx)),
+    )
+    .separator()
+    .item(delete)
 }
 
 fn edit_items(menu: PopupMenu, node: &Node) -> PopupMenu {

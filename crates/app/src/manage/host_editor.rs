@@ -22,8 +22,8 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::radio::{Radio, RadioGroup};
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::select::{Select, SelectItem, SelectState};
-use gpui_kit::component::{ActiveTheme as _, IndexPath, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::select::Select;
+use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::component::{Disableable as _, Icon, Sizable as _, WindowExt as _};
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -32,6 +32,7 @@ use gpui_kit::{
 };
 
 use super::host_test::{self, TestState, TestView};
+use super::location;
 use super::{name_taken, not_saved, notify_error, validate};
 use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
@@ -141,65 +142,6 @@ impl HostDraft {
     }
 }
 
-#[derive(Clone)]
-struct Location {
-    /// Empty for the top level of the scope.
-    id: String,
-    title: SharedString,
-}
-
-impl SelectItem for Location {
-    type Value = String;
-
-    fn title(&self) -> SharedString {
-        self.title.clone()
-    }
-
-    fn value(&self) -> &String {
-        &self.id
-    }
-}
-
-/// The top level, then every collection of the scope as "Parent / Child".
-fn locations(model: &AppModel, project_id: Option<&str>) -> Vec<Location> {
-    fn walk(
-        model: &AppModel,
-        project_id: Option<&str>,
-        parent: Option<&str>,
-        prefix: &str,
-        out: &mut Vec<Location>,
-    ) {
-        for node in model.children(project_id, parent) {
-            if let Node::Collection(c) = node {
-                let title = if prefix.is_empty() {
-                    c.name.clone()
-                } else {
-                    format!("{prefix} / {}", c.name)
-                };
-                out.push(Location {
-                    id: c.id.clone(),
-                    title: title.clone().into(),
-                });
-                walk(model, project_id, Some(&c.id), &title, out);
-            }
-        }
-    }
-    let scope = match project_id.and_then(|id| model.project(id)) {
-        Some(p) => p.name.clone(),
-        None => t("common.home", "Home").to_string(),
-    };
-    let mut out = vec![Location {
-        id: String::new(),
-        title: tf(
-            "projectTree.topLevel",
-            "{scope} (top level)",
-            &[("scope", &scope)],
-        ),
-    }];
-    walk(model, project_id, None, "", &mut out);
-    out
-}
-
 pub struct HostEditor {
     /// `None` until the host exists.
     host_id: Option<String>,
@@ -215,7 +157,7 @@ pub struct HostEditor {
     password: Entity<InputState>,
     passphrase: Entity<InputState>,
     auth: AuthKind,
-    location: Entity<SelectState<Vec<Location>>>,
+    location: location::Picker,
     title: SharedString,
     /// Field errors show once a save was tried.
     tried: bool,
@@ -299,13 +241,7 @@ impl HostEditor {
             Some(h) => (h.project_id.clone(), h.parent_id.clone()),
             None => (project_id, parent_id),
         };
-        let items = locations(model.read(cx), project_id.as_deref());
-        let selected = items
-            .iter()
-            .position(|l| Some(l.id.as_str()) == parent_id.as_deref())
-            .unwrap_or(0);
-        let location =
-            cx.new(|cx| SelectState::new(items, Some(IndexPath::new(selected)), window, cx));
+        let location = location::picker(project_id.as_deref(), parent_id.as_deref(), window, cx);
         let watch = [
             &name,
             &hostname,
@@ -588,12 +524,7 @@ impl HostEditor {
             return;
         }
         let input = draft.to_input();
-        let parent = self
-            .location
-            .read(cx)
-            .selected_value()
-            .filter(|id| !id.is_empty())
-            .cloned();
+        let parent = location::picked(&self.location, cx);
         let backend = cx.backend();
         let (store, secrets, ssh, analytics) = (
             backend.store.clone(),

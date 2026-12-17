@@ -70,7 +70,8 @@
     "locations": "Locais",
     "noMatch": "Nenhum local corresponde a “{query}”.",
     "current": "(local atual)",
-    "move": "Mover"
+    "move": "Mover",
+    "destination": "Destino"
   },
   "move": {
     "title": "Mover “{name}”",
@@ -93,10 +94,14 @@
       },
       "hostToProject": "{name} usará as variáveis de {project}. As conexões abertas dele serão fechadas e as senhas salvas dele serão esquecidas.",
       "hostToHome": "{name} usará somente as variáveis globais. As conexões abertas dele serão fechadas e as senhas salvas dele serão esquecidas.",
-      "collectionToProject": "{count, plural, one {O # host} other {Os # hosts}} em {name} {count, plural, one {usará as variáveis de {project}. As conexões abertas dele serão fechadas e as senhas salvas dele serão esquecidas.} other {usarão as variáveis de {project}. As conexões abertas deles serão fechadas e as senhas salvas deles serão esquecidas.}}",
-      "collectionToHome": "{count, plural, one {O # host} other {Os # hosts}} em {name} {count, plural, one {usará somente as variáveis globais. As conexões abertas dele serão fechadas e as senhas salvas dele serão esquecidas.} other {usarão somente as variáveis globais. As conexões abertas deles serão fechadas e as senhas salvas deles serão esquecidas.}}",
-      "missing": "Não definidas em {scope}: {names}."
-    }
+      "missing": "Não definidas em {scope}: {names}.",
+      "requestToProject": "{name} usará as variáveis de {project}.",
+      "requestToHome": "{name} usará apenas variáveis globais.",
+      "contentToProject": "Tudo em {name} ({content}) usará as variáveis de {project}.",
+      "contentToHome": "Tudo em {name} ({content}) usará apenas variáveis globais.",
+      "hostsClosed": "As conexões abertas dos hosts serão fechadas e as senhas salvas deles serão esquecidas."
+    },
+    "requestFailed": "Requisição não movida"
   },
   "actions": {
     "newProject": "Novo projeto",

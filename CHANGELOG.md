@@ -14,6 +14,8 @@
 - Carapace is now a native app built on GPUI, with no web view. Each release is a single program per system (`carapace-windows-x64.exe`, `carapace-macos-arm64`, `carapace-linux-x64`...) instead of installers and packages. Data, settings, `known_hosts` and keychain entries are the same, so an existing `~/.carapace` keeps working.
 - Updates replace the program in place on Windows and Linux after checking its signature. On macOS, and when the program's folder is not writable, the update notice opens the release page. Versions 0.3.0 and earlier cannot update to this one automatically: download it once by hand.
 - The Home dashboard shows hosts as cards grouped by collection, with Home requests below them. It has **New host**, **New request** and **New collection**, also when Home is empty.
+- **Move to…** is in the right-click menu of every sidebar row, requests included, and opens a dialog listing the destinations. Moving a request or a collection to another scope asks first and says how many hosts and requests change variables.
+- **New request** asks for the request's location as well as its name. An open request shows its scope and collection above the URL, and follows its request when it moves to another project.
 - Saved passwords are kept per host and per environment.
 - `data.json` is now version 5. Files from earlier versions are read and rewritten on the next save. Writes and exports larger than 8 MB are refused.
 - Host rows in the sidebar show a server icon, with the connection dot after the name.

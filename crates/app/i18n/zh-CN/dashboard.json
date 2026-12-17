@@ -26,5 +26,7 @@
     "show": "显示",
     "all": "全部",
     "connected": "已连接"
-  }
+  },
+  "emptyHint": "添加主机以通过 SSH 连接，或添加请求以调用 HTTP API。",
+  "emptyHostsHint": "添加主机以通过 SSH 连接。"
 }

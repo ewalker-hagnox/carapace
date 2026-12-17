@@ -70,7 +70,8 @@
     "locations": "Ubicaciones",
     "noMatch": "Ninguna ubicación coincide con “{query}”.",
     "current": "(ubicación actual)",
-    "move": "Mover"
+    "move": "Mover",
+    "destination": "Destino"
   },
   "move": {
     "title": "Mover “{name}”",
@@ -93,10 +94,14 @@
       },
       "hostToProject": "{name} usará las variables de {project}. Sus conexiones abiertas se cierran y sus contraseñas guardadas se olvidan.",
       "hostToHome": "{name} solo usará variables globales. Sus conexiones abiertas se cierran y sus contraseñas guardadas se olvidan.",
-      "collectionToProject": "{count, plural, one {El # host} other {Los # hosts}} de {name} usarán las variables de {project}. Sus conexiones abiertas se cierran y sus contraseñas guardadas se olvidan.",
-      "collectionToHome": "{count, plural, one {El # host} other {Los # hosts}} de {name} solo usarán variables globales. Sus conexiones abiertas se cierran y sus contraseñas guardadas se olvidan.",
-      "missing": "No definidas en {scope}: {names}."
-    }
+      "missing": "No definidas en {scope}: {names}.",
+      "requestToProject": "{name} usará las variables de {project}.",
+      "requestToHome": "{name} solo usará variables globales.",
+      "contentToProject": "Todo lo que hay en {name} ({content}) usará las variables de {project}.",
+      "contentToHome": "Todo lo que hay en {name} ({content}) solo usará variables globales.",
+      "hostsClosed": "Las conexiones abiertas de sus hosts se cierran y sus contraseñas guardadas se olvidan."
+    },
+    "requestFailed": "Solicitud no movida"
   },
   "actions": {
     "newProject": "Nuevo proyecto",

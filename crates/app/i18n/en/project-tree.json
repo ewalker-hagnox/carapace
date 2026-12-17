@@ -70,7 +70,8 @@
     "locations": "Locations",
     "noMatch": "No location matches “{query}”.",
     "current": "(current location)",
-    "move": "Move"
+    "move": "Move",
+    "destination": "Destination"
   },
   "move": {
     "title": "Move “{name}”",
@@ -93,10 +94,14 @@
       },
       "hostToProject": "{name} will use the variables of {project}. Its open connections are closed and its saved passwords are forgotten.",
       "hostToHome": "{name} will use global variables only. Its open connections are closed and its saved passwords are forgotten.",
-      "collectionToProject": "{count, plural, one {The # host} other {The # hosts}} in {name} will use the variables of {project}. Their open connections are closed and their saved passwords are forgotten.",
-      "collectionToHome": "{count, plural, one {The # host} other {The # hosts}} in {name} will use global variables only. Their open connections are closed and their saved passwords are forgotten.",
-      "missing": "Not defined in {scope}: {names}."
-    }
+      "missing": "Not defined in {scope}: {names}.",
+      "requestToProject": "{name} will use the variables of {project}.",
+      "requestToHome": "{name} will use global variables only.",
+      "contentToProject": "Everything in {name} ({content}) will use the variables of {project}.",
+      "contentToHome": "Everything in {name} ({content}) will use global variables only.",
+      "hostsClosed": "The open connections of its hosts are closed and their saved passwords are forgotten."
+    },
+    "requestFailed": "Request not moved"
   },
   "actions": {
     "newProject": "New project",

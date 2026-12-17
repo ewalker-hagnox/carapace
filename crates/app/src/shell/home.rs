@@ -302,14 +302,14 @@ impl Render for HomePage {
                 None => (
                     t("welcome.empty.title", "Nothing here yet"),
                     t(
-                        "home.emptyHint",
+                        "dashboard.emptyHint",
                         "Add a host to connect to it over SSH, or a request to call an HTTP API.",
                     ),
                 ),
                 Some(_) => (
                     t("dashboard.stats.noHosts", "No hosts yet"),
                     t(
-                        "home.emptyHostsHint",
+                        "dashboard.emptyHostsHint",
                         "Add a host to connect to it over SSH.",
                     ),
                 ),

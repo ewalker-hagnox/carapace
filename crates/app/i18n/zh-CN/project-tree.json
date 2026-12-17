@@ -70,7 +70,8 @@
     "locations": "位置",
     "noMatch": "没有与“{query}”匹配的位置。",
     "current": "（当前位置）",
-    "move": "移动"
+    "move": "移动",
+    "destination": "目标位置"
   },
   "move": {
     "title": "移动“{name}”",
@@ -93,10 +94,14 @@
       },
       "hostToProject": "{name} 将使用 {project} 的变量。其打开的连接将被关闭，已保存的密码将被忘记。",
       "hostToHome": "{name} 将只使用全局变量。其打开的连接将被关闭，已保存的密码将被忘记。",
-      "collectionToProject": "{name} 中的 {count, plural, other {# 个主机}}将使用 {project} 的变量。它们打开的连接将被关闭，已保存的密码将被忘记。",
-      "collectionToHome": "{name} 中的 {count, plural, other {# 个主机}}将只使用全局变量。它们打开的连接将被关闭，已保存的密码将被忘记。",
-      "missing": "未在 {scope} 中定义：{names}。"
-    }
+      "missing": "未在 {scope} 中定义：{names}。",
+      "requestToProject": "{name} 将使用 {project} 的变量。",
+      "requestToHome": "{name} 将只使用全局变量。",
+      "contentToProject": "{name} 中的所有内容（{content}）将使用 {project} 的变量。",
+      "contentToHome": "{name} 中的所有内容（{content}）将只使用全局变量。",
+      "hostsClosed": "其主机的已打开连接将被关闭，已保存的密码将被清除。"
+    },
+    "requestFailed": "请求未移动"
   },
   "actions": {
     "newProject": "新建项目",
