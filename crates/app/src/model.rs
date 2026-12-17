@@ -71,12 +71,16 @@ impl AppModel {
                 return;
             };
             let _ = this.update(cx, |model, cx| {
+                let first = model.config.is_none();
                 match result {
                     Ok(config) => {
                         model.config = Some(config);
                         model.load_error = None;
                     }
                     Err(e) => model.load_error = Some(CommandError::from(e)),
+                }
+                if first {
+                    model.reopen_last_project(cx);
                 }
                 if let Scope::Project(id) = &model.scope
                     && model.project(id).is_none()
@@ -95,7 +99,47 @@ impl AppModel {
             self.scope = scope;
             cx.emit(ModelEvent::ScopeChanged);
             cx.notify();
+            self.save_scope(cx);
         }
+    }
+
+    /// Saves the scope so the next launch opens on it.
+    fn save_scope(&self, cx: &mut Context<Self>) {
+        let project = match &self.scope {
+            Scope::Home => None,
+            Scope::Project(id) => Some(id.clone()),
+        };
+        let store = cx.backend().store.clone();
+        let save = cx
+            .backend()
+            .blocking(move || store.set_last_project(project));
+        cx.spawn(async move |_, cx| {
+            if let Some(Ok(settings)) = save.await {
+                cx.update(|cx| crate::settings::remember(settings, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Opens the project of the last session, when it still exists and nothing else was opened
+    /// while the configuration loaded.
+    fn reopen_last_project(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = crate::settings::try_get(cx).and_then(|s| s.last_project.clone()) else {
+            return;
+        };
+        if self.scope != Scope::Home || self.project(&id).is_none() {
+            return;
+        }
+        self.scope = Scope::Project(id.clone());
+        cx.emit(ModelEvent::ScopeChanged);
+        cx.defer(move |cx| {
+            let workspace = crate::shell::workspace::Workspace::global(cx);
+            workspace.update(cx, |w, cx| {
+                if w.route == crate::shell::workspace::Route::Home && w.active.is_none() {
+                    w.navigate(crate::shell::workspace::Route::Project(id), cx);
+                }
+            });
+        });
     }
 
     pub fn project(&self, id: &str) -> Option<&Project> {

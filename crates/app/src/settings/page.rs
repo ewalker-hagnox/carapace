@@ -78,10 +78,16 @@ pub fn page(_: &mut Window, cx: &mut App) -> impl IntoElement {
         .when(cfg!(target_os = "macos"), |this| this.justify_start())
         .when(!cfg!(target_os = "macos"), |this| this.justify_end())
         .child(close);
-    v_flex()
-        .size_full()
-        .child(bar)
-        .child(div().flex_1().min_h_0().px_6().child(settings))
+    v_flex().size_full().child(bar).child(
+        div().flex_1().min_h_0().px_6().child(
+            // Kit draws its sidebar's resize hairline even at zero width, and offers no way
+            // to turn it off: the page starts 1px early so the clip hides that line.
+            div()
+                .size_full()
+                .overflow_hidden()
+                .child(div().size_full().ml(px(-1.)).child(settings)),
+        ),
+    )
 }
 
 fn theme_item() -> SettingItem {

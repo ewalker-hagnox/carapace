@@ -173,6 +173,15 @@ impl ConfigStore {
         })
     }
 
+    /// Rewrites the file only on a change.
+    pub fn set_last_project(&self, project: Option<String>) -> Result<Settings, ConfigError> {
+        self.change_settings(OnCorrupt::BackUp, |s| {
+            let changed = s.last_project != project;
+            s.last_project = project;
+            (s.clone(), changed)
+        })
+    }
+
     /// The version is validated by the caller.
     pub fn set_skipped_version(&self, version: &str) -> Result<Settings, ConfigError> {
         self.change_settings(OnCorrupt::BackUp, |s| {

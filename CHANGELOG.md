@@ -39,6 +39,11 @@
 - In **Edited files**, the file name is aligned left instead of centered.
 - The "File changed on the server" dialog says which button each warning is about, and warns that **Overwrite server** loses the server's changes.
 - The alert for a file changed on the server goes away once the conflict is resolved.
+- The app opens on the project that was open when it closed, or Home if that project was deleted.
+- Text on green, red, amber and blue badges and buttons stays readable in both themes.
+- A host card shows its full address on hover when the card cuts it.
+- The thin line at the left of Settings is gone.
+- Screen readers can select a row in the file explorer; Enter opens it.
 
 ## 0.3.0 (2026-11-22)
 

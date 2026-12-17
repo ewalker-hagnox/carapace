@@ -3,7 +3,7 @@
 //! the set, so no pick can make links, buttons or the focus ring unreadable.
 
 use carapace_core::config::Palette;
-use gpui_kit::component::Theme;
+use gpui_kit::component::{Theme, ThemeColor};
 use gpui_kit::{App, Hsla};
 
 pub const PALETTES: [Palette; 4] = [
@@ -248,9 +248,35 @@ fn hsla(c: u32) -> Hsla {
     gpui_kit::rgb(c).into()
 }
 
+fn to_hex(c: Hsla) -> u32 {
+    let rgba = gpui_kit::Rgba::from(c);
+    let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u32;
+    (byte(rgba.r) << 16) | (byte(rgba.g) << 8) | byte(rgba.b)
+}
+
+/// The text on a filled status color (a "3 done" tag, a danger button): white, unless the
+/// color is light enough that near-black reads better, as the dark themes' greens are.
+fn on_status(fill: Hsla) -> Hsla {
+    let fill = to_hex(fill);
+    let (white, black) = (0xffffff, 0x111111);
+    hsla(if contrast(white, fill) >= contrast(black, fill) {
+        white
+    } else {
+        black
+    })
+}
+
+fn readable_status_text(colors: &mut ThemeColor) {
+    colors.success_foreground = on_status(colors.success);
+    colors.danger_foreground = on_status(colors.danger);
+    colors.warning_foreground = on_status(colors.warning);
+    colors.info_foreground = on_status(colors.info);
+}
+
 /// Paints the chosen set and accent over the theme the mode loaded. The Default set without
 /// an accent keeps the theme as it is.
 pub fn apply(palette: Palette, accent: Option<&str>, cx: &mut App) {
+    Theme::update(cx, |theme| readable_status_text(&mut theme.colors));
     let pick = accent.and_then(parse_hex);
     if palette == Palette::Default && pick.is_none() {
         return;
@@ -296,6 +322,12 @@ pub fn apply(palette: Palette, accent: Option<&str>, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_text_is_dark_on_a_light_fill_and_white_on_a_dark_one() {
+        assert_eq!(to_hex(on_status(hsla(0x4ade80))), 0x111111);
+        assert_eq!(to_hex(on_status(hsla(0x15803d))), 0xffffff);
+    }
 
     #[test]
     fn hex_round_trips() {

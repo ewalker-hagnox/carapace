@@ -3,10 +3,12 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Context, ElementId, IntoElement, ParentElement, RenderOnce, SharedString,
-    StyleRefinement, Styled, Window, div, prelude::FluentBuilder as _,
+    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement, ParentElement,
+    RenderOnce, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window,
+    div, prelude::FluentBuilder as _,
 };
 use smallvec::SmallVec;
 
@@ -104,14 +106,20 @@ impl RenderOnce for HostCard {
                             .min_w_0()
                             .gap_0p5()
                             .child(div().font_semibold().truncate().child(self.name))
-                            .child(
+                            .child({
+                                // The full address when the card cuts it.
+                                let full = self.address.clone();
                                 div()
+                                    .id("host-card-address")
                                     .text_sm()
                                     .font_family(theme.mono_font_family.clone())
                                     .text_color(theme.muted_foreground)
                                     .truncate()
-                                    .child(self.address),
-                            ),
+                                    .tooltip(move |window, cx| {
+                                        Tooltip::new(full.clone()).build(window, cx)
+                                    })
+                                    .child(self.address)
+                            }),
                     )
                     .when_some(self.menu, |row, (label, build)| {
                         row.child(

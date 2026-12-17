@@ -509,6 +509,9 @@ impl FilePane {
         } else {
             self.selection.select(&entry.path);
         }
+        // A click from a screen reader does not go through the list's mouse-down, which is
+        // what focuses the pane for the mouse; Enter must then open the selected row.
+        self.focus.focus(window, cx);
         cx.notify();
     }
 
@@ -993,6 +996,7 @@ impl FilePane {
         let remote = side == Side::Remote;
         let drop_bg = cx.theme().drop_target;
         let selected_paths = self.selected_paths();
+        let count = self.rows.len();
         range
             .filter_map(|ix| self.rows.get(ix).cloned().map(|e| (ix, e)))
             .map(|(ix, entry)| {
@@ -1025,9 +1029,13 @@ impl FilePane {
                 let dir = entry.path.clone();
                 div()
                     .id(("file-row", ix))
-                    .role(Role::Row)
+                    // A list option rather than a table row: Windows exposes selection only on
+                    // list options, so a screen reader can select a file, then Enter opens it.
+                    .role(Role::ListBoxOption)
                     .aria_label(entry.name.clone())
                     .aria_selected(selected)
+                    .aria_position_in_set(ix + 1)
+                    .aria_size_of_set(count)
                     .h_7()
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         this.click_row(ix, event, window, cx)
@@ -1196,6 +1204,7 @@ impl Render for FilePane {
                 .is_some_and(|l| l.entries.iter().any(|e| e.hidden));
         let current = self.path().map(str::to_owned);
         let count = self.rows.len();
+        let list_label = self.label.clone();
         let list = uniform_list(
             "file-rows",
             count,
@@ -1249,6 +1258,8 @@ impl Render for FilePane {
             .child(
                 div()
                     .id("file-list")
+                    .role(Role::ListBox)
+                    .aria_label(list_label)
                     .flex_1()
                     .min_h_0()
                     .relative()

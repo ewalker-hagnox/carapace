@@ -486,6 +486,17 @@ fn the_sidebar_filter_is_saved_and_cleared() {
 }
 
 #[test]
+fn the_last_project_is_saved_and_cleared() {
+    let (dir, s) = store();
+    let saved = s.set_last_project(Some("p-1".into())).unwrap();
+    assert_eq!(saved.last_project.as_deref(), Some("p-1"));
+    assert!(text(dir.path(), "settings.toml").contains("last_project = \"p-1\""));
+    assert_eq!(s.settings().unwrap().last_project.as_deref(), Some("p-1"));
+    s.set_last_project(None).unwrap();
+    assert!(!text(dir.path(), "settings.toml").contains("last_project"));
+}
+
+#[test]
 fn an_unknown_sidebar_filter_reads_as_unset() {
     let (dir, s) = store();
     std::fs::write(

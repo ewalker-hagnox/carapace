@@ -187,6 +187,9 @@ pub struct Settings {
     pub updates: UpdateSettings,
     /// What the sidebar tree shows; `None` shows hosts and requests.
     pub sidebar_filter: Option<SidebarFilter>,
+    /// The project open when the app last closed; `None` is Home. An id that no longer exists
+    /// opens Home.
+    pub last_project: Option<String>,
 }
 
 /// `sidebar_filter`: the sidebar tree shows only hosts or only requests, with the collections
@@ -424,6 +427,11 @@ pub(super) fn read(doc: &DocumentMut) -> Settings {
             .get("sidebar_filter")
             .and_then(Item::as_str)
             .and_then(SidebarFilter::parse),
+        last_project: root
+            .get("last_project")
+            .and_then(Item::as_str)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned),
     }
 }
 
@@ -557,6 +565,13 @@ pub(super) fn write(doc: &mut DocumentMut, before: &Settings, after: &Settings) 
             root,
             "sidebar_filter",
             after.sidebar_filter.map(|f| Value::from(f.name())),
+        );
+    }
+    if before.last_project != after.last_project {
+        put(
+            root,
+            "last_project",
+            after.last_project.as_deref().map(Value::from),
         );
     }
     if before.legacy_imported != after.legacy_imported {

@@ -18,6 +18,7 @@ fn full() -> Settings {
         key_folder: Some(if cfg!(windows) { "D:\\keys" } else { "/keys" }.into()),
         legacy_imported: true,
         sidebar_filter: Some(SidebarFilter::Requests),
+        last_project: Some("p-1".into()),
         external_editor: Some(ExternalEditor {
             mode: EditorMode::Custom,
             app_path: Some("/usr/bin/vi".into()),
@@ -68,6 +69,7 @@ fn keys_are_snake_case() {
             "external_editor",
             "key_folder",
             "language",
+            "last_project",
             "legacy_imported",
             "palette",
             "sidebar_filter",
