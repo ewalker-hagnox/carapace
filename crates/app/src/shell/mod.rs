@@ -73,6 +73,7 @@ impl Shell {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
         // Following the system appearance needs the window: Windows reports it per window.
+        crate::editor::guard_quit(window, cx);
         cx.observe_window_appearance(window, |_, window, cx| {
             crate::theme::apply(Some(window), cx);
         })

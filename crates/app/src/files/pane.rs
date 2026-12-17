@@ -44,8 +44,10 @@ actions!(
         SelectFirst,
         /// Selects the last entry.
         SelectLast,
-        /// Opens the selected directory.
+        /// Opens the selected directory, or edits the selected file.
         OpenSelected,
+        /// Opens the selected remote file in the external editor.
+        OpenExternal,
         /// Lists the parent directory.
         GoUp,
         /// Renames the selected entry.
@@ -70,6 +72,7 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("home", SelectFirst, Some(CONTEXT)),
         KeyBinding::new("end", SelectLast, Some(CONTEXT)),
         KeyBinding::new("enter", OpenSelected, Some(CONTEXT)),
+        KeyBinding::new("shift-enter", OpenExternal, Some(CONTEXT)),
         KeyBinding::new("backspace", GoUp, Some(CONTEXT)),
         KeyBinding::new("f2", RenameSelected, Some(CONTEXT)),
         KeyBinding::new("delete", DeleteSelected, Some(CONTEXT)),
@@ -154,6 +157,8 @@ pub struct FilePane {
     transfer_target: Option<String>,
     /// The row a right click landed on; `None` for the pane's background.
     menu_row: Option<String>,
+    /// The host and environment of a remote pane, for the editors.
+    host: Option<(String, Option<String>)>,
     seen_revision: Option<(String, u64)>,
     load_task: Task<()>,
     op_task: Task<()>,
@@ -197,6 +202,7 @@ impl FilePane {
             error: None,
             transfer_target: None,
             menu_row: None,
+            host: None,
             seen_revision: None,
             load_task: Task::ready(()),
             op_task: Task::ready(()),
@@ -449,19 +455,48 @@ impl FilePane {
         cx.notify();
     }
 
-    /// Directories (and links, tried as directories) are listed.
-    pub fn open(&mut self, entry: &FileEntry, cx: &mut Context<Self>) {
+    pub fn set_host(&mut self, host_id: String, environment_id: Option<String>) {
+        self.host = Some((host_id, environment_id));
+    }
+
+    /// Directories (and links, tried as directories) are listed; files open in the editor.
+    pub fn open(&mut self, entry: &FileEntry, window: &mut Window, cx: &mut Context<Self>) {
         if listing::is_openable(entry) {
             self.navigate(entry.path.clone(), cx);
+        } else if entry.kind == EntryKind::File {
+            self.edit(entry, false, window, cx);
         }
     }
 
-    fn click_row(&mut self, ix: usize, event: &ClickEvent, cx: &mut Context<Self>) {
+    /// Opens `entry` in the built-in editor, or in the external one (remote files only).
+    pub fn edit(&self, entry: &FileEntry, external: bool, window: &mut Window, cx: &mut App) {
+        let (path, size) = (entry.path.clone(), entry.size);
+        match (&self.source, &self.host) {
+            (Source::Local, _) if !external => crate::editor::open_local(path, size, window, cx),
+            (Source::Remote { connection_id }, Some((host, env))) => {
+                let (host, env, conn) = (host.clone(), env.clone(), connection_id.clone());
+                if external {
+                    crate::external::open(host, env, conn, path, size, window, cx);
+                } else {
+                    crate::editor::open_remote(host, env, conn, path, size, window, cx);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn click_row(
+        &mut self,
+        ix: usize,
+        event: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(entry) = self.rows.get(ix).cloned() else {
             return;
         };
         if event.click_count() >= 2 {
-            self.open(&entry, cx);
+            self.open(&entry, window, cx);
             return;
         }
         let modifiers = event.modifiers();
@@ -736,9 +771,14 @@ impl FilePane {
         let last = self.rows.len().saturating_sub(1);
         self.select_index(last, false, cx);
     }
-    fn on_open(&mut self, _: &OpenSelected, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_open(&mut self, _: &OpenSelected, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(entry) = self.selection_target() {
-            self.open(&entry, cx);
+            self.open(&entry, window, cx);
+        }
+    }
+    fn on_open_external(&mut self, _: &OpenExternal, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(entry) = self.selection_target().filter(|e| e.kind == EntryKind::File) {
+            self.edit(&entry, true, window, cx);
         }
     }
     fn on_go_up(&mut self, _: &GoUp, _: &mut Window, cx: &mut Context<Self>) {
@@ -865,9 +905,13 @@ impl FilePane {
             if listing::is_openable(entry) {
                 let (pane, entry) = (pane.clone(), entry.clone());
                 menu = menu.item(
-                    item(t("files.menu.open", "Open"), IconName::FolderOpen)
-                        .on_click(move |_, _, cx| pane.update(cx, |p, cx| p.open(&entry, cx))),
+                    item(t("files.menu.open", "Open"), IconName::FolderOpen).on_click(
+                        move |_, window, cx| pane.update(cx, |p, cx| p.open(&entry, window, cx)),
+                    ),
                 );
+            }
+            if matches!(entry.kind, EntryKind::File | EntryKind::Symlink) {
+                menu = self.edit_items(menu, entry, &pane);
             }
             let rename = {
                 let (pane, entry) = (pane.clone(), entry.clone());
@@ -895,6 +939,46 @@ impl FilePane {
             .separator()
             .item(delete)
         }
+    }
+
+    /// "Edit", and "Open in external editor" on the remote side, with why they are disabled.
+    fn edit_items(&self, menu: PopupMenu, entry: &FileEntry, pane: &Entity<Self>) -> PopupMenu {
+        let size = entry.size.unwrap_or(0);
+        let entry_item = |label: SharedString, reason: Option<SharedString>, icon, external| {
+            let (pane, entry) = (pane.clone(), entry.clone());
+            let label = match &reason {
+                Some(reason) => SharedString::from(format!("{label} ({reason})")),
+                None => label,
+            };
+            PopupMenuItem::new(label)
+                .icon(icon)
+                .disabled(reason.is_some())
+                .on_click(move |_, window, cx| {
+                    pane.update(cx, |p, cx| p.edit(&entry, external, window, cx));
+                })
+        };
+        let too_large = |max: u64, text: SharedString| (size > max).then_some(text);
+        let mut menu = menu.item(entry_item(
+            t("common.edit", "Edit"),
+            too_large(
+                crate::editor::MAX_EDIT_BYTES,
+                t("files.pane.tooLargeEdit", "Too large to edit (max 5 MiB)"),
+            ),
+            IconName::FilePen,
+            false,
+        ));
+        if self.side() == Side::Remote && self.host.is_some() {
+            menu = menu.item(entry_item(
+                t("files.pane.openExternal", "Open in external editor"),
+                too_large(
+                    crate::external::view::MAX_EXTERNAL_BYTES,
+                    t("files.pane.tooLargeExternal", "Too large (max 1 GiB)"),
+                ),
+                IconName::ExternalLink,
+                true,
+            ));
+        }
+        menu
     }
 
     fn render_rows(
@@ -942,8 +1026,8 @@ impl FilePane {
                     .aria_label(entry.name.clone())
                     .aria_selected(selected)
                     .h_7()
-                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                        this.click_row(ix, event, cx)
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        this.click_row(ix, event, window, cx)
                     }))
                     .on_mouse_down(
                         MouseButton::Right,
@@ -1131,6 +1215,7 @@ impl Render for FilePane {
             .on_action(cx.listener(Self::on_select_first))
             .on_action(cx.listener(Self::on_select_last))
             .on_action(cx.listener(Self::on_open))
+            .on_action(cx.listener(Self::on_open_external))
             .on_action(cx.listener(Self::on_go_up))
             .on_action(cx.listener(Self::on_rename))
             .on_action(cx.listener(Self::on_delete))

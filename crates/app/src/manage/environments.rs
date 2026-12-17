@@ -316,14 +316,27 @@ pub fn delete_environment(
     let Some(env) = find(&project_id, &environment_id, cx) else {
         return;
     };
-    let content = tf(
+    let affected: Vec<_> = crate::external::EditedFiles::global(cx)
+        .map(|e| {
+            e.read(cx)
+                .files
+                .iter()
+                .filter(|f| f.environment_id.as_deref() == Some(environment_id.as_str()))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut content = tf(
         "environments.delete.content",
         "“{name}” and its {count, plural, one {# variable} other {# variables}} will be deleted, with its secret values and the passwords saved for it.",
         &[
             ("name", &env.name),
             ("count", &env.variables.len().to_string()),
         ],
-    );
+    )
+    .to_string();
+    content.push_str(&crate::external::view::delete_lines(&affected));
+    let content = SharedString::from(content);
     let ids = Rc::new((project_id, environment_id));
     window.open_alert_dialog(cx, move |alert, _, _| {
         let ids = ids.clone();
@@ -336,16 +349,17 @@ pub fn delete_environment(
             .ok_variant(ButtonVariant::Danger)
             .button_props(DialogButtonProps::default().on_ok(move |_, _, cx| {
                 let backend = cx.backend();
-                let (store, secrets, ssh) = (
+                let (store, secrets, ssh, edits) = (
                     backend.store.clone(),
                     backend.secrets.clone(),
                     backend.ssh.clone(),
+                    backend.edits.clone(),
                 );
                 let (project, env) = (ids.0.clone(), ids.1.clone());
                 apply(
                     t("environments.delete.failed", "Environment not deleted"),
                     async move {
-                        edit::delete_environment(&store, &secrets, &ssh, None, &project, &env).await
+                        edit::delete_environment(&store, &secrets, &ssh, Some(&edits), &project, &env).await
                     },
                     cx,
                 );

@@ -182,5 +182,87 @@ pub fn close_tab(workspace: &Entity<Workspace>, index: usize, window: &mut Windo
         .detach();
 }
 
+/// "a, b, c and 2 more".
+fn names(names: &[String]) -> String {
+    const SHOWN: usize = 3;
+    if names.len() <= SHOWN {
+        return names.join(", ");
+    }
+    tf(
+        "workspace.unsaved.names",
+        "{more, plural, other {{shown} and # more}}",
+        &[
+            ("shown", &names[..SHOWN].join(", ")),
+            ("more", &(names.len() - SHOWN).to_string()),
+        ],
+    )
+    .to_string()
+}
+
+/// The quit confirmation's text, or `None` when nothing would be lost.
+pub fn quit_warning(unsaved: &[String], not_uploaded: &[String]) -> Option<String> {
+    let mut lines = Vec::new();
+    if !unsaved.is_empty() {
+        lines.push(tf(
+            "workspace.unsaved.quitUnsaved",
+            "Unsaved in Carapace: {names}",
+            &[("names", &names(unsaved))],
+        ));
+    }
+    if !not_uploaded.is_empty() {
+        lines.push(tf(
+            "workspace.unsaved.quitNotUploaded",
+            "Not uploaded from your editor: {names}",
+            &[("names", &names(not_uploaded))],
+        ));
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+struct QuitConfirmed;
+
+impl gpui_kit::Global for QuitConfirmed {}
+
+/// Asks before the main window closes with unsaved editor tabs or edited files not uploaded.
+pub fn guard_quit(window: &mut Window, cx: &mut App) {
+    window.on_window_should_close(cx, |window, cx| {
+        if cx.has_global::<QuitConfirmed>() {
+            return true;
+        }
+        let not_uploaded: Vec<String> = crate::external::EditedFiles::global(cx)
+            .map(|e| {
+                e.read(cx)
+                    .files
+                    .iter()
+                    .filter(|f| f.not_uploaded)
+                    .map(|f| f.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let Some(content) = quit_warning(&modified(cx), &not_uploaded) else {
+            return true;
+        };
+        let answer = crate::external::confirm(
+            t("workspace.unsaved.quitTitle", "Quit with unsaved changes?"),
+            content.into(),
+            t("workspace.unsaved.quitYes", "Quit without saving"),
+            true,
+            window,
+            cx,
+        );
+        window
+            .spawn(cx, async move |cx| {
+                if answer.await.unwrap_or(false) {
+                    let _ = cx.update(|window, cx| {
+                        cx.set_global(QuitConfirmed);
+                        window.remove_window();
+                    });
+                }
+            })
+            .detach();
+        false
+    });
+}
+
 #[cfg(test)]
 mod tests;
