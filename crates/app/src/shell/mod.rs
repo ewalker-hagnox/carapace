@@ -12,8 +12,8 @@ use gpui_kit::base::{h_resizable, resizable_panel};
 use gpui_kit::component::{ActiveTheme as _, TitleBar};
 use gpui_kit::{
     App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    KeyBinding, ParentElement as _, Render, Styled as _, TaskExt as _, Window, WindowBounds,
-    WindowOptions, actions, div, prelude::FluentBuilder as _, px, size,
+    KeyBinding, ParentElement as _, Render, Styled as _, Window, WindowBounds, WindowOptions,
+    actions, div, prelude::FluentBuilder as _, px, size,
 };
 
 use crate::model::AppModel;
@@ -54,10 +54,45 @@ pub fn open_main_window(cx: &mut App) {
         window_min_size: Some(size(px(720.), px(480.))),
         ..TitleBar::window_options()
     };
-    gpui_kit::open_window(options, cx, |window, cx| {
+    let opened = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| Shell::new(window, cx))
+    });
+    cx.spawn(async move |cx| {
+        if let Err(e) = opened.await {
+            log::error!("cannot open the main window: {e:#}");
+            // Without a window the app would keep running unseen: say why, then quit.
+            window_failed(&format!("{e:#}"));
+            cx.update(|cx| cx.quit());
+        }
     })
-    .detach_and_log_err(cx);
+    .detach();
+}
+
+/// Tells the user the main window could not open. Release builds have no console, so the log
+/// alone is not seen.
+fn window_failed(reason: &str) {
+    let text = crate::i18n::tf(
+        "shell.windowFailed",
+        "Carapace cannot open its window.\n\n{reason}",
+        &[("reason", reason)],
+    );
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (text, title) = (wide(&text), wide("Carapace"));
+        // SAFETY: both strings are NUL-terminated UTF-16 that outlive the call; no owner window.
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    eprintln!("{text}");
 }
 
 pub struct Shell {

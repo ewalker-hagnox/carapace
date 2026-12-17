@@ -35,5 +35,6 @@
     "light": "Hell",
     "dark": "Dunkel",
     "colors": "Farben…"
-  }
+  },
+  "windowFailed": "Carapace kann sein Fenster nicht öffnen.\n\n{reason}"
 }

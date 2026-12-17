@@ -35,5 +35,6 @@
     "light": "Claro",
     "dark": "Escuro",
     "colors": "Cores…"
-  }
+  },
+  "windowFailed": "O Carapace não consegue abrir a janela.\n\n{reason}"
 }

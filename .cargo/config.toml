@@ -1,0 +1,7 @@
+# Link the C runtime into the binary: a fresh Windows install has no VCRUNTIME140.dll, and the
+# app would not start there (exit 0xC0000135).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

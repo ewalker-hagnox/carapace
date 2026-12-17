@@ -61,6 +61,8 @@
 
 ### Fixes
 
+- The Windows build starts on a machine without the Visual C++ runtime: it no longer needs VCRUNTIME140.dll.
+- When the main window cannot open (for example, no usable graphics device), a message says why and the app quits, instead of running with no window.
 - A right click on a sidebar row opened two menus at once, and the menu was squeezed against the window edge.
 - A long name in a nested collection scrolled the sidebar sideways.
 - The tab hint covered the sidebar.

@@ -35,5 +35,6 @@
     "light": "浅色",
     "dark": "深色",
     "colors": "颜色…"
-  }
+  },
+  "windowFailed": "Carapace 无法打开窗口。\n\n{reason}"
 }
