@@ -9,6 +9,7 @@ use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::sidebar::{
     Sidebar as KitSidebar, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuItem,
 };
+use gpui_kit::component::tag::Tag;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
@@ -37,6 +38,9 @@ impl Sidebar {
         let workspace = Workspace::global(cx);
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
+        if let Some(edited) = crate::external::EditedFiles::global(cx) {
+            cx.observe(&edited, |_, _, cx| cx.notify()).detach();
+        }
         if let Some(connections) = Connections::global(cx) {
             cx.observe(&connections, |_, _, cx| cx.notify()).detach();
         }
@@ -165,6 +169,44 @@ impl Sidebar {
             .on_click(move |_, _, cx| {
                 workspace.update(cx, |w, cx| w.navigate(route.clone(), cx));
             })
+    }
+}
+
+impl Sidebar {
+    /// "Edited files" with its count, and how many need attention.
+    fn edited_link(&self, current: &Route, cx: &App) -> SidebarMenuItem {
+        let (count, attention) = crate::external::EditedFiles::global(cx)
+            .map(|e| {
+                let e = e.read(cx);
+                (e.files.len(), e.attention())
+            })
+            .unwrap_or_default();
+        let link = self
+            .page_link(
+                t("shell.pages.editedFiles", "Edited files"),
+                IconName::FilePen,
+                Route::EditedFiles,
+                current,
+            )
+            .accessibility_label(tf(
+                "shell.aside.editedLabel",
+                "Edited files, {count, plural, one {# file} other {# files}}{attention, plural, =0 {} one {, # needs attention} other {, # need attention}}",
+                &[
+                    ("count", &count.to_string()),
+                    ("attention", &attention.to_string()),
+                ],
+            ));
+        if count == 0 {
+            return link;
+        }
+        link.suffix(move |_, _| {
+            let tag = if attention > 0 {
+                Tag::warning()
+            } else {
+                Tag::secondary()
+            };
+            tag.small().child(count.to_string()).into_any_element()
+        })
     }
 }
 
@@ -306,6 +348,7 @@ impl Render for Sidebar {
                 Route::Keys,
                 &current,
             ),
+            self.edited_link(&current, cx),
             self.page_link(
                 t("sidebar.settings", "Settings"),
                 IconName::Settings,

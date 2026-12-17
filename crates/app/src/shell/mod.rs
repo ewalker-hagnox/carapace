@@ -62,6 +62,7 @@ pub struct Shell {
     title_bar: Entity<title_bar::AppTitleBar>,
     home: Entity<home::HomePage>,
     global_variables: Entity<crate::manage::GlobalVariablesPage>,
+    edited_files: Entity<crate::external::EditedFilesPage>,
     project: Option<Entity<crate::manage::ProjectPage>>,
     keys: Entity<crate::keys::KeysPage>,
 }
@@ -73,6 +74,7 @@ impl Shell {
         cx.observe(&model, |_, _, cx| cx.notify()).detach();
         cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
         // Following the system appearance needs the window: Windows reports it per window.
+        crate::editor::guard_quit(window, cx);
         cx.observe_window_appearance(window, |_, window, cx| {
             crate::theme::apply(Some(window), cx);
         })
@@ -82,6 +84,7 @@ impl Shell {
             title_bar: cx.new(|cx| title_bar::AppTitleBar::new(window, cx)),
             home: cx.new(|cx| home::HomePage::new(window, cx)),
             global_variables: cx.new(|cx| crate::manage::GlobalVariablesPage::new(window, cx)),
+            edited_files: cx.new(crate::external::EditedFilesPage::new),
             project: None,
             keys: cx.new(crate::keys::KeysPage::new),
             model,
@@ -108,12 +111,10 @@ impl Shell {
         });
     }
 
-    fn close_tab(&mut self, _: &CloseTab, _: &mut Window, cx: &mut Context<Self>) {
-        self.workspace.update(cx, |w, cx| {
-            if let Some(active) = w.active {
-                w.close(active, cx);
-            }
-        });
+    fn close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(active) = self.workspace.read(cx).active {
+            crate::editor::close_tab(&self.workspace, active, window, cx);
+        }
     }
 
     fn focus_filter(&mut self, _: &FocusFilter, window: &mut Window, cx: &mut Context<Self>) {
@@ -131,6 +132,7 @@ impl Shell {
             Route::Settings => crate::settings::page(window, cx).into_any_element(),
             Route::GlobalVariables => self.global_variables.clone().into_any_element(),
             Route::Keys => self.keys.clone().into_any_element(),
+            Route::EditedFiles => self.edited_files.clone().into_any_element(),
         }
     }
 

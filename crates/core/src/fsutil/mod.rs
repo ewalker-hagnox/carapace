@@ -228,13 +228,41 @@ fn temp_name(name: &str, n: u32) -> String {
 /// created exclusively (owner-only when asked), written, synced, then renamed with no-replace
 /// onto `name` (`AlreadyExists` if taken). The temp is removed on failure.
 pub fn write_new(dir: &Path, name: &str, data: &[u8], owner_only: bool) -> io::Result<PathBuf> {
-    write_via_temp(dir, name, data, owner_only, localfs::rename_no_replace)
+    write_via_temp(
+        dir,
+        name,
+        data,
+        owner_only,
+        |_| Ok(()),
+        localfs::rename_no_replace,
+    )
 }
 
 /// As `write_new` with an owner-only temp, but the rename replaces an existing `name`. A link
 /// at that path is replaced itself, never followed. For targets the user confirmed.
 pub fn write_replace(dir: &Path, name: &str, data: &[u8]) -> io::Result<PathBuf> {
-    write_via_temp(dir, name, data, true, |from, to| fs::rename(from, to))
+    write_via_temp(
+        dir,
+        name,
+        data,
+        true,
+        |_| Ok(()),
+        |from, to| fs::rename(from, to),
+    )
+}
+
+/// As `write_replace`, with `finish` run on the written temp before the rename (to give it the
+/// replaced file's permissions); `owner_only` picks how the temp is created.
+pub fn write_replace_with(
+    dir: &Path,
+    name: &str,
+    data: &[u8],
+    owner_only: bool,
+    finish: impl FnOnce(&File) -> io::Result<()>,
+) -> io::Result<PathBuf> {
+    write_via_temp(dir, name, data, owner_only, finish, |from, to| {
+        fs::rename(from, to)
+    })
 }
 
 fn write_via_temp(
@@ -242,6 +270,7 @@ fn write_via_temp(
     name: &str,
     data: &[u8],
     owner_only: bool,
+    finish: impl FnOnce(&File) -> io::Result<()>,
     rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<PathBuf> {
     let target = dir.join(name);
@@ -265,6 +294,7 @@ fn write_via_temp(
     let written = file
         .write_all(data)
         .and_then(|()| file.sync_all())
+        .and_then(|()| finish(&file))
         .and_then(|()| {
             drop(file);
             rename(&temp, &target)

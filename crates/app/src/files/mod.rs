@@ -120,8 +120,12 @@ impl FilesTab {
                     connection_id: info.connection_id.clone(),
                 };
                 let start = self.remote_path.clone();
-                let pane = cx
-                    .new(|cx| FilePane::new(source, t("files.panel.remote", "Remote"), start, cx));
+                let pane = cx.new(|cx| {
+                    let mut pane =
+                        FilePane::new(source, t("files.panel.remote", "Remote"), start, cx);
+                    pane.set_host(info.host_id.clone(), info.environment_id.clone());
+                    pane
+                });
                 cx.subscribe(&pane, Self::on_pane).detach();
                 self.connection = Some(info);
                 self.remote = Remote::Connected(pane);

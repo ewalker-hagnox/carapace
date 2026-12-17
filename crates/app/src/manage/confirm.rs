@@ -122,6 +122,21 @@ fn tab_line(ids: &HashSet<String>, cx: &App) -> String {
     )
 }
 
+/// The files of these hosts open in an external editor: they stop syncing.
+fn edited_line(ids: &HashSet<String>, cx: &App) -> String {
+    let affected: Vec<_> = crate::external::EditedFiles::global(cx)
+        .map(|e| {
+            e.read(cx)
+                .files
+                .iter()
+                .filter(|f| ids.contains(&f.host_id))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    crate::external::view::delete_lines(&affected)
+}
+
 fn close_tabs(ids: &HashSet<String>, cx: &mut App) {
     Workspace::global(cx).update(cx, |w, cx| {
         while let Some(i) = w
@@ -189,20 +204,22 @@ pub fn delete_project(project_id: String, window: &mut Window, cx: &mut App) {
         .to_string()
     };
     content.push_str(&tab_line(&ids, cx));
+    content.push_str(&edited_line(&ids, cx));
     confirm_then(
         t("projectTree.actions.deleteProject.label", "Delete project?"),
         content,
         move |cx| {
             let backend = cx.backend();
-            let (store, secrets, ssh) = (
+            let (store, secrets, ssh, edits) = (
                 backend.store.clone(),
                 backend.secrets.clone(),
                 backend.ssh.clone(),
+                backend.edits.clone(),
             );
             let (id, ids) = (project_id.clone(), ids.clone());
             let inside = AppModel::global(cx).read(cx).scope.project_id() == Some(id.as_str());
             call(
-                async move { edit::delete_project(&store, &secrets, &ssh, None, &id).await },
+                async move { edit::delete_project(&store, &secrets, &ssh, Some(&edits), &id).await },
                 move |result, cx| match result {
                     Ok(()) => {
                         close_tabs(&ids, cx);
@@ -276,23 +293,25 @@ pub fn delete_node(node_id: String, window: &mut Window, cx: &mut App) {
     };
     let is_host = matches!(node, Node::Host(_));
     content.push_str(&tab_line(&ids, cx));
+    content.push_str(&edited_line(&ids, cx));
     confirm_then(
         title,
         content,
         move |cx| {
             let backend = cx.backend();
-            let (store, secrets, ssh) = (
+            let (store, secrets, ssh, edits) = (
                 backend.store.clone(),
                 backend.secrets.clone(),
                 backend.ssh.clone(),
+                backend.edits.clone(),
             );
             let (id, ids, failed) = (node_id.clone(), ids.clone(), failed.clone());
             call(
                 async move {
                     if is_host {
-                        edit::delete_host(&store, &secrets, &ssh, None, &id).await
+                        edit::delete_host(&store, &secrets, &ssh, Some(&edits), &id).await
                     } else {
-                        edit::delete_collection(&store, &secrets, &ssh, None, &id)
+                        edit::delete_collection(&store, &secrets, &ssh, Some(&edits), &id)
                             .await
                             .map(|_| ())
                     }

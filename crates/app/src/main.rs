@@ -4,6 +4,8 @@
 mod assets;
 mod backend;
 mod connect;
+mod editor;
+mod external;
 mod files;
 mod http;
 mod i18n;
@@ -47,6 +49,8 @@ fn main() {
             terminal::init(cx);
             files::init(cx);
             http::init(cx);
+            editor::init(cx);
+            external::init(cx);
             shell::open_main_window(cx);
         });
 }

@@ -55,6 +55,7 @@ pub const OWN_AREAS: &[&str] = &[
     "connect",
     "data_transfer",
     "edit",
+    "editor",
     "error",
     "external",
     "files",

@@ -6,13 +6,14 @@ mod error;
 mod launch;
 mod manager;
 mod rules;
+pub mod setting;
 mod state;
 mod watch;
 
 pub use error::EditError;
-pub use launch::{Opener, OsLauncher, check_app};
+pub use launch::{Launcher, Opener, OsLauncher, check_app};
 pub use manager::{Choice, EditEvent, ExternalEdits, OpenRequest};
-pub use state::EditedFile;
+pub use state::{ConflictKind, EditedFile, ErrorView, State};
 
 #[cfg(test)]
 mod e2e_tests;

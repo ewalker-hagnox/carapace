@@ -17,6 +17,7 @@ icon_assets!(
         Download,
         Ellipsis,
         FileInput,
+        FilePen,
         FilePlus,
         FileQuestionMark,
         FolderKanban,

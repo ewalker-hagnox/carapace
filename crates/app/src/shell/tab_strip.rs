@@ -42,9 +42,9 @@ impl RenderOnce for TabStrip {
                         .xsmall()
                         .icon(IconName::X)
                         .tooltip(t("workspace.closeTab", "Close tab"))
-                        .on_click(move |_, _, cx| {
+                        .on_click(move |_, window, cx| {
                             cx.stop_propagation();
-                            workspace.update(cx, |w, cx| w.close(i, cx));
+                            crate::editor::close_tab(&workspace, i, window, cx);
                         })
                 };
                 Tab::new()
