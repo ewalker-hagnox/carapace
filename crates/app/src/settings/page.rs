@@ -2,12 +2,18 @@
 //! Kit's setting components.
 
 use carapace_core::config::{
-    DEFAULT_FONT_SIZE, FONT_SIZE_MAX, FONT_SIZE_MIN, KeyType, Language, SettingsPatch, ThemeMode,
+    DEFAULT_FONT_SIZE, EditorMode, FONT_SIZE_MAX, FONT_SIZE_MIN, KeyType, Language, SettingsPatch,
+    ThemeMode,
 };
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
 use gpui_kit::component::setting::{
     NumberFieldOptions, SettingField, SettingGroup, SettingItem, SettingPage, Settings,
 };
-use gpui_kit::{App, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div};
+use gpui_kit::{
+    App, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
+};
 
 use crate::i18n::{self, t, tf};
 use crate::theme;
@@ -22,7 +28,7 @@ const LANGUAGES: [(Language, &str, &str); 6] = [
     (Language::ZhCn, "zh-CN", "简体中文"),
 ];
 
-pub fn page(_: &mut Window, _: &mut App) -> impl IntoElement {
+pub fn page(_: &mut Window, cx: &mut App) -> impl IntoElement {
     let settings = Settings::new("settings").page(
         SettingPage::new(t("settings.title", "Settings"))
             .description(t(
@@ -31,7 +37,7 @@ pub fn page(_: &mut Window, _: &mut App) -> impl IntoElement {
             ))
             .default_open(true)
             .resettable(false)
-            .groups([appearance(), keys(), terminal()]),
+            .groups([appearance(), keys(), terminal(), external_editor(cx)]),
     );
     div().size_full().child(settings)
 }
@@ -167,6 +173,126 @@ fn terminal() -> SettingGroup {
             &[("min", &min), ("max", &max)],
         )),
     )
+}
+
+fn external_editor(cx: &App) -> SettingGroup {
+    let current = crate::external::editor_setting(cx);
+    let custom = current.mode == EditorMode::Custom;
+    let app = current.app_path.clone();
+    let app_field = SettingField::render(move |_, _, cx| {
+        let theme = cx.theme();
+        h_flex()
+            .gap_2()
+            .items_center()
+            .child(
+                div()
+                    .max_w(px(360.))
+                    .truncate()
+                    .text_sm()
+                    .when(app.is_none(), |d| d.text_color(theme.muted_foreground))
+                    .child(app.clone().map_or_else(
+                        || t("settings.externalEditor.placeholder", "No app chosen"),
+                        SharedString::from,
+                    )),
+            )
+            .child(
+                Button::new("external-editor-browse")
+                    .small()
+                    .label(t("settings.externalEditor.browse", "Browse…"))
+                    .on_click(|_, _, cx| crate::external::pick_app(cx)),
+            )
+            .when(app.is_some(), |r| {
+                r.child(
+                    Button::new("external-editor-clear")
+                        .small()
+                        .ghost()
+                        .label(t("settings.externalEditor.clear", "Clear"))
+                        .on_click(|_, _, cx| {
+                            let s = crate::external::editor_setting(cx);
+                            crate::external::change_setting(s.mode, None, s.notice_seen, cx);
+                        }),
+                )
+            })
+    });
+    let mut items = vec![
+        SettingItem::new(
+            t("settings.externalEditor.title", "External editor"),
+            SettingField::dropdown(
+                vec![
+                    (
+                        "system".into(),
+                        t("settings.externalEditor.system", "System default"),
+                    ),
+                    (
+                        "custom".into(),
+                        t("settings.externalEditor.custom", "Custom app"),
+                    ),
+                ],
+                |cx| match crate::external::editor_setting(cx).mode {
+                    EditorMode::System => "system".into(),
+                    EditorMode::Custom => "custom".into(),
+                },
+                |value, cx| {
+                    let s = crate::external::editor_setting(cx);
+                    let mode = if value == "custom" {
+                        EditorMode::Custom
+                    } else {
+                        EditorMode::System
+                    };
+                    crate::external::change_setting(mode, s.app_path, s.notice_seen, cx);
+                },
+            ),
+        )
+        .id("external-editor-mode")
+        .description(if custom {
+            t(
+                "settings.externalEditor.customNote",
+                "Files open with this app; the file is its only argument.",
+            )
+        } else {
+            t(
+                "settings.externalEditor.systemNote",
+                "Files open with the app your system uses for their type. Scripts and programs are never run: pick a custom app to edit them.",
+            )
+        }),
+    ];
+    if custom {
+        let mut item = SettingItem::new(
+            t("settings.externalEditor.appLabel", "Editor app"),
+            app_field,
+        )
+        .id("external-editor-app");
+        if current.app_path.is_none() {
+            item = item.description(t(
+                "settings.externalEditor.pickHint",
+                "Pick the editor's program file. Until then, files open with the system default app.",
+            ));
+        }
+        items.push(item);
+    }
+    items.push(
+        SettingItem::new(
+            t(
+                "settings.externalEditor.notice",
+                "Show a notice before opening a file outside Carapace",
+            ),
+            SettingField::switch(
+                |cx| !crate::external::editor_setting(cx).notice_seen,
+                |show, cx| {
+                    let s = crate::external::editor_setting(cx);
+                    crate::external::change_setting(s.mode, s.app_path, !show, cx);
+                },
+            ),
+        )
+        .id("external-editor-notice")
+        .description(t(
+            "settings.externalEditor.copyNote",
+            "While you edit, a copy of the file is stored on this computer and deleted when you stop editing.",
+        )),
+    );
+    SettingGroup::new()
+        .title(t("settings.externalEditor.title", "External editor"))
+        .items(items)
 }
 
 fn theme_name(mode: ThemeMode) -> &'static str {

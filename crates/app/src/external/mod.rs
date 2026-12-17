@@ -68,6 +68,89 @@ pub fn save_setting(
     })
 }
 
+static PICKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Asks for the editor app, then saves it as the custom app.
+pub fn pick_app(cx: &mut App) {
+    use std::sync::atomic::Ordering;
+    let not_opened = || t("settings.externalEditor.pickerError", "File picker not opened");
+    if PICKING.swap(true, Ordering::SeqCst) {
+        notify_error(not_opened(), &setting::picker_busy(), cx);
+        return;
+    }
+    let picked = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+        files: true,
+        // A macOS app is a folder.
+        directories: cfg!(target_os = "macos"),
+        multiple: false,
+        prompt: Some(t("settings.externalEditor.appLabel", "Editor app")),
+    });
+    cx.spawn(async move |cx| {
+        let picked = picked.await;
+        PICKING.store(false, Ordering::SeqCst);
+        let path = match picked {
+            Ok(Ok(Some(paths))) => paths.into_iter().next(),
+            Ok(Ok(None)) | Err(_) => None,
+            Ok(Err(e)) => {
+                log::warn!("file picker failed: {e}");
+                cx.update(|cx| {
+                    push(
+                        Notification::error(not_opened()).title(not_opened()),
+                        cx,
+                    )
+                });
+                None
+            }
+        };
+        let Some(path) = path else {
+            return;
+        };
+        let current = cx.update(|cx| editor_setting(cx));
+        let save = cx.update(|cx| {
+            save_setting(
+                EditorMode::Custom,
+                Some(path.to_string_lossy().into_owned()),
+                current.notice_seen,
+                cx,
+            )
+        });
+        if let Err(e) = save.await {
+            cx.update(|cx| setting_not_saved(&e, cx));
+        }
+    })
+    .detach();
+}
+
+/// A refused setting: an app that is not an editor gets its own sentence.
+pub fn setting_not_saved(e: &CommandError, cx: &mut App) {
+    let title = t("externalEditor.opener.settingNotSaved", "Setting not saved");
+    if e.code == "app_not_editor" {
+        let text = t(
+            "settings.externalEditor.notAnEditor",
+            "This program runs scripts or commands; it is not an editor. Pick your editor's program file.",
+        );
+        push(Notification::error(text).title(title), cx);
+    } else {
+        notify_error(title, e, cx);
+    }
+}
+
+/// Saves a change of mode, app or notice, telling the user when it is refused.
+pub fn change_setting(
+    mode: EditorMode,
+    app_path: Option<String>,
+    notice_seen: bool,
+    cx: &mut App,
+) {
+    let save = save_setting(mode, app_path, notice_seen, cx);
+    cx.spawn(async move |cx| {
+        if let Err(e) = save.await {
+            cx.update(|cx| setting_not_saved(&e, cx));
+        }
+    })
+    .detach();
+}
+
 /// The files open in an external editor, in the core's order (those needing attention first).
 pub struct EditedFiles {
     pub files: Vec<EditedFile>,
@@ -159,6 +242,9 @@ impl EditedFiles {
 pub fn init(cx: &mut App) {
     let setting = setting::editor_setting(&cx.backend().store).unwrap_or_else(|e| {
         log::warn!("external editor setting not read: {}", e.code);
+        let title = t("settings.externalEditor.notRead", "Setting not read");
+        let note = Notification::error(error_text(&e)).title(title);
+        cx.defer(move |cx| push(note, cx));
         ExternalEditor::default()
     });
     cx.set_global(EditorSetting(setting));
@@ -256,10 +342,39 @@ fn alert_recovered(count: usize, cx: &mut App) {
     push(note, cx);
 }
 
+/// One alert per host and state: a file entering a state other files of its host are already
+/// in says how many there are.
 fn alert_file(file: &EditedFile, cx: &mut App) {
     let host = host_name(&file.host_id, cx);
-    let args = [("name", file.name.as_str()), ("host", host.as_str())];
+    let count = EditedFiles::global(cx)
+        .map(|e| {
+            e.read(cx)
+                .files
+                .iter()
+                .filter(|f| f.host_id == file.host_id && f.state == file.state)
+                .count()
+        })
+        .unwrap_or(1)
+        .max(1);
+    let count_text = count.to_string();
+    let args = [
+        ("name", file.name.as_str()),
+        ("host", host.as_str()),
+        ("count", count_text.as_str()),
+    ];
+    let many = count > 1;
     let (title, text) = match file.state {
+        State::Conflict if many => (
+            tf(
+                "externalEditor.alerts.conflictMany",
+                "{count, plural, other {# files changed on {host}}}",
+                &args,
+            ),
+            t(
+                "externalEditor.alerts.conflictTextMany",
+                "Your last saves were not uploaded.",
+            ),
+        ),
         State::Conflict => (
             tf("externalEditor.alerts.conflictOne", "{name} changed on {host}", &args),
             t(
@@ -268,7 +383,15 @@ fn alert_file(file: &EditedFile, cx: &mut App) {
             ),
         ),
         State::Failed => (
-            tf("externalEditor.alerts.failedOne", "{name} not uploaded", &args),
+            if many {
+                tf(
+                    "externalEditor.alerts.failedMany",
+                    "{count, plural, other {# files not uploaded}}",
+                    &args,
+                )
+            } else {
+                tf("externalEditor.alerts.failedOne", "{name} not uploaded", &args)
+            },
             tf(
                 "externalEditor.alerts.failedText",
                 "The uploads to {host} failed.",
@@ -276,11 +399,19 @@ fn alert_file(file: &EditedFile, cx: &mut App) {
             ),
         ),
         _ => (
-            tf(
-                "externalEditor.alerts.waitingOne",
-                "Changes to {name} are waiting for {host}",
-                &args,
-            ),
+            if many {
+                tf(
+                    "externalEditor.alerts.waitingMany",
+                    "{count, plural, other {Changes to # files are waiting for {host}}}",
+                    &args,
+                )
+            } else {
+                tf(
+                    "externalEditor.alerts.waitingOne",
+                    "Changes to {name} are waiting for {host}",
+                    &args,
+                )
+            },
             t(
                 "externalEditor.alerts.waitingText",
                 "Reconnect to upload them.",
