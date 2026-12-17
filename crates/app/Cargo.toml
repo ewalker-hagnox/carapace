@@ -15,7 +15,9 @@ name = "carapace-gpui"
 path = "src/main.rs"
 
 [dependencies]
+alacritty_terminal = "0.26.0"
 carapace-core = { version = "0.3.0", path = "../core" }
+data-encoding = "2.11.1"
 env_logger = "0.11"
 futures = "0.3"
 gpui-kit = "1.0.0"

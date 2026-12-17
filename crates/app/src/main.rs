@@ -40,6 +40,7 @@ fn main() {
             theme::init(cx);
             model::init(cx);
             shell::init(cx);
+            terminal::init(cx);
             shell::open_main_window(cx);
         });
 }
