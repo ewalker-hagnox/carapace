@@ -4,6 +4,7 @@
 mod error;
 mod minisign;
 pub mod native;
+pub mod ops;
 mod version;
 
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -217,6 +218,10 @@ impl<T: Clone> Updates<T> {
                 generation: 0,
             }),
         }
+    }
+
+    pub fn current(&self) -> &str {
+        &self.current
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner<T>> {
