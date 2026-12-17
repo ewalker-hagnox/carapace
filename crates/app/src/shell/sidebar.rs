@@ -1,10 +1,11 @@
-//! Sidebar: host filter, the tree of the current scope (collections, hosts, requests) and the
-//! links to global pages.
+//! Sidebar: the filter, the tree of the current scope (collections holding hosts and requests)
+//! with a switch to show only hosts or only requests, and the links to global pages.
 
-use carapace_core::config::Node;
+use carapace_core::config::{Node, SidebarFilter};
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Selectable as _;
 use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonGroup};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::sidebar::{
@@ -12,7 +13,7 @@ use gpui_kit::component::sidebar::{
 };
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Collapsible, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Collapsible, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
@@ -31,8 +32,8 @@ use crate::manage;
 use crate::model::AppModel;
 use crate::ui::StatusDot;
 
-fn folded(section: &str, cx: &App) -> bool {
-    crate::settings::try_get(cx).is_some_and(|s| s.folded_sections.iter().any(|f| f == section))
+fn saved_filter(cx: &App) -> Option<SidebarFilter> {
+    crate::settings::try_get(cx).and_then(|s| s.sidebar_filter)
 }
 
 pub struct Sidebar {
@@ -41,15 +42,8 @@ pub struct Sidebar {
     filter: Entity<InputState>,
     query: String,
     selected: Option<String>,
-    hosts_open: bool,
-    requests_open: bool,
-}
-
-/// The sidebar's two trees: SSH hosts, and HTTP requests.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Hosts,
-    Requests,
+    /// `None`: hosts and requests.
+    show: Option<SidebarFilter>,
 }
 
 impl Sidebar {
@@ -79,25 +73,23 @@ impl Sidebar {
             filter,
             query: String::new(),
             selected: None,
-            hosts_open: !folded("hosts", cx),
-            requests_open: !folded("requests", cx),
+            show: saved_filter(cx),
         }
     }
 
-    /// Saves which sections are folded, so the sidebar opens the same way next time.
-    fn save_folds(&self, cx: &mut App) {
-        let mut folded = Vec::new();
-        if !self.hosts_open {
-            folded.push("hosts");
+    /// Shows only hosts or only requests (`None`: both) and saves the choice, so the sidebar
+    /// opens the same way next time.
+    fn set_show(&mut self, show: Option<SidebarFilter>, cx: &mut Context<Self>) {
+        if self.show == show {
+            return;
         }
-        if !self.requests_open {
-            folded.push("requests");
-        }
+        self.show = show;
+        cx.notify();
         let store = cx.backend().store.clone();
         let save = cx
             .backend()
-            .blocking(move || store.set_folded_sections(&folded));
-        cx.spawn(async move |cx| {
+            .blocking(move || store.set_sidebar_filter(show));
+        cx.spawn(async move |_, cx| {
             if let Some(Ok(settings)) = save.await {
                 cx.update(|cx| crate::settings::remember(settings, cx));
             }
@@ -123,20 +115,18 @@ impl Sidebar {
                 .any(|child| self.matches(model, child))
     }
 
-    /// Whether `node` belongs to the `kind` tree: a collection does when something of that kind
-    /// is under it; an empty collection shows with the hosts, where new things usually start.
-    fn holds(model: &AppModel, node: &Node, kind: Kind) -> bool {
-        match node {
-            Node::Host(_) => kind == Kind::Hosts,
-            Node::Request(_) => kind == Kind::Requests,
-            Node::Collection(_) => {
+    /// Whether `node` shows under `show`: a collection does when something shown is under it,
+    /// and an empty one always does, so things can be created in it or dropped on it.
+    fn holds(model: &AppModel, node: &Node, show: Option<SidebarFilter>) -> bool {
+        match (node, show) {
+            (_, None) => true,
+            (Node::Host(_), Some(f)) => f == SidebarFilter::Hosts,
+            (Node::Request(_), Some(f)) => f == SidebarFilter::Requests,
+            (Node::Collection(_), Some(_)) => {
                 let mut children = model
                     .children(node.project_id(), Some(node.id()))
                     .peekable();
-                if children.peek().is_none() {
-                    return kind == Kind::Hosts;
-                }
-                children.any(|child| Self::holds(model, child, kind))
+                children.peek().is_none() || children.any(|child| Self::holds(model, child, show))
             }
         }
     }
@@ -145,14 +135,13 @@ impl Sidebar {
         &self,
         model: &AppModel,
         parent: Option<&str>,
-        kind: Kind,
         this: &WeakEntity<Self>,
         cx: &App,
     ) -> Vec<SidebarMenuItem> {
         let project = model.scope.project_id();
         model
             .children(project, parent)
-            .filter(|node| Self::holds(model, node, kind) && self.matches(model, node))
+            .filter(|node| Self::holds(model, node, self.show) && self.matches(model, node))
             .map(|node| {
                 let id = node.id().to_owned();
                 let label = SharedString::from(node.name().to_owned());
@@ -170,7 +159,7 @@ impl Sidebar {
                         .icon(IconName::Folder)
                         .default_open(true)
                         .context_menu(move |popup, _, _| manage::node_context_menu(popup, &edit))
-                        .children(self.items(model, Some(&id), kind, this, cx)),
+                        .children(self.items(model, Some(&id), this, cx)),
                     Node::Host(_) => {
                         let menu = HostMenu::of(model, &id, cx);
                         let status = connect::connection_status(&id, cx);
@@ -226,71 +215,17 @@ impl Sidebar {
             .collect()
     }
 
-    /// A foldable section of the tree: its heading carries a fold button and, folded, the count.
-    fn section(
-        &self,
-        kind: Kind,
-        items: Vec<SidebarMenuItem>,
-        this: &WeakEntity<Self>,
-    ) -> SidebarGroup<SidebarMenu> {
-        let (label, open) = match kind {
-            Kind::Hosts => (t("sidebar.hosts", "Hosts"), self.hosts_open),
-            Kind::Requests => (t("sidebar.requests", "Requests"), self.requests_open),
-        };
-        let count = items.len();
-        let toggle = {
-            let this = this.clone();
-            let label = label.clone();
-            move |_: &mut Window, _: &mut App| {
-                let this = this.clone();
-                h_flex()
-                    .gap_1()
-                    .when(!open && count > 0, |row| {
-                        row.child(Tag::secondary().small().child(count.to_string()))
-                    })
-                    .child(
-                        Button::new(SharedString::from(format!("fold-{label}")))
-                            .ghost()
-                            .xsmall()
-                            .icon(if open {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            })
-                            .tooltip(if open {
-                                t("sidebar.fold", "Fold")
-                            } else {
-                                t("sidebar.unfold", "Unfold")
-                            })
-                            .on_click(move |_, _, cx| {
-                                let _ = this.update(cx, |sidebar, cx| {
-                                    match kind {
-                                        Kind::Hosts => sidebar.hosts_open = !sidebar.hosts_open,
-                                        Kind::Requests => {
-                                            sidebar.requests_open = !sidebar.requests_open
-                                        }
-                                    }
-                                    sidebar.save_folds(cx);
-                                    cx.notify();
-                                });
-                            }),
-                    )
-            }
-        };
-        let group = SidebarGroup::new(label).suffix(toggle);
-        if !open {
-            return group.child(SidebarMenu::new());
+    fn tree(&self, items: Vec<SidebarMenuItem>) -> SidebarMenu {
+        if !items.is_empty() {
+            return SidebarMenu::new().children(items);
         }
-        group.child(if items.is_empty() {
-            let empty = match (kind, self.query.is_empty()) {
-                (_, false) => t("sidebar.noMatch", "Nothing matches"),
-                (Kind::Hosts, true) => t("sidebar.emptyTree", "Nothing here yet"),
-                (Kind::Requests, true) => t("sidebar.noRequests", "No requests yet"),
-            };
-            SidebarMenu::new().child(SidebarMenuItem::new(empty).disable(true))
-        } else {
-            SidebarMenu::new().children(items)
-        })
+        let empty = match (self.show, self.query.is_empty()) {
+            (_, false) => t("sidebar.noMatch", "Nothing matches"),
+            (None, true) => t("sidebar.emptyTree", "Nothing here yet"),
+            (Some(SidebarFilter::Hosts), true) => t("dashboard.stats.noHosts", "No hosts yet"),
+            (Some(SidebarFilter::Requests), true) => t("sidebar.noRequests", "No requests yet"),
+        };
+        SidebarMenu::new().child(SidebarMenuItem::new(empty).disable(true))
     }
 
     fn page_link(
@@ -529,11 +464,49 @@ impl HostMenu {
     }
 }
 
+/// The All / Hosts / Requests switch above the tree.
+fn show_switch(show: Option<SidebarFilter>, this: WeakEntity<Sidebar>) -> impl IntoElement {
+    ButtonGroup::new("sidebar-show")
+        .small()
+        .outline()
+        .w_full()
+        .child(
+            Button::new("sidebar-show-all")
+                .flex_1()
+                .label(t("dashboard.toolbar.all", "All"))
+                .selected(show.is_none()),
+        )
+        .child(
+            Button::new("sidebar-show-hosts")
+                .flex_1()
+                .icon(IconName::Server)
+                .label(t("sidebar.hosts", "Hosts"))
+                .selected(show == Some(SidebarFilter::Hosts)),
+        )
+        .child(
+            Button::new("sidebar-show-requests")
+                .flex_1()
+                .icon(IconName::Globe)
+                .label(t("sidebar.requests", "Requests"))
+                .selected(show == Some(SidebarFilter::Requests)),
+        )
+        .on_click(move |selected, _, cx| {
+            let show = match selected.first() {
+                Some(1) => Some(SidebarFilter::Hosts),
+                Some(2) => Some(SidebarFilter::Requests),
+                _ => None,
+            };
+            let _ = this.update(cx, |sidebar, cx| sidebar.set_show(show, cx));
+        })
+}
+
 /// A block of the sidebar that lights up under the pointer, like the pickers' header: the
-/// filter with the trees it filters, or the App links.
+/// filter, the switch and the tree they act on, or the App links.
 #[derive(Clone)]
 struct Panel {
     filter: Option<Entity<InputState>>,
+    switch: Option<(Option<SidebarFilter>, WeakEntity<Sidebar>)>,
+    tree: Option<SidebarMenu>,
     groups: Vec<SidebarGroup<SidebarMenu>>,
     collapsed: bool,
 }
@@ -542,14 +515,26 @@ impl Panel {
     fn new(groups: Vec<SidebarGroup<SidebarMenu>>) -> Self {
         Self {
             filter: None,
+            switch: None,
+            tree: None,
             groups,
             collapsed: false,
         }
     }
 
-    fn filter(mut self, filter: Entity<InputState>) -> Self {
-        self.filter = Some(filter);
-        self
+    /// The filter, a switch under it and the tree, which takes a drop to the top level on
+    /// blank space.
+    fn tree(
+        filter: Entity<InputState>,
+        switch: (Option<SidebarFilter>, WeakEntity<Sidebar>),
+        tree: SidebarMenu,
+    ) -> Self {
+        Self {
+            filter: Some(filter),
+            switch: Some(switch),
+            tree: Some(tree),
+            ..Self::new(Vec::new())
+        }
     }
 }
 
@@ -582,20 +567,31 @@ impl SidebarItem for Panel {
             .p_2()
             .rounded(cx.theme().radius)
             .hover(move |style| style.bg(hover))
-            .drag_over::<DraggedNode>(|style, d, _, cx| {
-                if can_move(&d.id, None, cx) {
-                    style.bg(cx.theme().drop_target)
-                } else {
-                    style
-                }
+            .when(self.tree.is_some(), |panel| {
+                panel
+                    .drag_over::<DraggedNode>(|style, d, _, cx| {
+                        if can_move(&d.id, None, cx) {
+                            style.bg(cx.theme().drop_target)
+                        } else {
+                            style
+                        }
+                    })
+                    .on_drop(|d: &DraggedNode, _, cx| move_into(&d.id, None, cx))
             })
-            .on_drop(|d: &DraggedNode, _, cx| move_into(&d.id, None, cx))
             .when_some(self.filter, |panel, filter| {
                 panel.child(
                     Input::new(&filter)
                         .small()
                         .cleanable(true)
                         .prefix(gpui_kit::component::Icon::new(IconName::Search).small()),
+                )
+            })
+            .children(self.switch.map(|(show, this)| show_switch(show, this)))
+            .when_some(self.tree, |panel, tree| {
+                panel.child(
+                    tree.collapsed(collapsed)
+                        .render(format!("{id}-tree"), window, cx)
+                        .into_any_element(),
                 )
             })
             .children(self.groups.into_iter().enumerate().map(|(ix, group)| {
@@ -624,8 +620,7 @@ impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
         let model = self.model.read(cx);
-        let hosts = self.items(model, None, Kind::Hosts, &this, cx);
-        let requests = self.items(model, None, Kind::Requests, &this, cx);
+        let items = self.items(model, None, &this, cx);
         let workspace = self.workspace.read(cx);
         let route = if workspace.active.is_some() {
             None
@@ -653,13 +648,11 @@ impl Render for Sidebar {
             .flex_1()
             .min_h_0()
             .header(SidebarHeader::new().child(super::scope_picker::pickers(self.model.read(cx))))
-            .child(
-                Panel::new(vec![
-                    self.section(Kind::Hosts, hosts, &this),
-                    self.section(Kind::Requests, requests, &this),
-                ])
-                .filter(self.filter.clone()),
-            );
+            .child(Panel::tree(
+                self.filter.clone(),
+                (self.show, this.clone()),
+                self.tree(items),
+            ));
         // The App links stay at the bottom, below the tree however long it is.
         let app = KitSidebar::new("sidebar-app")
             .w_full()
@@ -678,7 +671,9 @@ mod tests {
 
     use gpui_kit::TestAppContext;
 
-    use super::{can_move, move_into};
+    use carapace_core::config::SidebarFilter;
+
+    use super::{Sidebar, can_move, move_into};
     use crate::backend::Backend;
     use crate::model::AppModel;
 
@@ -744,5 +739,58 @@ mod tests {
         cx.update(|cx| move_into(&outer.id, Some(inner.id.clone()), cx));
         cx.run_until_parked();
         assert_eq!(parent_of(&outer.id, cx), None);
+    }
+
+    #[gpui_kit::test]
+    fn a_collection_shows_under_every_filter_that_finds_something_in_it(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let (backend, _memory) = Backend::for_tests(dir.path().to_path_buf());
+        let store = &backend.store;
+        let mixed = store.create_collection(None, None, "Billing").unwrap();
+        let requests_only = store.create_collection(None, None, "Monitoring").unwrap();
+        let nested = store
+            .create_collection(None, Some(&requests_only.id), "Grafana")
+            .unwrap();
+        let empty = store.create_collection(None, None, "Archive").unwrap();
+        store
+            .create_request(None, Some(&mixed.id), "Health", None)
+            .unwrap();
+        store
+            .create_request(None, Some(&nested.id), "Status", None)
+            .unwrap();
+        let host = carapace_core::config::HostInput {
+            name: "api-1".into(),
+            hostname: "api-1.example.test".into(),
+            port: "22".into(),
+            username: "deploy".into(),
+            auth: carapace_core::config::model::AuthMethod::Agent,
+        };
+        store.create_host(None, Some(&mixed.id), &host).unwrap();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_global(backend);
+            crate::model::init(cx);
+        });
+        settle(cx, |cx| {
+            cx.read(|cx| AppModel::global(cx).read(cx).config.is_some())
+        });
+
+        cx.read(|cx| {
+            let model = AppModel::global(cx).read(cx);
+            let shown = |id: &str, show| Sidebar::holds(model, model.node(id).unwrap(), show);
+            for id in [&mixed.id, &requests_only.id, &empty.id] {
+                assert!(shown(id, None), "everything shows with no filter");
+            }
+            assert!(shown(&mixed.id, Some(SidebarFilter::Hosts)));
+            assert!(shown(&mixed.id, Some(SidebarFilter::Requests)));
+            assert!(!shown(&requests_only.id, Some(SidebarFilter::Hosts)));
+            assert!(
+                shown(&requests_only.id, Some(SidebarFilter::Requests)),
+                "nested request"
+            );
+            assert!(shown(&empty.id, Some(SidebarFilter::Hosts)));
+            assert!(shown(&empty.id, Some(SidebarFilter::Requests)));
+        });
     }
 }

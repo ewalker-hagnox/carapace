@@ -17,7 +17,7 @@ fn full() -> Settings {
         terminal_font_size: Some(FONT_SIZE_MAX),
         key_folder: Some(if cfg!(windows) { "D:\\keys" } else { "/keys" }.into()),
         legacy_imported: true,
-        folded_sections: vec!["requests".into()],
+        sidebar_filter: Some(SidebarFilter::Requests),
         external_editor: Some(ExternalEditor {
             mode: EditorMode::Custom,
             app_path: Some("/usr/bin/vi".into()),
@@ -66,11 +66,11 @@ fn keys_are_snake_case() {
             "analytics",
             "default_key_type",
             "external_editor",
-            "folded_sections",
             "key_folder",
             "language",
             "legacy_imported",
             "palette",
+            "sidebar_filter",
             "terminal_font_size",
             "theme",
             "updates"

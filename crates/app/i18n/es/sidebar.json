@@ -37,7 +37,5 @@
   "connectionsFailed": "Conexiones no cargadas",
   "hostsFailed": "Hosts no cargados",
   "requests": "Solicitudes",
-  "fold": "Plegar",
-  "unfold": "Desplegar",
   "noRequests": "Aún no hay solicitudes"
 }

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::super::{FILE_NAME, Held, KeychainMigration, LEGACY_NAME, MigrationPlan};
 use super::*;
 use crate::config::model::{CategoryChoices, Consent, EditorMode};
-use crate::config::{KeyType, Language, ThemeMode};
+use crate::config::{KeyType, Language, SidebarFilter, ThemeMode};
 
 const V3_LEGACY: &str = r#"{"version":3,
   "projects":[{"id":"00000000-0000-4000-8000-000000000001","name":"P","variables":[]}],
@@ -471,13 +471,27 @@ fn comments_order_and_unknown_keys_survive_every_change() {
 }
 
 #[test]
-fn folded_sections_keep_known_names_in_order() {
+fn the_sidebar_filter_is_saved_and_cleared() {
     let (dir, s) = store();
-    let saved = s.set_folded_sections(&["app", "unknown", "hosts"]).unwrap();
-    assert_eq!(saved.folded_sections, ["hosts", "app"]);
-    assert!(text(dir.path(), "settings.toml").contains("folded_sections"));
-    assert_eq!(s.settings().unwrap().folded_sections, ["hosts", "app"]);
-    let cleared = s.set_folded_sections(&[]).unwrap();
-    assert!(cleared.folded_sections.is_empty());
-    assert!(!text(dir.path(), "settings.toml").contains("folded_sections"));
+    let saved = s.set_sidebar_filter(Some(SidebarFilter::Hosts)).unwrap();
+    assert_eq!(saved.sidebar_filter, Some(SidebarFilter::Hosts));
+    assert!(text(dir.path(), "settings.toml").contains("sidebar_filter = \"hosts\""));
+    assert_eq!(
+        s.settings().unwrap().sidebar_filter,
+        Some(SidebarFilter::Hosts)
+    );
+    let cleared = s.set_sidebar_filter(None).unwrap();
+    assert_eq!(cleared.sidebar_filter, None);
+    assert!(!text(dir.path(), "settings.toml").contains("sidebar_filter"));
+}
+
+#[test]
+fn an_unknown_sidebar_filter_reads_as_unset() {
+    let (dir, s) = store();
+    std::fs::write(
+        dir.path().join("settings.toml"),
+        "sidebar_filter = \"files\"\n",
+    )
+    .unwrap();
+    assert_eq!(s.settings().unwrap().sidebar_filter, None);
 }

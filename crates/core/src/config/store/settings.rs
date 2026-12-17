@@ -5,7 +5,7 @@ use toml_edit::DocumentMut;
 
 use super::{ConfigError, ConfigStore, SETTINGS_NAME};
 use crate::config::model::{AnalyticsSettings, Category, CategoryChoice, ExternalEditor};
-use crate::config::settings::{self, Settings, SettingsPatch};
+use crate::config::settings::{self, Settings, SettingsPatch, SidebarFilter};
 
 const SETTINGS_TMP: &str = "settings.toml.tmp";
 /// Far above anything the app writes; a larger file is not ours.
@@ -161,16 +161,14 @@ impl ConfigStore {
         })
     }
 
-    /// Keeps only known section names, in their fixed order. Rewrites the file only on a change.
-    pub fn set_folded_sections(&self, folded: &[&str]) -> Result<Settings, ConfigError> {
-        let names: Vec<String> = super::super::settings::SIDEBAR_SECTIONS
-            .iter()
-            .filter(|n| folded.contains(n))
-            .map(|n| (*n).to_owned())
-            .collect();
+    /// Rewrites the file only on a change.
+    pub fn set_sidebar_filter(
+        &self,
+        filter: Option<SidebarFilter>,
+    ) -> Result<Settings, ConfigError> {
         self.change_settings(OnCorrupt::BackUp, |s| {
-            let changed = s.folded_sections != names;
-            s.folded_sections = names;
+            let changed = s.sidebar_filter != filter;
+            s.sidebar_filter = filter;
             (s.clone(), changed)
         })
     }

@@ -19,8 +19,8 @@
 - Saved passwords are kept per host and per environment.
 - `data.json` is now version 5. Files from earlier versions are read and rewritten on the next save. Writes and exports larger than 8 MB are refused.
 - Host rows in the sidebar show a server icon, with the connection dot after the name.
-- Hosts, requests and collections move by drag and drop in the sidebar: onto a collection, or onto the **Hosts** or **Requests** heading for the top level. Moves have no undo.
-- Folded **Hosts** and **Requests** sections stay folded after a restart (`folded_sections` in `settings.toml`).
+- Hosts, requests and collections move by drag and drop in the sidebar: onto a collection, or onto a top-level row for the top level. Moves have no undo.
+- The sidebar shows one tree per scope: a collection holds its hosts and its requests together. An **All** / **Hosts** / **Requests** switch above the tree shows only one kind, with the collections that hold it; empty collections always show. The choice is kept across restarts (`sidebar_filter` in `settings.toml`).
 
 ## 0.3.0 (2026-11-22)
 

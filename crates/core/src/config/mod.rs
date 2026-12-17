@@ -19,7 +19,7 @@ pub use model::{
 pub use settings::UpdateSettings;
 pub use settings::{
     DEFAULT_FONT_SIZE, FONT_SIZE_MAX, FONT_SIZE_MIN, KeyType, Language, Palette, Settings,
-    SettingsPatch, ThemeMode, accent_color, check_key_folder, is_font_size,
+    SettingsPatch, SidebarFilter, ThemeMode, accent_color, check_key_folder, is_font_size,
 };
 pub(crate) use store::same_path;
 pub use store::{ConfigError, ConfigStore, Held, KeychainMigration, Moved, Revision};
