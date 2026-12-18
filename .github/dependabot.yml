@@ -1,16 +1,7 @@
 version: 2
 updates:
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-    groups:
-      angular:
-        patterns: ['@angular/*', '@angular-devkit/*', '@schematics/angular']
-      taiga:
-        patterns: ['@taiga-ui/*']
   - package-ecosystem: cargo
-    directory: /src-tauri
+    directory: /
     schedule:
       interval: weekly
   - package-ecosystem: github-actions

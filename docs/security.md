@@ -4,7 +4,7 @@ This page describes how Carapace stores secrets, verifies servers and protects k
 
 ## Secrets and the system keychain
 
-Passwords and passphrases are stored only in the operating system's keychain, under the service name `org.tbounsiar.carapace`:
+Passwords, passphrases and secret variable values are stored only in the operating system's keychain, under the service name `org.tbounsiar.carapace`:
 
 | OS | Keychain |
 | - | - |
