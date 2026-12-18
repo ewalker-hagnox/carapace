@@ -1,6 +1,6 @@
 # Carapace documentation
 
-User guide for Carapace, the SSH and SFTP client. Downloads are in the [main README](../README.md#download).
+User guide for Carapace, a toolbox for developers: an SSH and SFTP client and saved HTTP requests, sharing projects, variables and environments. Downloads are in the [main README](../README.md#download).
 
 | Page | Covers |
 | - | - |

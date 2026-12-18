@@ -1,6 +1,6 @@
 # Security policy
 
-Carapace handles SSH credentials, host keys and private keys, so security reports are taken seriously.
+Carapace handles SSH credentials, host keys, private keys and API tokens, so security reports are taken seriously.
 
 ## Reporting a vulnerability
 
@@ -16,7 +16,7 @@ Only the latest release receives security fixes.
 
 In scope, for example:
 
-- a secret (password, passphrase, private key) written in clear text to disk, logs, error messages or sent to the interface;
+- a secret (password, passphrase, private key, token or secret variable) written in clear text to disk, logs, error messages or sent to the interface;
 - a host key accepted without the user's decision, or a changed key not reported;
 - private keys created with permissions readable by other users;
 - a way for remote content (server output, file names) to run code in the app or reach the backend commands.
