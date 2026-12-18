@@ -24,6 +24,9 @@ pub struct Palette {
     pub cursor: Hsla,
     pub cursor_accent: Hsla,
     pub selection: Hsla,
+    /// Behind scrollback search matches, and behind the one jumped to.
+    pub search_match: Hsla,
+    pub search_current: Hsla,
 }
 
 impl Palette {
@@ -36,6 +39,8 @@ impl Palette {
             cursor: theme.foreground,
             cursor_accent: theme.background,
             selection: theme.selection,
+            search_match: theme.warning.opacity(0.3),
+            search_current: theme.warning.opacity(0.65),
         }
     }
 

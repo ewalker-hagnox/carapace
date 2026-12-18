@@ -8,20 +8,35 @@ All terminals and the file explorer of a host share one SSH connection, so openi
 
 Each terminal and the file explorer use one session on that connection. When the server refuses another session (OpenSSH `MaxSessions`, 10 by default; Dropbear's channel limit), Carapace opens up to four extra connections to the same host. It checks that the server presents the same host key as the first connection. It reuses only credentials that need no input: a saved password or passphrase, a secret variable, an unencrypted key or the SSH agent. If you typed the password without saving it, the new tab fails with "the server allows no more sessions on this connection": close another tab of this host, or raise `MaxSessions` on the server.
 
-The terminal is xterm-compatible (`TERM=xterm-256color`), resizes with the window and keeps 10,000 lines of scrollback. The font size is set in [Settings](settings.md) and applies to open terminals immediately.
+The terminal is xterm-compatible (`TERM=xterm-256color`), resizes with the window and keeps 10,000 lines of scrollback. The font size is set in [Settings](settings.md) and applies to open terminals immediately. Ctrl+= and Ctrl+- make the text of the current terminal bigger or smaller, Ctrl+0 goes back to the size from Settings (Cmd on macOS). This zoom is per tab and is not saved.
+
+Every other key goes to the shell, with the sequences xterm sends: Tab and Shift+Tab, Ctrl+letters, Ctrl+arrows, Alt+key as Meta (not on macOS, where Option types characters), Home, End, Page Up, Page Down, Insert, Delete, F1 to F12 and Esc. Ctrl+- is the zoom, so readline's undo is Ctrl+/ instead.
 
 ## Copy and paste
 
-Right-click in a terminal (or press the Menu key) for **Copy**, **Paste**, **Select all** and **Clear scrollback**. Clear scrollback only clears the screen history in Carapace; nothing is sent to the shell.
+Right-click in a terminal (or press the Menu key) for **Copy**, **Paste**, **Select all**, **Find** and **Clear scrollback**. Clear scrollback only clears the screen history in Carapace; nothing is sent to the shell.
 
 | Shortcut | Action |
 | - | - |
 | Ctrl+Shift+C | Copy the selection |
-| Ctrl+Shift+V | Paste |
+| Ctrl+Shift+V or Shift+Insert | Paste |
 | Ctrl+Shift+A | Select all |
-| Ctrl+Shift+R | Same as Ctrl+R: search the shell history |
+| Ctrl+Shift+F or Ctrl+Shift+R | Find in the scrollback |
+| Ctrl+Shift+K | Clear scrollback |
 
-On macOS these are Cmd+C, Cmd+V and Cmd+A. Ctrl+C is not copy: the shell receives it, as an interrupt.
+On macOS these are Cmd+C, Cmd+V, Cmd+A, Cmd+F and Cmd+K. Ctrl+C is not copy: the shell receives it, as an interrupt. Ctrl+R (without Shift) still goes to the shell, for its history search.
+
+## Find
+
+Find opens a bar above the terminal. The search ignores case unless the text has a capital letter, and highlights every match on screen. If a line was selected, it is searched for.
+
+| Shortcut | Action |
+| - | - |
+| Enter or F3 | Older match (up) |
+| Shift+Enter or Shift+F3 | Newer match (down) |
+| Esc | Close the bar and go back to the terminal |
+
+On macOS, Cmd+G and Cmd+Shift+G also work. The search wraps around at the top and the bottom of the scrollback.
 
 When a program uses the mouse (tmux, htop, vim with `mouse=a`), a right click goes to that program; Shift+right-click opens the menu.
 

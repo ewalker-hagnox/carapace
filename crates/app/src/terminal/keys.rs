@@ -102,13 +102,9 @@ pub fn key_input(keystroke: &Keystroke, app_cursor: bool, alt_is_meta: bool) -> 
     };
     if m.control {
         if m.shift && c.is_ascii_alphabetic() {
-            // Ctrl+Shift letters are the terminal's own commands; Ctrl+Shift+R stays the shell's
-            // reverse history search, as in the previous app.
-            return Some(if c.eq_ignore_ascii_case(&'r') {
-                KeyInput::Send("\x12".into())
-            } else {
-                KeyInput::Swallow
-            });
+            // Ctrl+Shift letters are the terminal's own commands (copy, paste, find...): an
+            // unbound one does nothing rather than typing the letter.
+            return Some(KeyInput::Swallow);
         }
         let ctrl = control_char(c)?;
         return send(meta(&ctrl.to_string()));
@@ -192,8 +188,8 @@ mod tests {
         assert_eq!(send("ctrl-]", false).as_deref(), Some("\x1d"));
         assert_eq!(send("ctrl-alt-c", false).as_deref(), Some("\x1b\x03"));
         assert_eq!(send("alt-b", false).as_deref(), Some("\x1bb"));
-        assert_eq!(send("ctrl-shift-r", false).as_deref(), Some("\x12"));
         assert_eq!(send("ctrl-shift-x", false).as_deref(), Some("<swallow>"));
+        assert_eq!(send("ctrl-shift-r", false).as_deref(), Some("<swallow>"));
     }
 
     #[test]
@@ -204,5 +200,37 @@ mod tests {
         assert_eq!(send("cmd-v", false), None);
         let alt_b = Keystroke::parse("alt-b").unwrap();
         assert_eq!(key_input(&alt_b, false, false), None);
+    }
+
+    #[test]
+    fn every_control_letter_and_symbol() {
+        for (i, c) in ('a'..='z').enumerate() {
+            let key: &'static str = format!("ctrl-{c}").leak();
+            let expected = ((i as u8 + 1) as char).to_string();
+            let got = key_input(&Keystroke::parse(key).unwrap(), false, true);
+            assert_eq!(got, Some(KeyInput::Send(expected)), "{key}");
+        }
+        assert_eq!(send("ctrl-2", false).as_deref(), Some("\0"));
+        assert_eq!(send("ctrl-6", false).as_deref(), Some("\x1e"));
+        assert_eq!(send("ctrl-/", false).as_deref(), Some("\x1f"));
+        assert_eq!(send("ctrl-\\", false).as_deref(), Some("\x1c"));
+        assert_eq!(send("ctrl-8", false).as_deref(), Some("\x7f"));
+    }
+
+    #[test]
+    fn modifiers_on_navigation_and_function_keys() {
+        assert_eq!(send("shift-home", true).as_deref(), Some("\x1b[1;2H"));
+        assert_eq!(send("ctrl-end", false).as_deref(), Some("\x1b[1;5F"));
+        assert_eq!(send("ctrl-pageup", false).as_deref(), Some("\x1b[5;5~"));
+        assert_eq!(send("alt-pagedown", false).as_deref(), Some("\x1b[6;3~"));
+        assert_eq!(send("shift-delete", false).as_deref(), Some("\x1b[3;2~"));
+        assert_eq!(send("alt-f2", false).as_deref(), Some("\x1b[1;3Q"));
+        assert_eq!(send("ctrl-shift-f5", false).as_deref(), Some("\x1b[15;6~"));
+        assert_eq!(send("ctrl-alt-f12", false).as_deref(), Some("\x1b[24;7~"));
+        assert_eq!(send("alt-up", true).as_deref(), Some("\x1b[1;3A"));
+        assert_eq!(send("alt-escape", false).as_deref(), Some("\x1b\x1b"));
+        assert_eq!(send("alt-tab", false).as_deref(), Some("\x1b\t"));
+        assert_eq!(send("alt-backspace", false).as_deref(), Some("\x1b\x7f"));
+        assert_eq!(send("alt-space", false).as_deref(), Some("\x1b "));
     }
 }

@@ -22,6 +22,7 @@
     "copy": "Copier",
     "paste": "Coller",
     "selectAll": "Tout sélectionner",
+    "find": "Rechercher",
     "clear": "Effacer l’historique",
     "noSelection": "Aucun texte sélectionné",
     "sessionEnded": "Session terminée",
@@ -29,5 +30,12 @@
     "copyFailedText": "Le presse-papiers n’est pas disponible.",
     "pasteFailed": "Échec du collage",
     "pasteFailedText": "Impossible de lire le presse-papiers. Essayez Maj+Inser."
+  },
+  "search": {
+    "placeholder": "Rechercher dans le terminal",
+    "noMatches": "Aucun résultat",
+    "older": "Résultat précédent (Entrée)",
+    "newer": "Résultat suivant (Maj+Entrée)",
+    "close": "Fermer la recherche (Échap)"
   }
 }

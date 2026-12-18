@@ -22,6 +22,7 @@
     "copy": "Copiar",
     "paste": "Pegar",
     "selectAll": "Seleccionar todo",
+    "find": "Buscar",
     "clear": "Borrar el historial",
     "noSelection": "No hay texto seleccionado",
     "sessionEnded": "Sesión finalizada",
@@ -29,5 +30,12 @@
     "copyFailedText": "El portapapeles no está disponible.",
     "pasteFailed": "Error al pegar",
     "pasteFailedText": "No se pudo leer el portapapeles. Prueba con Mayús+Insert."
+  },
+  "search": {
+    "placeholder": "Buscar en el terminal",
+    "noMatches": "Sin resultados",
+    "older": "Coincidencia anterior (Intro)",
+    "newer": "Coincidencia siguiente (Mayús+Intro)",
+    "close": "Cerrar búsqueda (Esc)"
   }
 }

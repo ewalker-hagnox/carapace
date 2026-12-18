@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- Find in the terminal: Ctrl+Shift+F or Ctrl+Shift+R (Cmd+F on macOS), or **Find** in the terminal menu, opens a search bar over the scrollback. Enter or F3 goes to the older match, Shift+Enter or Shift+F3 to the newer one, Esc closes it. Matches on screen are highlighted.
+- Ctrl+= / Ctrl+- / Ctrl+0 (Cmd on macOS) change the font size of the current terminal. Ctrl+Shift+K (Cmd+K) clears the scrollback.
+
+### Changes
+
+- Ctrl+Shift+R opens Find instead of sending Ctrl+R to the shell. Ctrl+R still goes to the shell.
+- Ctrl+- zooms out instead of sending Ctrl+_; Ctrl+/ still sends readline's undo.
+
+### Fixes
+
+- Tab and Shift+Tab reach the shell in a terminal (completion) instead of moving the focus.
+
 ## 0.4.0 (2026-12-18)
 
 ### Features

@@ -22,6 +22,7 @@
     "copy": "Kopieren",
     "paste": "Einfügen",
     "selectAll": "Alles auswählen",
+    "find": "Suchen",
     "clear": "Verlauf löschen",
     "noSelection": "Kein Text ausgewählt",
     "sessionEnded": "Sitzung beendet",
@@ -29,5 +30,12 @@
     "copyFailedText": "Die Zwischenablage ist nicht verfügbar.",
     "pasteFailed": "Einfügen fehlgeschlagen",
     "pasteFailedText": "Die Zwischenablage konnte nicht gelesen werden. Versuchen Sie Umschalt+Einfg."
+  },
+  "search": {
+    "placeholder": "Im Terminal suchen",
+    "noMatches": "Keine Treffer",
+    "older": "Älterer Treffer (Eingabe)",
+    "newer": "Neuerer Treffer (Umschalt+Eingabe)",
+    "close": "Suche schließen (Esc)"
   }
 }
