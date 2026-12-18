@@ -6,6 +6,7 @@
 
 - Find in the terminal: Ctrl+Shift+F or Ctrl+Shift+R (Cmd+F on macOS), or **Find** in the terminal menu, opens a search bar over the scrollback. Enter or F3 goes to the older match, Shift+Enter or Shift+F3 to the newer one, Esc closes it. Matches on screen are highlighted.
 - Ctrl+= / Ctrl+- / Ctrl+0 (Cmd on macOS) change the font size of the current terminal. Ctrl+Shift+K (Cmd+K) clears the scrollback.
+- **New system terminal** in a host's sidebar menu opens the host in the operating system's terminal (Windows Terminal or PowerShell, Terminal.app, or a supported Linux terminal) running the installed `ssh`. Carapace passes the user, hostname, port and key path only; that `ssh` asks for passwords itself and uses `~/.ssh/known_hosts` and `~/.ssh/config`. See [Getting started](docs/getting-started.md#open-a-host-in-your-system-terminal).
 
 ### Changes
 

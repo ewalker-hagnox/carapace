@@ -2,6 +2,8 @@
 
 Open a terminal with **Terminal** on a host card, **New terminal** on the host page or in the host's sidebar menu, or the **+** at the end of the tab strip (new terminal on the host of the current tab). Carapace connects first if needed.
 
+**New system terminal**, in the host's sidebar menu, opens the host in your operating system's terminal with the installed `ssh` client instead. See [Getting started](getting-started.md#open-a-host-in-your-system-terminal).
+
 ![A terminal tab](images/terminal-light.png)
 
 All terminals and the file explorer of a host share one SSH connection, so opening another tab does not log in again. A host can have up to 32 terminals open at once.
