@@ -22,6 +22,7 @@
     "copy": "Copiar",
     "paste": "Colar",
     "selectAll": "Selecionar tudo",
+    "find": "Localizar",
     "clear": "Limpar histórico de rolagem",
     "noSelection": "Nenhum texto selecionado",
     "sessionEnded": "Sessão encerrada",
@@ -29,5 +30,12 @@
     "copyFailedText": "A área de transferência não está disponível.",
     "pasteFailed": "Falha ao colar",
     "pasteFailedText": "Não foi possível ler a área de transferência. Tente Shift+Insert."
+  },
+  "search": {
+    "placeholder": "Localizar no terminal",
+    "noMatches": "Nenhum resultado",
+    "older": "Ocorrência anterior (Enter)",
+    "newer": "Próxima ocorrência (Shift+Enter)",
+    "close": "Fechar busca (Esc)"
   }
 }

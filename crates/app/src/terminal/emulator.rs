@@ -7,8 +7,9 @@ use std::rc::Rc;
 use alacritty_terminal::Term;
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::index::{Boundary, Column, Direction, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::term::search::{Match, RegexIter, RegexSearch};
 use alacritty_terminal::term::{Config, Osc52, TermMode};
 use alacritty_terminal::vte::ansi::{ClearMode, Handler, Processor};
 
@@ -18,6 +19,8 @@ use carapace_core::terminal::{MAX_COLS, MAX_ROWS};
 pub const SCROLLBACK: usize = 10_000;
 pub const DEFAULT_COLS: u16 = 80;
 pub const DEFAULT_ROWS: u16 = 24;
+/// Matches highlighted at once: enough for a full screen, bounded for a pathological pattern.
+const MAX_VISIBLE_MATCHES: usize = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GridSize {
@@ -83,6 +86,9 @@ pub struct Emulator {
     size: GridSize,
     /// Pixel size of one cell, for size reports (`CSI 14 t`).
     cell: (u16, u16),
+    /// The scrollback search: its pattern and the match last jumped to.
+    search: Option<RegexSearch>,
+    current: Option<Match>,
 }
 
 impl Emulator {
@@ -100,6 +106,8 @@ impl Emulator {
             events,
             size,
             cell: (8, 16),
+            search: None,
+            current: None,
         }
     }
 
@@ -118,7 +126,9 @@ impl Emulator {
     /// Feeds shell output; returns the replies the emulator owes the shell (device status,
     /// size reports), in order.
     pub fn advance(&mut self, bytes: &[u8]) -> Vec<String> {
+        let history = self.term.grid().history_size();
         self.parser.advance(&mut self.term, bytes);
+        self.follow_current_match(history);
         let window = WindowSize {
             num_lines: self.size.rows,
             num_cols: self.size.cols,
@@ -144,6 +154,8 @@ impl Emulator {
         }
         self.size = size;
         self.term.resize(size);
+        // Reflow moves the text: the match is found again from the bottom on the next step.
+        self.current = None;
         true
     }
 
@@ -216,7 +228,94 @@ impl Emulator {
     /// Clears the scrollback locally; nothing is sent to the shell and the screen stays.
     pub fn clear_scrollback(&mut self) {
         self.term.clear_screen(ClearMode::Saved);
+        self.current = None;
     }
+
+    /// Sets the text searched for in the scrollback, taken literally. An empty `query` ends the
+    /// search. Returns whether a match was found, jumping to the nearest one above the bottom.
+    pub fn set_search(&mut self, query: &str) -> bool {
+        self.current = None;
+        self.search = if query.is_empty() {
+            None
+        } else {
+            RegexSearch::new(&literal_pattern(query)).ok()
+        };
+        self.search.is_some() && self.find(true)
+    }
+
+    /// Jumps to the next match, `up` towards older output; wraps around at either end. Returns
+    /// whether there is any match.
+    pub fn find(&mut self, up: bool) -> bool {
+        let Some(regex) = self.search.as_mut() else {
+            return false;
+        };
+        let term = &self.term;
+        let origin = match (&self.current, up) {
+            (Some(m), true) => m.start().sub(term, Boundary::None, 1),
+            (Some(m), false) => m.start().add(term, Boundary::None, 1),
+            (None, true) => Point::new(term.bottommost_line(), term.last_column()),
+            (None, false) => Point::new(term.topmost_line(), Column(0)),
+        };
+        let direction = if up {
+            Direction::Left
+        } else {
+            Direction::Right
+        };
+        self.current = term.search_next(regex, origin, direction, Side::Left, None);
+        if let Some(m) = &self.current {
+            let start = *m.start();
+            self.term.scroll_to_point(start);
+        }
+        self.current.is_some()
+    }
+
+    pub fn current_match(&self) -> Option<&Match> {
+        self.current.as_ref()
+    }
+
+    /// The matches on screen, top to bottom.
+    pub fn visible_matches(&mut self) -> Vec<Match> {
+        let Some(regex) = self.search.as_mut() else {
+            return Vec::new();
+        };
+        let offset = self.term.grid().display_offset() as i32;
+        let start = Point::new(Line(-offset), Column(0));
+        let end = Point::new(
+            Line(self.size.rows as i32 - 1 - offset),
+            self.term.last_column(),
+        );
+        RegexIter::new(start, end, Direction::Right, &self.term, regex)
+            .take(MAX_VISIBLE_MATCHES)
+            .collect()
+    }
+
+    /// Keeps the current match on its text while output scrolls it into the history: lines
+    /// there are numbered from the screen's top, so each line pushed up shifts it by one. Once
+    /// the history is full, or the text under it changed, the match is dropped.
+    fn follow_current_match(&mut self, history_before: usize) {
+        let (Some(m), Some(regex)) = (self.current.clone(), self.search.as_mut()) else {
+            return;
+        };
+        let pushed = self.term.grid().history_size() as i32 - history_before as i32;
+        let (mut start, mut end) = m.into_inner();
+        start.line -= pushed;
+        end.line -= pushed;
+        let still = start.line >= self.term.topmost_line()
+            && self.term.regex_search_right(regex, start, end) == Some(start..=end);
+        self.current = still.then_some(start..=end);
+    }
+}
+
+/// `text` as a regex matching it literally.
+fn literal_pattern(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 2);
+    for c in text.chars() {
+        if "\\.+*?()|[]{}^$#&-~".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -442,5 +541,65 @@ mod tests {
             mouse_report(x10, MouseButtonCode::Left, true, false, 300, 0, none),
             None
         );
+    }
+
+    fn match_text(emulator: &Emulator) -> Option<String> {
+        let m = emulator.current_match()?;
+        Some(emulator.term().bounds_to_string(*m.start(), *m.end()))
+    }
+
+    #[test]
+    fn search_walks_the_scrollback_up_and_down_and_wraps() {
+        let mut emulator = Emulator::new(GridSize { cols: 20, rows: 3 });
+        emulator.advance(b"error one\r\nok\r\nError two\r\nok\r\nerror three\r\n$ ");
+        assert!(emulator.set_search("error"));
+        assert_eq!(match_text(&emulator).as_deref(), Some("error"));
+        assert_eq!(emulator.current_match().unwrap().start().line, Line(1));
+        assert!(emulator.find(true));
+        assert_eq!(match_text(&emulator).as_deref(), Some("Error"));
+        assert_eq!(emulator.current_match().unwrap().start().line, Line(-1));
+        assert!(emulator.find(true));
+        assert_eq!(emulator.current_match().unwrap().start().line, Line(-3));
+        // The view follows the match into the history.
+        assert_eq!(emulator.display_offset(), 3);
+        assert!(emulator.find(true), "wraps to the bottom");
+        assert_eq!(emulator.current_match().unwrap().start().line, Line(1));
+        assert!(emulator.find(false), "wraps to the top");
+        assert_eq!(emulator.current_match().unwrap().start().line, Line(-3));
+        assert!(emulator.find(false));
+        assert_eq!(match_text(&emulator).as_deref(), Some("Error"));
+    }
+
+    #[test]
+    fn search_is_literal_and_case_sensitive_only_with_capitals() {
+        let mut emulator = Emulator::new(GridSize { cols: 20, rows: 3 });
+        emulator.advance(b"a.b axb [x]\r\nError");
+        assert!(emulator.set_search("a.b"));
+        assert_eq!(emulator.current_match().unwrap().start().column, Column(0));
+        emulator.find(true);
+        assert_eq!(emulator.current_match().unwrap().start().column, Column(0));
+        assert!(emulator.set_search("[x]"));
+        assert!(emulator.set_search("error"));
+        assert!(!emulator.set_search("ERROR"));
+        assert_eq!(emulator.current_match(), None);
+        assert!(!emulator.set_search(""));
+        assert!(emulator.visible_matches().is_empty());
+    }
+
+    #[test]
+    fn visible_matches_cover_the_screen_and_follow_new_output() {
+        let mut emulator = Emulator::new(GridSize { cols: 20, rows: 3 });
+        emulator.advance(b"foo foo\r\nbar\r\nfoo");
+        assert!(emulator.set_search("foo"));
+        assert_eq!(emulator.visible_matches().len(), 3);
+        let before = emulator.current_match().cloned().unwrap();
+        assert_eq!(before.start().line, Line(2));
+        emulator.advance(b"\r\nnext\r\n");
+        let after = emulator.current_match().cloned().unwrap();
+        assert_eq!(after.start().line, Line(0));
+        assert_eq!(match_text(&emulator).as_deref(), Some("foo"));
+        // The text under the match changed: no stale highlight.
+        emulator.advance(b"\x1b[1;1Hxxx");
+        assert_eq!(emulator.current_match(), None);
     }
 }

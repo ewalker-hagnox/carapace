@@ -31,10 +31,25 @@ actions!(
         SelectAll,
         /// Clears the scrollback; the screen stays.
         ClearScrollback,
+        /// Opens the scrollback search, or selects its text when it is open.
+        Find,
+        /// Jumps to the next match up, towards older output.
+        FindNext,
+        /// Jumps to the next match down, towards newer output.
+        FindPrevious,
+        /// Closes the scrollback search and focuses the terminal.
+        CloseFind,
+        /// Makes this terminal's text bigger.
+        ZoomIn,
+        /// Makes this terminal's text smaller.
+        ZoomOut,
+        /// Back to the font size from the settings.
+        ZoomReset,
     ]
 );
 
 const CONTEXT: &str = "Terminal";
+const SEARCH_CONTEXT: &str = "TerminalSearch";
 
 /// "Terminal N" numbers per host: they grow and are never reused.
 #[derive(Default)]
@@ -64,29 +79,65 @@ pub fn init(cx: &mut App) {
         .unwrap_or_else(|| cx.theme().mono_font_family.clone());
     cx.set_global(MonoFont(family));
 
+    cx.bind_keys(bindings());
+}
+
+/// The terminal's keymap. Inside a terminal every key not listed here goes to the shell (see
+/// `keys`): the `NoAction` entries take back keys that the app or GPUI Kit bind globally.
+fn bindings() -> Vec<KeyBinding> {
+    let c = Some(CONTEXT);
+    let s = Some(SEARCH_CONTEXT);
     let mut bindings = if cfg!(target_os = "macos") {
         vec![
-            KeyBinding::new("cmd-c", Copy, Some(CONTEXT)),
-            KeyBinding::new("cmd-v", Paste, Some(CONTEXT)),
-            KeyBinding::new("cmd-a", SelectAll, Some(CONTEXT)),
+            KeyBinding::new("cmd-c", Copy, c),
+            KeyBinding::new("cmd-v", Paste, c),
+            KeyBinding::new("cmd-a", SelectAll, c),
+            KeyBinding::new("cmd-k", ClearScrollback, c),
+            KeyBinding::new("cmd-f", Find, c),
+            KeyBinding::new("cmd-f", Find, s),
+            KeyBinding::new("cmd-=", ZoomIn, c),
+            KeyBinding::new("cmd-+", ZoomIn, c),
+            KeyBinding::new("cmd-shift-=", ZoomIn, c),
+            KeyBinding::new("cmd--", ZoomOut, c),
+            KeyBinding::new("cmd-0", ZoomReset, c),
+            KeyBinding::new("cmd-g", FindNext, s),
+            KeyBinding::new("cmd-shift-g", FindPrevious, s),
         ]
     } else {
         vec![
-            KeyBinding::new("ctrl-shift-c", Copy, Some(CONTEXT)),
-            KeyBinding::new("ctrl-shift-v", Paste, Some(CONTEXT)),
-            KeyBinding::new("ctrl-shift-a", SelectAll, Some(CONTEXT)),
+            KeyBinding::new("ctrl-shift-c", Copy, c),
+            KeyBinding::new("ctrl-shift-v", Paste, c),
+            KeyBinding::new("ctrl-shift-a", SelectAll, c),
+            KeyBinding::new("ctrl-=", ZoomIn, c),
+            KeyBinding::new("ctrl-+", ZoomIn, c),
+            KeyBinding::new("ctrl-shift-=", ZoomIn, c),
+            KeyBinding::new("ctrl--", ZoomOut, c),
+            KeyBinding::new("ctrl-0", ZoomReset, c),
+            // GPUI Kit's Root binds Ctrl+C to Copy: here it is the shell's interrupt.
+            KeyBinding::new("ctrl-c", NoAction, c),
         ]
     };
     bindings.extend([
-        KeyBinding::new("shift-insert", Paste, Some(CONTEXT)),
-        // Ctrl+W (delete word), Ctrl+K and Shift+F10 belong to the shell inside a terminal.
-        KeyBinding::new("ctrl-w", NoAction, Some(CONTEXT)),
-        KeyBinding::new("ctrl-k", NoAction, Some(CONTEXT)),
-        KeyBinding::new("shift-f10", NoAction, Some(CONTEXT)),
-        KeyBinding::new("ctrl-shift-w", crate::shell::CloseTab, Some(CONTEXT)),
-        KeyBinding::new("menu", ShowContextMenu, Some(CONTEXT)),
+        KeyBinding::new("shift-insert", Paste, c),
+        KeyBinding::new("ctrl-shift-k", ClearScrollback, c),
+        KeyBinding::new("ctrl-shift-f", Find, c),
+        KeyBinding::new("ctrl-shift-r", Find, c),
+        KeyBinding::new("ctrl-shift-f", Find, s),
+        KeyBinding::new("ctrl-shift-r", Find, s),
+        KeyBinding::new("f3", FindNext, s),
+        KeyBinding::new("shift-f3", FindPrevious, s),
+        KeyBinding::new("escape", CloseFind, s),
+        // Tab and Shift+Tab move the focus in GPUI Kit's Root: here they are completion and
+        // back-tab. Ctrl+W (delete word), Ctrl+K (kill line) and Shift+F10 are the shell's too.
+        KeyBinding::new("tab", NoAction, c),
+        KeyBinding::new("shift-tab", NoAction, c),
+        KeyBinding::new("ctrl-w", NoAction, c),
+        KeyBinding::new("ctrl-k", NoAction, c),
+        KeyBinding::new("shift-f10", NoAction, c),
+        KeyBinding::new("ctrl-shift-w", crate::shell::CloseTab, c),
+        KeyBinding::new("menu", ShowContextMenu, c),
     ]);
-    cx.bind_keys(bindings);
+    bindings
 }
 
 pub(crate) fn mono_font(cx: &App) -> SharedString {

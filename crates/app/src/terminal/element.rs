@@ -2,6 +2,7 @@
 //! IME composition. Also routes the mouse and the platform text input to the view.
 
 use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::term::search::Match;
 use alacritty_terminal::vte::ansi::CursorShape;
 use gpui_kit::{
     App, Bounds, ContentMask, DispatchPhase, Element, ElementId, ElementInputHandler, Entity,
@@ -158,8 +159,16 @@ impl TerminalElement {
             .shape_line(SharedString::from(text), self.font_size, &[run], None)
     }
 
-    fn build(&self, layout: &CellLayout, hitbox: Hitbox, window: &Window, cx: &App) -> Frame {
+    fn build(
+        &self,
+        layout: &CellLayout,
+        hitbox: Hitbox,
+        matches: &[Match],
+        window: &Window,
+        cx: &App,
+    ) -> Frame {
         let view = self.view.read(cx);
+        let current = view.emulator.current_match();
         let term = view.emulator.term();
         let content = term.renderable_content();
         let offset = content.display_offset as i32;
@@ -169,6 +178,7 @@ impl TerminalElement {
 
         let mut backgrounds = Runs::new();
         let mut selected = Runs::new();
+        let mut found = Runs::new();
         let mut texts = Vec::new();
         let mut batch: Option<Batch> = None;
         let flush = |batch: &mut Option<Batch>, texts: &mut Vec<(Point<Pixels>, ShapedLine)>| {
@@ -201,6 +211,14 @@ impl TerminalElement {
             }
             if bg != palette.background {
                 backgrounds.push(row, col, bg, layout);
+            }
+            if let Some(m) = matches.iter().find(|m| m.contains(&indexed.point)) {
+                let color = if current == Some(m) {
+                    palette.search_current
+                } else {
+                    palette.search_match
+                };
+                found.push(row, col, color, layout);
             }
             if content.selection.is_some_and(|s| s.contains(indexed.point)) {
                 selected.push(row, col, palette.selection, layout);
@@ -248,7 +266,9 @@ impl TerminalElement {
         flush(&mut batch, &mut texts);
         backgrounds.flush(layout);
         selected.flush(layout);
+        found.flush(layout);
         let mut rects = backgrounds.out;
+        rects.extend(found.out);
         rects.extend(selected.out);
 
         let cursor = self.cursor(view, layout, offset, rows, window);
@@ -392,10 +412,12 @@ impl Element for TerminalElement {
             cell_width.into(),
             line_height.into(),
         );
-        self.view
-            .update(cx, |view, _| view.set_layout(layout.clone(), grid));
+        let matches = self.view.update(cx, |view, _| {
+            view.set_layout(layout.clone(), grid);
+            view.emulator.visible_matches()
+        });
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
-        self.build(&layout, hitbox, window, cx)
+        self.build(&layout, hitbox, &matches, window, cx)
     }
 
     fn paint(

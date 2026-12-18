@@ -8,22 +8,24 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use alacritty_terminal::term::TermMode;
-use carapace_core::config::DEFAULT_FONT_SIZE;
+use carapace_core::config::{DEFAULT_FONT_SIZE, FONT_SIZE_MAX, FONT_SIZE_MIN};
 use carapace_core::error::CommandError;
 use carapace_core::terminal::{
     CloseReason, Emit, MAX_WRITE_BYTES, TerminalError, TerminalEvent, TerminalManager,
 };
 use futures::StreamExt as _;
 use futures::channel::mpsc;
-use gpui_kit::component::button::Button;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _};
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, WindowExt as _};
 use gpui_kit::{
-    App, Bounds, ClipboardItem, Context, EntityInputHandler, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    App, AppContext as _, Bounds, ClipboardItem, Context, Entity, EntityInputHandler, FocusHandle,
+    Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollEvent,
-    SharedString, Styled as _, Task, UTF16Selection, Window, div, font,
+    SharedString, Styled as _, Subscription, Task, UTF16Selection, Window, div, font,
     prelude::FluentBuilder as _, px,
 };
 
@@ -32,7 +34,10 @@ use super::emulator::{Emulator, GridSize, MouseButtonCode, ReportModifiers, mous
 use super::keys::{KeyInput, key_input};
 use super::palette::Palette;
 use super::paste::{chunks, paste_payload};
-use super::{ClearScrollback, Copy, Paste, SelectAll, mono_font};
+use super::{
+    CONTEXT, ClearScrollback, CloseFind, Copy, Find, FindNext, FindPrevious, Paste, SEARCH_CONTEXT,
+    SelectAll, ZoomIn, ZoomOut, ZoomReset, mono_font,
+};
 use crate::backend::BackendExt as _;
 use crate::i18n::{error_text, t, tf};
 use crate::model::AppModel;
@@ -59,6 +64,14 @@ pub enum Phase {
     Ended(CloseReason),
 }
 
+/// The scrollback search bar above the grid.
+struct SearchBar {
+    input: Entity<InputState>,
+    /// Whether the text has a match (or is empty); otherwise the bar says so.
+    found: bool,
+    _events: Subscription,
+}
+
 pub struct TerminalView {
     host_id: String,
     number: usize,
@@ -79,6 +92,9 @@ pub struct TerminalView {
     reported_button: Option<MouseButtonCode>,
     last_motion: Option<(usize, usize)>,
     scroll_rest: f32,
+    search: Option<SearchBar>,
+    /// This tab's font size after zooming; `None` follows the settings.
+    font_size: Option<u8>,
     /// Input handed to the core, for tests.
     #[cfg(test)]
     pub(super) sent: Vec<String>,
@@ -109,9 +125,17 @@ impl TerminalView {
             reported_button: None,
             last_motion: None,
             scroll_rest: 0.,
+            search: None,
+            font_size: None,
             #[cfg(test)]
             sent: Vec::new(),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn search_state(&self, cx: &App) -> Option<(String, bool)> {
+        let bar = self.search.as_ref()?;
+        Some((bar.input.read(cx).value().to_string(), bar.found))
     }
 
     #[cfg(test)]
@@ -408,6 +432,113 @@ impl TerminalView {
         cx.notify();
     }
 
+    fn find(&mut self, _: &Find, window: &mut Window, cx: &mut Context<Self>) {
+        // A one-line selection is what the user most likely wants to look for.
+        let selected = self
+            .emulator
+            .selection_text()
+            .filter(|text| !text.contains('\n'));
+        let input = match &self.search {
+            Some(bar) => bar.input.clone(),
+            None => {
+                let input = cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder(t("terminal.search.placeholder", "Find in terminal"))
+                });
+                let events = cx.subscribe(&input, |v, input, event: &InputEvent, cx| match event {
+                    InputEvent::Change => {
+                        let query = input.read(cx).value();
+                        v.search_for(&query, cx);
+                    }
+                    InputEvent::PressEnter { shift, .. } => v.step_search(!*shift, cx),
+                    _ => {}
+                });
+                self.search = Some(SearchBar {
+                    input: input.clone(),
+                    found: true,
+                    _events: events,
+                });
+                input
+            }
+        };
+        input.update(cx, |state, cx| {
+            if let Some(text) = &selected {
+                state.set_value(text.clone(), window, cx);
+            }
+            state.focus(window, cx);
+            state.select_all(window, cx);
+        });
+        if let Some(text) = selected {
+            self.search_for(&text, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn search_for(&mut self, query: &str, cx: &mut Context<Self>) {
+        let found = self.emulator.set_search(query) || query.is_empty();
+        if let Some(bar) = self.search.as_mut() {
+            bar.found = found;
+        }
+        cx.notify();
+    }
+
+    /// `up`: towards older output.
+    pub(super) fn step_search(&mut self, up: bool, cx: &mut Context<Self>) {
+        if self.search.is_none() {
+            return;
+        }
+        let found = self.emulator.find(up);
+        if let Some(bar) = self.search.as_mut() {
+            bar.found = found || bar.input.read(cx).value().is_empty();
+        }
+        cx.notify();
+    }
+
+    fn find_next(&mut self, _: &FindNext, _: &mut Window, cx: &mut Context<Self>) {
+        self.step_search(true, cx);
+    }
+
+    fn find_previous(&mut self, _: &FindPrevious, _: &mut Window, cx: &mut Context<Self>) {
+        self.step_search(false, cx);
+    }
+
+    fn close_find(&mut self, _: &CloseFind, window: &mut Window, cx: &mut Context<Self>) {
+        self.search = None;
+        self.emulator.set_search("");
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    pub(super) fn font_size(&self, cx: &App) -> u8 {
+        self.font_size.unwrap_or_else(|| {
+            crate::settings::try_get(cx)
+                .and_then(|s| s.terminal_font_size)
+                .unwrap_or(DEFAULT_FONT_SIZE)
+        })
+    }
+
+    fn zoom(&mut self, delta: i8, cx: &mut Context<Self>) {
+        let size = self
+            .font_size(cx)
+            .saturating_add_signed(delta)
+            .clamp(FONT_SIZE_MIN, FONT_SIZE_MAX);
+        self.font_size = Some(size);
+        cx.notify();
+    }
+
+    fn zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Self>) {
+        self.zoom(1, cx);
+    }
+
+    fn zoom_out(&mut self, _: &ZoomOut, _: &mut Window, cx: &mut Context<Self>) {
+        self.zoom(-1, cx);
+    }
+
+    fn zoom_reset(&mut self, _: &ZoomReset, _: &mut Window, cx: &mut Context<Self>) {
+        self.font_size = None;
+        cx.notify();
+    }
+
     fn mouse_mode(&self, shift: bool) -> Option<TermMode> {
         let mode = self.emulator.mode();
         (mode.intersects(TermMode::MOUSE_MODE) && !shift && matches!(self.phase, Phase::Open(_)))
@@ -580,6 +711,71 @@ impl TerminalView {
         )
     }
 
+    fn render_search(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let bar = self.search.as_ref()?;
+        let theme = cx.theme();
+        Some(
+            div()
+                .id("terminal-search")
+                .key_context(SEARCH_CONTEXT)
+                .on_action(cx.listener(Self::find))
+                .on_action(cx.listener(Self::find_next))
+                .on_action(cx.listener(Self::find_previous))
+                .on_action(cx.listener(Self::close_find))
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .py_1()
+                .border_b_1()
+                .border_color(theme.border)
+                .bg(theme.background)
+                .child(
+                    div().w_64().child(
+                        Input::new(&bar.input)
+                            .small()
+                            .prefix(Icon::new(IconName::Search).small()),
+                    ),
+                )
+                .when(!bar.found, |d| {
+                    d.child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(t("terminal.search.noMatches", "No matches")),
+                    )
+                })
+                .child(div().flex_1())
+                .child(
+                    Button::new("terminal-find-up")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::ChevronUp)
+                        .tooltip(t("terminal.search.older", "Older match (Enter)"))
+                        .on_click(cx.listener(|v, _, _, cx| v.step_search(true, cx))),
+                )
+                .child(
+                    Button::new("terminal-find-down")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::ChevronDown)
+                        .tooltip(t("terminal.search.newer", "Newer match (Shift+Enter)"))
+                        .on_click(cx.listener(|v, _, _, cx| v.step_search(false, cx))),
+                )
+                .child(
+                    Button::new("terminal-find-close")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::X)
+                        .tooltip(t("terminal.search.close", "Close search (Esc)"))
+                        .on_click(
+                            cx.listener(|v, _, window, cx| v.close_find(&CloseFind, window, cx)),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn render_banner(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let Phase::Ended(reason) = &self.phase else {
             return None;
@@ -689,9 +885,7 @@ impl Render for TerminalView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let palette = Palette::from_theme(theme);
-        let size = crate::settings::try_get(cx)
-            .and_then(|s| s.terminal_font_size)
-            .unwrap_or(DEFAULT_FONT_SIZE);
+        let size = self.font_size(cx);
         let element = TerminalElement::new(
             cx.entity(),
             self.focus.clone(),
@@ -726,6 +920,7 @@ impl Render for TerminalView {
                         t("terminal.menu.selectAll", "Select all"),
                         Box::new(SelectAll),
                     )
+                    .menu(t("terminal.menu.find", "Find"), Box::new(Find))
                     .separator()
                     .menu(
                         t("terminal.menu.clear", "Clear scrollback"),
@@ -734,22 +929,35 @@ impl Render for TerminalView {
             })
             .into_any_element()
         };
-        div()
+        // The search bar sits outside the terminal's key context: keys typed in it never reach
+        // the shell.
+        let panel = div()
             .id("terminal-panel")
-            .key_context("Terminal")
+            .key_context(CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::select_all))
             .on_action(cx.listener(Self::clear_scrollback))
+            .on_action(cx.listener(Self::find))
+            .on_action(cx.listener(Self::zoom_in))
+            .on_action(cx.listener(Self::zoom_out))
+            .on_action(cx.listener(Self::zoom_reset))
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(grid);
+        div()
             .size_full()
             .flex()
             .flex_col()
             .bg(palette.background)
             .text_color(palette.foreground)
             .children(self.render_banner(cx))
-            .child(grid)
+            .children(self.render_search(cx))
+            .child(panel)
     }
 }
 
