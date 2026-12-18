@@ -1,0 +1,103 @@
+{
+  "editor": {
+    "table": "Variables",
+    "name": "Nom",
+    "type": "Type",
+    "value": "Valeur",
+    "remove": "Supprimer",
+    "namePlaceholder": "nom",
+    "valuePlaceholder": "valeur",
+    "nameOf": "Nom de la variable {index}",
+    "typeOf": "Type de la variable {index}",
+    "secretOf": "Valeur secrète de la variable {index}",
+    "valueOf": "Valeur de la variable {index}",
+    "removeRow": "Supprimer la variable {index}",
+    "setReplace": "Définie. Saisissez une valeur pour la remplacer",
+    "notSet": "Non définie",
+    "showValue": "Afficher la valeur",
+    "hideValue": "Masquer la valeur",
+    "readFailed": "Impossible de lire cette valeur dans le trousseau du système.",
+    "set": "Définie",
+    "kinds": {
+      "plain": "Simple",
+      "secret": "Secrète"
+    },
+    "empty": "Aucune variable pour l’instant. Ajoutez-en une pour l’utiliser dans les champs des hôtes et des requêtes sous la forme {example}.",
+    "rowError": "Ligne {row}, {field} : {message}",
+    "fields": {
+      "name": "nom",
+      "value": "valeur"
+    },
+    "renameWarning": "Renommer une variable secrète supprime sa valeur enregistrée : {names}. Saisissez à nouveau la valeur ou gardez l’ancien nom.",
+    "add": "Ajouter une variable",
+    "saveFailed": "Variables non enregistrées"
+  },
+  "validation": {
+    "nameRequired": "Le nom est obligatoire",
+    "namePattern": "Utilisez des lettres, des chiffres, « _ », « . » ou « - », en commençant par une lettre ou « _ » (64 au maximum)",
+    "duplicate": "Ce nom est déjà utilisé dans cette portée",
+    "valueMax": "La valeur doit contenir au plus {max} caractères",
+    "secretLabel": "Valeur secrète"
+  },
+  "page": {
+    "projectWins": "Les champs des hôtes et des requêtes les utilisent sous la forme {example}. Les variables du projet l’emportent sur les variables globales.",
+    "globalOverride": "Les champs des hôtes et des requêtes les utilisent sous la forme {example}. Les projets et leurs environnements peuvent les redéfinir.",
+    "globalTitle": "Variables globales",
+    "projectSection": "Variables du projet",
+    "discard": {
+      "label": "Abandonner les modifications non enregistrées ?",
+      "content": "Vos modifications de ces variables ne sont pas enregistrées.",
+      "yes": "Abandonner",
+      "no": "Continuer à modifier"
+    }
+  },
+  "layers": {
+    "label": "Niveaux de variables",
+    "overview": "Vue d’ensemble",
+    "project": "Projet",
+    "more": "Plus ({count})",
+    "newEnvironment": "Nouvel environnement",
+    "active": "Actif",
+    "projectTitle": "Variables du projet",
+    "projectSubtitle": "Utilisées par tous les hôtes et toutes les requêtes de {project}. Les environnements peuvent les redéfinir.",
+    "kindActive": "{kind} · actif",
+    "envSubtitle": "Ces valeurs l’emportent sur les variables du projet et les variables globales pour tous les hôtes et toutes les requêtes quand {name} est actif.",
+    "envSection": "Variables de {name}",
+    "makeActive": "Activer",
+    "menu": "Actions pour {name}",
+    "edit": "Modifier…",
+    "duplicate": "Dupliquer…",
+    "delete": "Supprimer…"
+  },
+  "hints": {
+    "overridesProject": "Remplace la valeur du projet",
+    "overridesGlobal": "Remplace la valeur globale",
+    "overriddenIn": "Redéfinie dans {names}"
+  },
+  "missing": {
+    "others": "Définies dans d’autres environnements mais pas ici : {names}.",
+    "nowhere": "Utilisées par des hôtes et des requêtes mais définies nulle part : {names}.",
+    "add": "Les ajouter",
+    "duplicateSecrets": "Les valeurs secrètes n’ont pas été copiées. Saisissez-les ici ou elles vous seront demandées à la connexion."
+  },
+  "overview": {
+    "intro": "Ce que donne chaque environnement. Cliquez sur le titre d’une colonne pour modifier cet environnement.",
+    "table": "Variables par environnement",
+    "name": "Nom",
+    "global": "Global",
+    "project": "Projet",
+    "edit": "Modifier les variables de {name}",
+    "fromProject": "↳ projet",
+    "fromGlobal": "↳ global",
+    "set": "Définie",
+    "notSet": "Non définie",
+    "missing": "Manquante",
+    "add": "Ajouter",
+    "addLabel": "Ajouter {name} à {layer}",
+    "none": "—",
+    "conflict": "Secrète dans {secret}, simple dans {plain}. Un champ de mot de passe ne peut l’utiliser que là où elle est secrète.",
+    "emptyTitle": "Aucune variable pour l’instant",
+    "emptyText": "Ajoutez des variables au projet ou à un environnement.",
+    "emptyAdd": "Ajouter au projet"
+  }
+}

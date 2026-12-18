@@ -4,9 +4,9 @@ This page walks through organizing hosts and opening a first connection.
 
 ## The window
 
-- **Header**: the project selector (Home or a project) and the theme menu.
-- **Sidebar**: the hosts of the current scope as a tree, a **Filter hosts** box (Ctrl+K) and a **+** button with **New host**, **New collection** and **New project**. At the bottom: **Edited files** (only while files are open in an external editor), **Global variables**, **SSH keys** and **Settings**.
-- **Main area**: a location bar (Home / project / host / tab), the open tabs, and the current page.
+- **Title bar**: the app name and the **Settings** button (theme, language and the other preferences).
+- **Sidebar**: at the top, the scope selector (Home or a project) and, in a project, the environment selector. Below, the tree of the current scope, where collections hold hosts and requests, with a **Filter** box (Ctrl+K) and an **All** / **Hosts** / **Requests** switch that shows only one kind with the collections that hold it. Carapace remembers the switch. At the bottom, the **App** block: **Global variables**, **SSH keys** and **Edited files**.
+- **Main area**: the open tabs, when there are any, and the current page.
 
 ![Home with a collection tree and a project](images/home-light.png)
 
@@ -14,28 +14,30 @@ This page walks through organizing hosts and opening a first connection.
 
 **Home** is the default scope. Hosts at Home use [global variables](variables.md) only.
 
-A **project** groups hosts that share variables: for example one project per customer or per application. A project host uses the project's variables first, then the global ones. Create a project with **New project** in the sidebar **+** menu, on the Home page, or from the project selector (**New project…**). Switch between Home and projects with the project selector in the header.
+A **project** groups hosts that share variables: for example one project per customer or per application. A project host uses the project's variables first, then the global ones. Create a project with **New project** in the scope selector at the top of the sidebar, which also switches between Home and projects.
 
-**Collections** are folders. They can be nested and exist both at Home and inside projects. They only organize the tree; they do not change how variables resolve.
+**Collections** are folders. They can be nested, exist both at Home and inside projects, and hold hosts and requests together: for example a collection per service, with its servers and its API calls. They only organize the tree; they do not change how variables resolve.
 
-Each scope has a dashboard: the host cards grouped by collection, a search box (Ctrl+F) that matches host names, addresses and collection names, and an **All** / **Connected** filter. A project's page also has a **Variables** tab.
+Home shows the cards of its hosts and requests, grouped by collection, with a search box (host names and addresses, request names and URLs) and an **All** / **Hosts** / **Requests** / **Connected** filter. A project's page has the same cards in a **Hosts** tab and a **Requests** tab, and a **Variables** tab.
+
+Click a collection in the sidebar, or a group heading on a dashboard, to open its page: its path, everything under it at any depth, the same search and filter, the add buttons, and a **...** menu to rename, move or delete it.
 
 ### Moving and deleting
 
-Drag a host or a collection in the sidebar, or use **Move to…** in its **…** menu. A move within the same scope can be undone from the notification.
+Drag a host, a request or a collection in the sidebar onto a collection to move it there, or onto a row at the top level of the tree to move it to the top level. **Move to…**, in the right-click menu of a sidebar row or in a host card's **…** menu, does the same and also reaches other projects.
 
-Moving a host to another scope (Home to a project, or between projects) changes the variables it resolves with. Carapace warns before the move: the host's open connections are closed and its saved passwords are forgotten, and the warning lists variables that are not defined in the destination.
+Moving a host, a request or a collection to another scope (Home to a project, or between projects) changes the variables they resolve with, and Carapace asks first. The open connections of the moved hosts are closed and their saved passwords are forgotten.
 
-Deleting a collection or a project deletes everything in it. The confirmation says how many hosts and collections that is. Saved secrets of the deleted hosts are removed from the keychain.
+Deleting a collection or a project deletes everything in it. The confirmation says how many collections, hosts and requests that is. Saved secrets of the deleted hosts are removed from the keychain.
 
 ## Add a host
 
-Choose **New host** (sidebar **+**, a dashboard, or **New host here** in a collection's menu). The dialog shows where the host goes ("In: …").
+Choose **New host** (on a dashboard, or **New host here** in a collection's menu). The editor's **Location** field says where the host goes.
 
-![The host dialog](images/host-dialog-light.png)
+![The host editor](images/host-dialog-light.png)
 
 - **Name**: unique within its collection (or at the top of its scope). Hosts in different collections can share a name.
-- **Hostname**, **Port**, **Username**: plain values or [variables](variables.md) such as `${host}`. Write `$$` for a literal `$`. Below the fields, the dialog shows what the host resolves to ("Resolves to user@host:port") or which variables are missing.
+- **Hostname**, **Port**, **Username**: plain values or [variables](variables.md) such as `${host}`. Write `$$` for a literal `$`. Below the address fields, the editor shows what the host resolves to ("Resolves to user@host:port") or which variables are missing.
 - **Authentication**:
   - **Password**: pick a secret variable, or leave **Ask when connecting**.
   - **Private key file**: a key path (for example `~/.ssh/id_ed25519`). The key button picks a key registered in [SSH keys](ssh-keys.md); the folder button browses for a file. **Passphrase**: a secret variable, or **Ask when connecting**. It is only used for an encrypted key.

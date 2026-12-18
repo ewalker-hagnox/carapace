@@ -1,0 +1,601 @@
+use std::collections::{HashMap, HashSet};
+
+use super::super::model::{
+    Collection, ConfigFile, Host, HostInput, Node, Request, RequestDefinition,
+};
+use super::super::validate::{self, MAX_DEPTH, MAX_NODES, collection_chain, same_name};
+use super::{ConfigError, ConfigStore, new_id};
+
+/// What a collection delete took out of the config, for keychain cleanup and closing
+/// connections.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Removed {
+    pub collections: Vec<Collection>,
+    pub hosts: Vec<Host>,
+    pub requests: Vec<Request>,
+}
+
+/// `nodes` is the moved node and its subtree, after the move.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Moved {
+    pub nodes: Vec<Node>,
+    pub scope_changed: bool,
+}
+
+impl Moved {
+    pub fn host_ids(&self) -> Vec<String> {
+        self.nodes
+            .iter()
+            .filter_map(Node::as_host)
+            .map(|h| h.id.clone())
+            .collect()
+    }
+}
+
+fn by_id(cfg: &ConfigFile) -> HashMap<&str, &Node> {
+    cfg.nodes.iter().map(|n| (n.id(), n)).collect()
+}
+
+/// The project name, `None` for Home.
+fn project_name<'a>(cfg: &'a ConfigFile, project_id: Option<&str>) -> Option<&'a str> {
+    project_id
+        .and_then(|p| cfg.project(p))
+        .map(|p| p.name.as_str())
+}
+
+fn collection_taken_in(name: &str, target: Option<&str>) -> ConfigError {
+    ConfigError::NameTaken(match target {
+        Some(target) => crate::text!(
+            "errors.config.collectionTakenIn",
+            "a collection named \"{name}\" already exists in {target}",
+            name = name,
+            target = target
+        ),
+        None => crate::text!(
+            "errors.config.collectionTakenInHome",
+            "a collection named \"{name}\" already exists in Home",
+            name = name
+        ),
+    })
+}
+
+fn host_taken_in(name: &str, target: Option<&str>) -> ConfigError {
+    ConfigError::NameTaken(match target {
+        Some(target) => crate::text!(
+            "errors.config.hostTakenIn",
+            "a host named \"{name}\" already exists in {target}",
+            name = name,
+            target = target
+        ),
+        None => crate::text!(
+            "errors.config.hostTakenInHome",
+            "a host named \"{name}\" already exists in Home",
+            name = name
+        ),
+    })
+}
+
+fn request_taken_in(name: &str, target: Option<&str>) -> ConfigError {
+    ConfigError::NameTaken(match target {
+        Some(target) => crate::text!(
+            "errors.config.requestTakenIn",
+            "a request named \"{name}\" already exists in {target}",
+            name = name,
+            target = target
+        ),
+        None => crate::text!(
+            "errors.config.requestTakenInHome",
+            "a request named \"{name}\" already exists in Home",
+            name = name
+        ),
+    })
+}
+
+/// Checks that `parent_id` can hold nodes of `project_id`; returns how many collections deep
+/// that location is.
+fn location_depth(
+    cfg: &ConfigFile,
+    project_id: Option<&str>,
+    parent_id: Option<&str>,
+) -> Result<usize, ConfigError> {
+    if let Some(p) = project_id
+        && cfg.project(p).is_none()
+    {
+        return Err(ConfigError::NotFound("project"));
+    }
+    let Some(parent) = parent_id else {
+        return Ok(0);
+    };
+    let node = cfg
+        .node(parent)
+        .ok_or(ConfigError::NotFound("collection"))?;
+    if !node.is_collection() {
+        return Err(ConfigError::InvalidInput(crate::text!(
+            "errors.config.parentNotCollection",
+            "the parent must be a collection"
+        )));
+    }
+    if node.project_id() != project_id {
+        return Err(ConfigError::InvalidInput(crate::text!(
+            "errors.config.parentOtherScope",
+            "the parent collection belongs to another scope"
+        )));
+    }
+    collection_chain(&by_id(cfg), Some(parent))
+        .map(|c| c.len())
+        .ok_or(ConfigError::Corrupt)
+}
+
+fn too_deep() -> ConfigError {
+    ConfigError::InvalidInput(crate::text!(
+        "errors.config.tooDeep",
+        "collections can be nested {max} levels deep at most",
+        max = MAX_DEPTH
+    ))
+}
+
+fn check_room(cfg: &ConfigFile) -> Result<(), ConfigError> {
+    if cfg.nodes.len() >= MAX_NODES {
+        return Err(ConfigError::InvalidInput(crate::text!(
+            "errors.config.tooManyNodes",
+            "the configuration holds at most {max} hosts and collections",
+            max = MAX_NODES
+        )));
+    }
+    Ok(())
+}
+
+fn collection_taken(
+    cfg: &ConfigFile,
+    project_id: Option<&str>,
+    parent_id: Option<&str>,
+    name: &str,
+    except: Option<&str>,
+) -> bool {
+    cfg.nodes.iter().any(|n| {
+        n.is_collection()
+            && Some(n.id()) != except
+            && n.project_id() == project_id
+            && n.parent_id() == parent_id
+            && same_name(n.name(), name)
+    })
+}
+
+fn host_taken(
+    cfg: &ConfigFile,
+    project_id: Option<&str>,
+    parent_id: Option<&str>,
+    name: &str,
+    except: Option<&str>,
+) -> bool {
+    cfg.nodes.iter().filter_map(Node::as_host).any(|h| {
+        Some(h.id.as_str()) != except
+            && h.project_id.as_deref() == project_id
+            && h.parent_id.as_deref() == parent_id
+            && same_name(&h.name, name)
+    })
+}
+
+fn request_taken(
+    cfg: &ConfigFile,
+    project_id: Option<&str>,
+    parent_id: Option<&str>,
+    name: &str,
+    except: Option<&str>,
+) -> bool {
+    cfg.nodes.iter().filter_map(Node::as_request).any(|r| {
+        Some(r.id.as_str()) != except
+            && r.project_id.as_deref() == project_id
+            && r.parent_id.as_deref() == parent_id
+            && same_name(&r.name, name)
+    })
+}
+
+/// The parent collection's name, else the project's; `None` for Home.
+fn location_name<'a>(
+    cfg: &'a ConfigFile,
+    project_id: Option<&str>,
+    parent_id: Option<&str>,
+) -> Option<&'a str> {
+    match parent_id.and_then(|p| cfg.node(p)) {
+        Some(parent) => Some(parent.name()),
+        None => project_name(cfg, project_id),
+    }
+}
+
+fn collection_mut<'a>(
+    cfg: &'a mut ConfigFile,
+    id: &str,
+) -> Result<&'a mut Collection, ConfigError> {
+    cfg.nodes
+        .iter_mut()
+        .find_map(|n| match n {
+            Node::Collection(c) if c.id == id => Some(c),
+            _ => None,
+        })
+        .ok_or(ConfigError::NotFound("collection"))
+}
+
+fn host_mut<'a>(cfg: &'a mut ConfigFile, id: &str) -> Result<&'a mut Host, ConfigError> {
+    cfg.nodes
+        .iter_mut()
+        .find_map(|n| match n {
+            Node::Host(h) if h.id == id => Some(h),
+            _ => None,
+        })
+        .ok_or(ConfigError::NotFound("host"))
+}
+
+fn request_mut<'a>(cfg: &'a mut ConfigFile, id: &str) -> Result<&'a mut Request, ConfigError> {
+    cfg.nodes
+        .iter_mut()
+        .find_map(|n| match n {
+            Node::Request(r) if r.id == id => Some(r),
+            _ => None,
+        })
+        .ok_or(ConfigError::NotFound("request"))
+}
+
+/// Applies the move to `cfg`; the bool is false for a move to the current location.
+fn apply_move(
+    cfg: &mut ConfigFile,
+    node_id: &str,
+    project_id: Option<&str>,
+    parent_id: Option<&str>,
+) -> Result<(Moved, bool), ConfigError> {
+    let node = cfg
+        .node(node_id)
+        .ok_or(ConfigError::NotFound("node"))?
+        .clone();
+    let depth = location_depth(cfg, project_id, parent_id)?;
+    let subtree: Vec<Node> = cfg.subtree(node_id).into_iter().cloned().collect();
+    if node.project_id() == project_id && node.parent_id() == parent_id {
+        let moved = Moved {
+            nodes: subtree,
+            scope_changed: false,
+        };
+        return Ok((moved, false));
+    }
+    let ids: HashSet<&str> = subtree.iter().map(Node::id).collect();
+    let map = by_id(cfg);
+    let target_chain = collection_chain(&map, parent_id).ok_or(ConfigError::Corrupt)?;
+    if target_chain.iter().any(|c| c.id() == node_id) {
+        return Err(ConfigError::InvalidInput(crate::text!(
+            "errors.config.moveIntoItself",
+            "a collection cannot be moved into itself or one of its collections"
+        )));
+    }
+    let height = subtree
+        .iter()
+        .filter(|n| n.is_collection())
+        .filter_map(|n| collection_chain(&map, Some(n.id())))
+        .filter_map(|chain| chain.iter().position(|c| c.id() == node_id).map(|i| i + 1))
+        .max()
+        .unwrap_or(0);
+    if depth + height > MAX_DEPTH {
+        return Err(too_deep());
+    }
+    // Only the moved node changes parent: the nodes below it keep their siblings, which move
+    // with them.
+    match &node {
+        Node::Collection(c)
+            if collection_taken(cfg, project_id, parent_id, &c.name, Some(node_id)) =>
+        {
+            let target = location_name(cfg, project_id, parent_id);
+            return Err(collection_taken_in(&c.name, target));
+        }
+        Node::Host(h) if host_taken(cfg, project_id, parent_id, &h.name, Some(node_id)) => {
+            let target = location_name(cfg, project_id, parent_id);
+            return Err(host_taken_in(&h.name, target));
+        }
+        Node::Request(r) if request_taken(cfg, project_id, parent_id, &r.name, Some(node_id)) => {
+            let target = location_name(cfg, project_id, parent_id);
+            return Err(request_taken_in(&r.name, target));
+        }
+        _ => {}
+    }
+    let scope_changed = node.project_id() != project_id;
+    let ids: HashSet<String> = ids.into_iter().map(str::to_owned).collect();
+    let target_project = project_id.map(str::to_owned);
+    for n in &mut cfg.nodes {
+        if n.id() == node_id {
+            n.set_location(target_project.clone(), parent_id.map(str::to_owned));
+        } else if ids.contains(n.id()) {
+            let parent = n.parent_id().map(str::to_owned);
+            n.set_location(target_project.clone(), parent);
+        }
+    }
+    let nodes = cfg.subtree(node_id).into_iter().cloned().collect();
+    let moved = Moved {
+        nodes,
+        scope_changed,
+    };
+    Ok((moved, true))
+}
+
+impl ConfigStore {
+    pub fn create_collection(
+        &self,
+        project_id: Option<&str>,
+        parent_id: Option<&str>,
+        name: &str,
+    ) -> Result<Collection, ConfigError> {
+        let name = validate::name(name)?;
+        self.mutate(|cfg| {
+            let depth = location_depth(cfg, project_id, parent_id)?;
+            if depth + 1 > MAX_DEPTH {
+                return Err(too_deep());
+            }
+            check_room(cfg)?;
+            if collection_taken(cfg, project_id, parent_id, &name, None) {
+                return Err(ConfigError::Conflict("collection"));
+            }
+            let c = Collection {
+                id: new_id(),
+                name,
+                project_id: project_id.map(str::to_owned),
+                parent_id: parent_id.map(str::to_owned),
+            };
+            cfg.nodes.push(Node::Collection(c.clone()));
+            Ok(c)
+        })
+    }
+
+    /// Renaming to the exact current name changes nothing and does not rewrite the file.
+    pub fn rename_collection(
+        &self,
+        collection_id: &str,
+        name: &str,
+    ) -> Result<Collection, ConfigError> {
+        let name = validate::name(name)?;
+        self.transact(|cfg| {
+            let c = collection_mut(cfg, collection_id)?.clone();
+            if c.name == name {
+                return Ok((c, false));
+            }
+            if collection_taken(
+                cfg,
+                c.project_id.as_deref(),
+                c.parent_id.as_deref(),
+                &name,
+                Some(collection_id),
+            ) {
+                return Err(ConfigError::Conflict("collection"));
+            }
+            let c = collection_mut(cfg, collection_id)?;
+            c.name = name;
+            Ok((c.clone(), true))
+        })
+    }
+
+    /// Removes the collection and everything below it.
+    pub fn delete_collection(&self, collection_id: &str) -> Result<Removed, ConfigError> {
+        self.mutate(|cfg| {
+            collection_mut(cfg, collection_id)?;
+            let ids: HashSet<String> = cfg
+                .subtree(collection_id)
+                .into_iter()
+                .map(|n| n.id().to_owned())
+                .collect();
+            let (gone, kept): (Vec<Node>, Vec<Node>) = std::mem::take(&mut cfg.nodes)
+                .into_iter()
+                .partition(|n| ids.contains(n.id()));
+            cfg.nodes = kept;
+            let mut removed = Removed {
+                collections: Vec::new(),
+                hosts: Vec::new(),
+                requests: Vec::new(),
+            };
+            for n in gone {
+                match n {
+                    Node::Collection(c) => removed.collections.push(c),
+                    Node::Host(h) => removed.hosts.push(h),
+                    Node::Request(r) => removed.requests.push(r),
+                }
+            }
+            Ok(removed)
+        })
+    }
+
+    pub fn create_host(
+        &self,
+        project_id: Option<&str>,
+        parent_id: Option<&str>,
+        input: &HostInput,
+    ) -> Result<Host, ConfigError> {
+        let v = validate::host(input)?;
+        self.mutate(|cfg| {
+            location_depth(cfg, project_id, parent_id)?;
+            check_room(cfg)?;
+            if host_taken(cfg, project_id, parent_id, &v.name, None) {
+                return Err(ConfigError::Conflict("host"));
+            }
+            let host = Host {
+                id: new_id(),
+                name: v.name,
+                project_id: project_id.map(str::to_owned),
+                parent_id: parent_id.map(str::to_owned),
+                hostname: v.hostname,
+                port: v.port,
+                username: v.username,
+                auth: v.auth,
+            };
+            cfg.nodes.push(Node::Host(host.clone()));
+            Ok(host)
+        })
+    }
+
+    pub fn update_host(&self, host_id: &str, input: &HostInput) -> Result<Host, ConfigError> {
+        let v = validate::host(input)?;
+        self.mutate(|cfg| {
+            let h = host_mut(cfg, host_id)?;
+            let (project, parent) = (h.project_id.clone(), h.parent_id.clone());
+            if host_taken(
+                cfg,
+                project.as_deref(),
+                parent.as_deref(),
+                &v.name,
+                Some(host_id),
+            ) {
+                return Err(ConfigError::Conflict("host"));
+            }
+            let host = host_mut(cfg, host_id)?;
+            host.name = v.name;
+            host.hostname = v.hostname;
+            host.port = v.port;
+            host.username = v.username;
+            host.auth = v.auth;
+            Ok(host.clone())
+        })
+    }
+
+    pub fn delete_host(&self, host_id: &str) -> Result<Host, ConfigError> {
+        self.mutate(|cfg| {
+            let i = cfg
+                .nodes
+                .iter()
+                .position(|n| n.as_host().is_some_and(|h| h.id == host_id))
+                .ok_or(ConfigError::NotFound("host"))?;
+            match cfg.nodes.remove(i) {
+                Node::Host(h) => Ok(h),
+                _ => Err(ConfigError::NotFound("host")),
+            }
+        })
+    }
+
+    /// `definition` absent: GET, empty URL, default settings.
+    pub fn create_request(
+        &self,
+        project_id: Option<&str>,
+        parent_id: Option<&str>,
+        name: &str,
+        definition: Option<&RequestDefinition>,
+    ) -> Result<Request, ConfigError> {
+        let name = validate::name(name)?;
+        let definition = definition.cloned().unwrap_or_default();
+        validate::request_definition(&definition)?;
+        self.mutate(|cfg| {
+            location_depth(cfg, project_id, parent_id)?;
+            check_room(cfg)?;
+            if request_taken(cfg, project_id, parent_id, &name, None) {
+                return Err(ConfigError::Conflict("request"));
+            }
+            let request = Request {
+                id: new_id(),
+                name,
+                project_id: project_id.map(str::to_owned),
+                parent_id: parent_id.map(str::to_owned),
+                definition,
+            };
+            cfg.nodes.push(Node::Request(request.clone()));
+            Ok(request)
+        })
+    }
+
+    /// An unchanged definition does not rewrite the file.
+    pub fn update_request(
+        &self,
+        request_id: &str,
+        definition: &RequestDefinition,
+    ) -> Result<Request, ConfigError> {
+        validate::request_definition(definition)?;
+        self.transact(|cfg| {
+            let r = request_mut(cfg, request_id)?;
+            let changed = r.definition != *definition;
+            r.definition = definition.clone();
+            Ok((r.clone(), changed))
+        })
+    }
+
+    /// Renaming to the exact current name changes nothing and does not rewrite the file.
+    pub fn rename_request(&self, request_id: &str, name: &str) -> Result<Request, ConfigError> {
+        let name = validate::name(name)?;
+        self.transact(|cfg| {
+            let r = request_mut(cfg, request_id)?.clone();
+            if r.name == name {
+                return Ok((r, false));
+            }
+            if request_taken(
+                cfg,
+                r.project_id.as_deref(),
+                r.parent_id.as_deref(),
+                &name,
+                Some(request_id),
+            ) {
+                return Err(ConfigError::Conflict("request"));
+            }
+            let r = request_mut(cfg, request_id)?;
+            r.name = name;
+            Ok((r.clone(), true))
+        })
+    }
+
+    /// A copy of the saved request, with a new id, next to it.
+    pub fn duplicate_request(&self, request_id: &str, name: &str) -> Result<Request, ConfigError> {
+        let name = validate::name(name)?;
+        self.mutate(|cfg| {
+            let source = request_mut(cfg, request_id)?.clone();
+            check_room(cfg)?;
+            let (project, parent) = (source.project_id.as_deref(), source.parent_id.as_deref());
+            if request_taken(cfg, project, parent, &name, None) {
+                return Err(ConfigError::Conflict("request"));
+            }
+            let copy = Request {
+                id: new_id(),
+                name,
+                ..source
+            };
+            cfg.nodes.push(Node::Request(copy.clone()));
+            Ok(copy)
+        })
+    }
+
+    pub fn delete_request(&self, request_id: &str) -> Result<Request, ConfigError> {
+        self.mutate(|cfg| {
+            let i = cfg
+                .nodes
+                .iter()
+                .position(|n| n.as_request().is_some_and(|r| r.id == request_id))
+                .ok_or(ConfigError::NotFound("request"))?;
+            match cfg.nodes.remove(i) {
+                Node::Request(r) => Ok(r),
+                _ => Err(ConfigError::NotFound("request")),
+            }
+        })
+    }
+
+    /// Validates a move without saving it.
+    pub fn plan_move(
+        &self,
+        node_id: &str,
+        project_id: Option<&str>,
+        parent_id: Option<&str>,
+    ) -> Result<Moved, ConfigError> {
+        let _guard = self.guard()?;
+        let mut cfg = self.load()?;
+        apply_move(&mut cfg, node_id, project_id, parent_id).map(|(m, _)| m)
+    }
+
+    /// Moves a node with its subtree. `before_save` runs under the store lock once the move is
+    /// known to be valid and only if something changes; the file is written after it returns.
+    pub fn move_node(
+        &self,
+        node_id: &str,
+        project_id: Option<&str>,
+        parent_id: Option<&str>,
+        before_save: impl FnOnce(&Moved),
+    ) -> Result<Moved, ConfigError> {
+        let _guard = self.guard()?;
+        let mut cfg = self.load()?;
+        let (moved, changed) = apply_move(&mut cfg, node_id, project_id, parent_id)?;
+        if changed {
+            validate::structure(&cfg).map_err(ConfigError::InvalidInput)?;
+            before_save(&moved);
+            self.save(&cfg)?;
+        }
+        Ok(moved)
+    }
+}
+
+#[cfg(test)]
+mod tests;

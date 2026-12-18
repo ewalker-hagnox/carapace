@@ -1,0 +1,103 @@
+{
+  "editor": {
+    "table": "Variables",
+    "name": "Nombre",
+    "type": "Tipo",
+    "value": "Valor",
+    "remove": "Quitar",
+    "namePlaceholder": "nombre",
+    "valuePlaceholder": "valor",
+    "nameOf": "Nombre de la variable {index}",
+    "typeOf": "Tipo de la variable {index}",
+    "secretOf": "Valor secreto de la variable {index}",
+    "valueOf": "Valor de la variable {index}",
+    "removeRow": "Quitar la variable {index}",
+    "setReplace": "Definido. Escribe para reemplazarlo",
+    "notSet": "Sin definir",
+    "showValue": "Mostrar valor",
+    "hideValue": "Ocultar valor",
+    "readFailed": "No se pudo leer este valor del llavero del sistema.",
+    "set": "Definido",
+    "kinds": {
+      "plain": "Normal",
+      "secret": "Secreta"
+    },
+    "empty": "Aún no hay variables. Agrega una para usarla en los campos de hosts y solicitudes como {example}.",
+    "rowError": "Fila {row}, {field}: {message}",
+    "fields": {
+      "name": "nombre",
+      "value": "valor"
+    },
+    "renameWarning": "Cambiar el nombre de un secreto descarta su valor guardado: {names}. Vuelve a escribir el valor o conserva el nombre anterior.",
+    "add": "Agregar variable",
+    "saveFailed": "Variables no guardadas"
+  },
+  "validation": {
+    "nameRequired": "El nombre es obligatorio",
+    "namePattern": "Usa letras, dígitos, “_”, “.” o “-”, empezando por una letra o “_” (máx. 64)",
+    "duplicate": "Este nombre ya se usa en este ámbito",
+    "valueMax": "El valor debe tener como máximo {max} caracteres",
+    "secretLabel": "Valor secreto"
+  },
+  "page": {
+    "projectWins": "Los campos de hosts y solicitudes las usan como {example}. Las variables del proyecto tienen prioridad sobre las globales.",
+    "globalOverride": "Los campos de hosts y solicitudes las usan como {example}. Los proyectos y sus entornos pueden redefinirlas.",
+    "globalTitle": "Variables globales",
+    "projectSection": "Variables del proyecto",
+    "discard": {
+      "label": "¿Descartar los cambios sin guardar?",
+      "content": "Tus cambios en estas variables no están guardados.",
+      "yes": "Descartar",
+      "no": "Seguir editando"
+    }
+  },
+  "layers": {
+    "label": "Niveles de variables",
+    "overview": "Resumen",
+    "project": "Proyecto",
+    "more": "Más ({count})",
+    "newEnvironment": "Nuevo entorno",
+    "active": "Activo",
+    "projectTitle": "Variables del proyecto",
+    "projectSubtitle": "Las usan todos los hosts y solicitudes de {project}. Los entornos pueden redefinirlas.",
+    "kindActive": "{kind} · activo",
+    "envSubtitle": "Estos valores tienen prioridad sobre las variables del proyecto y las globales para todos los hosts y solicitudes cuando {name} está activo.",
+    "envSection": "Variables de {name}",
+    "makeActive": "Activar",
+    "menu": "Acciones de {name}",
+    "edit": "Editar…",
+    "duplicate": "Duplicar…",
+    "delete": "Eliminar…"
+  },
+  "hints": {
+    "overridesProject": "Sustituye el valor del proyecto",
+    "overridesGlobal": "Sustituye el valor global",
+    "overriddenIn": "Redefinida en {names}"
+  },
+  "missing": {
+    "others": "Definidas en otros entornos pero no aquí: {names}.",
+    "nowhere": "Usadas por hosts y solicitudes pero no definidas en ningún sitio: {names}.",
+    "add": "Agregarlas",
+    "duplicateSecrets": "Los valores secretos no se copiaron. Defínelos aquí o se te pedirán al conectar."
+  },
+  "overview": {
+    "intro": "Lo que resuelve cada entorno. Haz clic en el título de una columna para editar ese entorno.",
+    "table": "Variables por entorno",
+    "name": "Nombre",
+    "global": "Global",
+    "project": "Proyecto",
+    "edit": "Editar las variables de {name}",
+    "fromProject": "↳ proyecto",
+    "fromGlobal": "↳ global",
+    "set": "Definido",
+    "notSet": "Sin definir",
+    "missing": "Falta",
+    "add": "Agregar",
+    "addLabel": "Agregar {name} a {layer}",
+    "none": "—",
+    "conflict": "Secreta en {secret}, normal en {plain}. Un campo de contraseña solo puede usarla donde es secreta.",
+    "emptyTitle": "Aún no hay variables",
+    "emptyText": "Agrega variables al proyecto o a un entorno.",
+    "emptyAdd": "Agregar al proyecto"
+  }
+}

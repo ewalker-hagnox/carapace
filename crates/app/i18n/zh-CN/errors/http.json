@@ -1,0 +1,37 @@
+{
+  "missingVariables": "{count, plural, other {{names} 未在 {env} 中定义}}",
+  "missingVariablesNone": "{count, plural, other {{names} 未定义}}",
+  "secretNotSet": "机密 {name} 在此电脑上的 {env} 中没有值",
+  "secretNotSetNone": "机密 {name} 在此电脑上没有值",
+  "invalidUrl": "解析变量后 URL 无效",
+  "invalidScheme": "URL 必须使用 http 或 https",
+  "secretInUrl": "{count, plural, other {机密 {names} 位于 URL 中；请改用请求头或查询参数}}",
+  "network": {
+    "dns": "无法解析名称 {host}。",
+    "refused": "{host} 拒绝了连接。",
+    "reset": "与 {host} 的连接已被重置。",
+    "unreachable": "无法访问 {host}。",
+    "other": "与 {host} 的连接失败。"
+  },
+  "tls": {
+    "untrusted": "{host} 的证书不受信任",
+    "expired": "{host} 的证书已过期",
+    "nameMismatch": "{host} 的证书属于其他名称",
+    "version": "服务器不支持安全的 TLS 版本",
+    "other": "与 {host} 的安全连接失败"
+  },
+  "timeout": "{seconds} 秒内没有响应",
+  "tooManyRedirects": "重定向次数过多",
+  "protocol": "无法读取响应",
+  "cancelled": "请求已取消",
+  "responseGone": "响应已不可用；请重新发送请求",
+  "environmentInHome": "主页中的请求没有环境",
+  "headerName": "第 {row} 个请求头的名称无效",
+  "headerReserved": "{name} 由系统自动设置",
+  "headerValue": "{name} 的值不是有效的请求头值",
+  "sendRunning": "此请求正在发送中",
+  "unresolved": "无法准备该请求",
+  "urlHost": "URL 中没有主机",
+  "urlUserinfo": "请将凭据放在认证中，而不是 URL 中",
+  "tooManySends": "正在发送的请求过多；请等待其中一个完成"
+}

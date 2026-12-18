@@ -1,0 +1,42 @@
+{
+  "stats": {
+    "hosts": "{count, plural, one {# host} other {# hosts}}",
+    "noHosts": "No hosts yet",
+    "requests": "{count, plural, one {# request} other {# requests}}",
+    "collections": "{count, plural, one {# collection} other {# collections}}",
+    "connected": "{count} connected",
+    "projects": "{count, plural, one {# project} other {# projects}}"
+  },
+  "count": "{visible} of {total, plural, one {# host} other {# hosts}}",
+  "card": {
+    "actions": "Actions",
+    "actionsFor": "Actions for {name}",
+    "terminal": "Terminal",
+    "openTerminal": "Open terminal on {name}",
+    "files": "Files",
+    "browseFiles": "Browse files on {name}",
+    "connect": "Connect",
+    "connectHost": "Connect {name}",
+    "missing": "Missing: {names}",
+    "move": "Move to…",
+    "disconnect": "Disconnect"
+  },
+  "toolbar": {
+    "search": "Search hosts",
+    "show": "Show",
+    "all": "All",
+    "connected": "Connected",
+    "searchAll": "Search hosts and requests",
+    "searchRequests": "Search requests"
+  },
+  "emptyHint": "Add a host to connect to it over SSH, or a request to call an HTTP API.",
+  "emptyHostsHint": "Add a host to connect to it over SSH.",
+  "openCollection": "Open the collection",
+  "collection": {
+    "notFound": "Collection not found",
+    "empty": "This collection is empty",
+    "emptyHint": "Add a host, a request or a collection to it.",
+    "onlyCollections": "Only collections here",
+    "actions": "Collection actions"
+  }
+}

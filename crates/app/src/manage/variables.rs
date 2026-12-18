@@ -1,0 +1,840 @@
+//! The variables of one scope (global, a project or one of its environments) as editable rows,
+//! and the Global variables page around them.
+//!
+//! Secret values live in the keychain only. A stored value is read into its input only when the
+//! eye is pressed, and dropped from the input when it is masked again unchanged; a changed value
+//! travels to the core as a `SecretString`.
+
+use carapace_core::config::{VariableKind, VariableScope};
+use carapace_core::edit::{self, VariableInput, VariableView};
+use carapace_core::error::CommandError;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::radio::{Radio, RadioGroup};
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex,
+};
+use gpui_kit::{
+    AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Subscription, Task, Window, div,
+    prelude::FluentBuilder as _,
+};
+use secrecy::{ExposeSecret as _, SecretString};
+
+use super::validate;
+use crate::backend::BackendExt;
+use crate::i18n::{error_text, t, tf};
+use crate::model::AppModel;
+
+struct Row {
+    id: usize,
+    name: Entity<InputState>,
+    kind: VariableKind,
+    value: Entity<InputState>,
+    /// Holds a newly typed secret value until it is saved; empty keeps the stored one.
+    secret: Entity<InputState>,
+    /// The name the row was loaded with, `None` for a new row.
+    saved_name: Option<String>,
+    /// Whether the keychain holds a value for `saved_name`.
+    has_value: bool,
+    /// The value read from the keychain by the eye, while it shows, to send only a changed one.
+    loaded: Option<SecretString>,
+    _watch: [Subscription; 3],
+}
+
+/// What a row checks to, read from its inputs.
+#[derive(Debug, Default, PartialEq)]
+pub struct RowCheck {
+    pub name: Option<SharedString>,
+    pub value: Option<SharedString>,
+}
+
+impl RowCheck {
+    pub fn is_ok(&self) -> bool {
+        self.name.is_none() && self.value.is_none()
+    }
+}
+
+/// The checks of every row; names are compared with the other rows' names.
+pub fn check_rows(rows: &[(String, VariableKind, usize)]) -> Vec<RowCheck> {
+    rows.iter()
+        .enumerate()
+        .map(|(i, (name, kind, value_len))| {
+            let others: Vec<&str> = rows
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| *j != i)
+                .map(|(_, r)| r.0.as_str())
+                .collect();
+            let value = match kind {
+                VariableKind::Plain => validate::plain_value_len(*value_len),
+                VariableKind::Secret => validate::secret_value(*value_len),
+            };
+            RowCheck {
+                name: validate::variable_name(name, &others).err(),
+                value: value.err(),
+            }
+        })
+        .collect()
+}
+
+pub struct VariablesEditor {
+    scope: VariableScope,
+    rows: Vec<Row>,
+    next_id: usize,
+    loading: bool,
+    saving: bool,
+    error: Option<SharedString>,
+    /// Shown until the next edit.
+    saved: bool,
+    task: Task<()>,
+    /// The eye's read, apart from `task` so it never cancels a load or a save.
+    read_task: Task<()>,
+}
+
+impl VariablesEditor {
+    pub fn new(scope: VariableScope, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut editor = Self {
+            scope,
+            rows: Vec::new(),
+            next_id: 0,
+            loading: true,
+            saving: false,
+            error: None,
+            saved: false,
+            task: Task::ready(()),
+            read_task: Task::ready(()),
+        };
+        editor.load(window, cx);
+        editor
+    }
+
+    pub fn scope(&self) -> &VariableScope {
+        &self.scope
+    }
+
+    /// Reads the scope's variables again, with whether the keychain holds each secret.
+    fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let backend = cx.backend();
+        let (store, secrets) = (backend.store.clone(), backend.secrets.clone());
+        let scope = self.scope.clone();
+        let read = backend.blocking(move || {
+            let view = edit::config_view(&store, &secrets)?;
+            views_of(view, &scope)
+        });
+        self.loading = true;
+        self.task = cx.spawn_in(window, async move |this, cx| {
+            let result = read.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.loading = false;
+                match result {
+                    Some(Ok(views)) => this.set_rows(&views, window, cx),
+                    Some(Err(e)) => this.error = Some(error_text(&e)),
+                    None => {}
+                }
+                cx.notify();
+            });
+        });
+    }
+
+    fn set_rows(&mut self, views: &[VariableView], window: &mut Window, cx: &mut Context<Self>) {
+        self.rows.clear();
+        for v in views {
+            let row = self.new_row(Some(v), window, cx);
+            self.rows.push(row);
+        }
+    }
+
+    fn new_row(
+        &mut self,
+        view: Option<&VariableView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Row {
+        self.next_id += 1;
+        let name = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t("variables.editor.namePlaceholder", "name"))
+                .default_value(view.map(|v| v.name.clone()).unwrap_or_default())
+        });
+        let value = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(t("variables.editor.valuePlaceholder", "value"))
+                .default_value(view.and_then(|v| v.value.clone()).unwrap_or_default())
+        });
+        let has_value = view.is_some_and(|v| v.has_value && v.kind == VariableKind::Secret);
+        let secret = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder(if has_value {
+                    t("variables.editor.setReplace", "Set. Type to replace")
+                } else {
+                    t("variables.editor.notSet", "Not set")
+                })
+        });
+        let edited =
+            |this: &mut Self, _: Entity<InputState>, event: &InputEvent, cx: &mut Context<Self>| {
+                if let InputEvent::Change = event {
+                    this.saved = false;
+                    cx.notify();
+                }
+            };
+        let watch = [
+            cx.subscribe(&name, edited),
+            cx.subscribe(&value, edited),
+            cx.subscribe(&secret, edited),
+        ];
+        Row {
+            id: self.next_id,
+            name,
+            kind: view.map_or(VariableKind::Plain, |v| v.kind),
+            value,
+            secret,
+            saved_name: view.map(|v| v.name.clone()),
+            has_value,
+            loaded: None,
+            _watch: watch,
+        }
+    }
+
+    /// Shows or masks the secret of row `id`. Showing a stored value that is not in the input
+    /// reads it from the keychain; masking it again unchanged empties the input.
+    fn toggle_secret(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.rows.iter_mut().find(|r| r.id == id) else {
+            return;
+        };
+        let input = row.secret.clone();
+        let masked = input.read(cx).presentation().is_masked();
+        if !masked {
+            let unchanged = row
+                .loaded
+                .as_ref()
+                .is_some_and(|l| l.expose_secret() == input.read(cx).value().as_ref());
+            if unchanged {
+                row.loaded = None;
+                self.quietly(&input, "", window, cx);
+            }
+            input.update(cx, |i, cx| i.set_masked(true, window, cx));
+            return;
+        }
+        let stored_name = row.saved_name.clone().filter(|_| row.has_value);
+        let Some(name) = stored_name.filter(|_| input.read(cx).value().is_empty()) else {
+            input.update(cx, |i, cx| i.set_masked(false, window, cx));
+            return;
+        };
+        let backend = cx.backend();
+        let secrets = backend.secrets.clone();
+        let scope = self.scope.clone();
+        let read = backend.blocking(move || edit::secret_variable(&secrets, &scope, &name));
+        self.read_task = cx.spawn_in(window, async move |this, cx| {
+            let value = read.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(row) = this.rows.iter_mut().find(|r| r.id == id) else {
+                    return;
+                };
+                match value {
+                    Some(Ok(Some(value))) => {
+                        let input = row.secret.clone();
+                        let text = value.expose_secret().to_owned();
+                        row.loaded = Some(value);
+                        this.quietly(&input, &text, window, cx);
+                        input.update(cx, |i, cx| i.set_masked(false, window, cx));
+                    }
+                    _ => {
+                        this.error = Some(t(
+                            "variables.editor.readFailed",
+                            "Could not read this value from the system keychain.",
+                        ))
+                    }
+                }
+                cx.notify();
+            });
+        });
+    }
+
+    /// Sets `input` without counting it as an edit.
+    fn quietly(
+        &mut self,
+        input: &Entity<InputState>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let saved = self.saved;
+        input.update(cx, |i, cx| i.set_value(text.to_owned(), window, cx));
+        self.saved = saved;
+    }
+
+    fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let row = self.new_row(None, window, cx);
+        row.name.update(cx, |input, cx| input.focus(window, cx));
+        self.rows.push(row);
+        self.saved = false;
+        cx.notify();
+    }
+
+    fn remove(&mut self, id: usize, cx: &mut Context<Self>) {
+        self.rows.retain(|r| r.id != id);
+        self.saved = false;
+        cx.notify();
+    }
+
+    fn set_kind(&mut self, id: usize, kind: VariableKind, cx: &mut Context<Self>) {
+        if let Some(row) = self.rows.iter_mut().find(|r| r.id == id) {
+            row.kind = kind;
+            self.saved = false;
+            cx.notify();
+        }
+    }
+
+    fn checks(&self, cx: &Context<Self>) -> Vec<RowCheck> {
+        let rows: Vec<(String, VariableKind, usize)> = self
+            .rows
+            .iter()
+            .map(|r| {
+                let len = match r.kind {
+                    VariableKind::Plain => r.value.read(cx).value().chars().count(),
+                    VariableKind::Secret => r.secret.read(cx).value().encode_utf16().count(),
+                };
+                (r.name.read(cx).value().to_string(), r.kind, len)
+            })
+            .collect();
+        check_rows(&rows)
+    }
+
+    /// Saved secrets renamed without a new value: their stored value is dropped.
+    fn renamed_secrets(&self, cx: &Context<Self>) -> Vec<String> {
+        self.rows
+            .iter()
+            .filter(|r| r.kind == VariableKind::Secret && r.has_value)
+            .filter(|r| r.secret.read(cx).value().is_empty())
+            .filter_map(|r| {
+                let name = r.name.read(cx).value().to_string();
+                let old = r.saved_name.as_deref()?;
+                (old != name).then(|| old.to_owned())
+            })
+            .collect()
+    }
+
+    fn inputs(&self, cx: &Context<Self>) -> Vec<VariableInput> {
+        self.rows
+            .iter()
+            .map(|r| {
+                let name = r.name.read(cx).value().to_string();
+                match r.kind {
+                    VariableKind::Plain => VariableInput {
+                        name,
+                        kind: VariableKind::Plain,
+                        value: Some(r.value.read(cx).value().to_string()),
+                        secret_value: None,
+                    },
+                    VariableKind::Secret => {
+                        let typed = r.secret.read(cx).value();
+                        // Unchanged and not renamed: the keychain keeps what it has.
+                        let unchanged = r
+                            .loaded
+                            .as_ref()
+                            .is_some_and(|l| l.expose_secret() == typed.as_ref())
+                            && r.saved_name.as_deref() == Some(name.as_str());
+                        VariableInput {
+                            secret_value: (!typed.is_empty() && !unchanged)
+                                .then(|| SecretString::from(typed.to_string())),
+                            name,
+                            kind: VariableKind::Secret,
+                            value: None,
+                        }
+                    }
+                }
+            })
+            .collect()
+    }
+
+    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving || self.loading || !self.checks(cx).iter().all(RowCheck::is_ok) {
+            return;
+        }
+        if !validate::variable_count(self.rows.len()) {
+            return;
+        }
+        let inputs = self.inputs(cx);
+        let backend = cx.backend();
+        let (store, secrets, analytics) = (
+            backend.store.clone(),
+            backend.secrets.clone(),
+            backend.analytics.clone(),
+        );
+        let scope = self.scope.clone();
+        let save = backend.blocking(move || {
+            let views = edit::set_variables_in(&store, &secrets, Some(&analytics), &scope, inputs)?;
+            Ok(views)
+        });
+        self.saving = true;
+        self.error = None;
+        cx.notify();
+        self.task = cx.spawn_in(window, async move |this, cx| {
+            let result = save.await.unwrap_or_else(|| {
+                Err(CommandError::new(
+                    "unknown",
+                    "the save stopped before it finished",
+                ))
+            });
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.saving = false;
+                match result {
+                    Ok(views) => {
+                        this.set_rows(&views, window, cx);
+                        this.saved = true;
+                        AppModel::global(cx).update(cx, |m, cx| m.reload(cx));
+                    }
+                    Err(e) => this.error = Some(error_text(&e)),
+                }
+                cx.notify();
+            });
+        });
+    }
+
+    fn render_row(
+        &self,
+        index: usize,
+        check: &RowCheck,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let row = &self.rows[index];
+        let id = row.id;
+        let danger = cx.theme().danger;
+        let n = (index + 1).to_string();
+        let value_input = match row.kind {
+            VariableKind::Plain => Input::new(&row.value).small().into_any_element(),
+            VariableKind::Secret => {
+                let masked = row.secret.read(cx).presentation().is_masked();
+                let eye = Button::new(("secret-eye", id))
+                    .icon(if masked {
+                        IconName::Eye
+                    } else {
+                        IconName::EyeOff
+                    })
+                    .accessibility_label(if masked {
+                        t("variables.editor.showValue", "Show value")
+                    } else {
+                        t("variables.editor.hideValue", "Hide value")
+                    })
+                    .xsmall()
+                    .ghost()
+                    .tab_stop(false)
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.toggle_secret(id, window, cx)),
+                    );
+                Input::new(&row.secret)
+                    .small()
+                    .suffix(eye)
+                    .into_any_element()
+            }
+        };
+        let kind_index = match row.kind {
+            VariableKind::Plain => 0,
+            VariableKind::Secret => 1,
+        };
+        let errors: Vec<SharedString> = [
+            check.name.as_ref().map(|m| {
+                tf(
+                    "variables.editor.rowError",
+                    "Row {row}, {field}: {message}",
+                    &[
+                        ("row", &n),
+                        ("field", &t("variables.editor.fields.name", "name")),
+                        ("message", m),
+                    ],
+                )
+            }),
+            check.value.as_ref().map(|m| {
+                tf(
+                    "variables.editor.rowError",
+                    "Row {row}, {field}: {message}",
+                    &[
+                        ("row", &n),
+                        ("field", &t("variables.editor.fields.value", "value")),
+                        ("message", m),
+                    ],
+                )
+            }),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let entity = cx.entity().downgrade();
+        let remove = entity.clone();
+        v_flex()
+            .id(("variable-row", id))
+            .gap_1()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(div().w_48().child(Input::new(&row.name).small()))
+                    .child(
+                        div().w_48().flex_none().child(
+                            RadioGroup::horizontal(("variable-kind", id))
+                                .child(
+                                    Radio::new(("plain", id))
+                                        .label(t("variables.editor.kinds.plain", "Plain")),
+                                )
+                                .child(
+                                    Radio::new(("secret", id))
+                                        .label(t("variables.editor.kinds.secret", "Secret")),
+                                )
+                                .selected_index(Some(kind_index))
+                                .on_change(move |ix, _, cx| {
+                                    let kind = if *ix == 1 {
+                                        VariableKind::Secret
+                                    } else {
+                                        VariableKind::Plain
+                                    };
+                                    let _ =
+                                        entity.update(cx, |this, cx| this.set_kind(id, kind, cx));
+                                }),
+                        ),
+                    )
+                    .child(div().flex_1().child(value_input))
+                    .child(
+                        Button::new(("variable-remove", id))
+                            .ghost()
+                            .small()
+                            .icon(IconName::Trash)
+                            .tooltip(tf(
+                                "variables.editor.removeRow",
+                                "Remove variable {index}",
+                                &[("index", &n)],
+                            ))
+                            .on_click(move |_, _, cx| {
+                                let _ = remove.update(cx, |this, cx| this.remove(id, cx));
+                            }),
+                    ),
+            )
+            .children(
+                errors
+                    .into_iter()
+                    .map(|e| div().text_xs().text_color(danger).child(e)),
+            )
+    }
+}
+
+/// The variables of `scope` in a config view.
+fn views_of(
+    view: edit::ConfigView,
+    scope: &VariableScope,
+) -> Result<Vec<VariableView>, CommandError> {
+    let missing = || CommandError::new("not_found", "this scope no longer exists");
+    match scope {
+        VariableScope::Global => Ok(view.variables),
+        VariableScope::Project { project_id } => view
+            .projects
+            .into_iter()
+            .find(|p| &p.id == project_id)
+            .map(|p| p.variables)
+            .ok_or_else(missing),
+        VariableScope::Environment {
+            project_id,
+            environment_id,
+        } => view
+            .projects
+            .into_iter()
+            .find(|p| &p.id == project_id)
+            .and_then(|p| p.environments.into_iter().find(|e| &e.id == environment_id))
+            .map(|e| e.variables)
+            .ok_or_else(missing),
+    }
+}
+
+impl Render for VariablesEditor {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let (muted, danger, warning) = (theme.muted_foreground, theme.danger, theme.warning);
+        let checks = self.checks(cx);
+        let valid = checks.iter().all(RowCheck::is_ok);
+        let renamed = self.renamed_secrets(cx);
+        let rows: Vec<_> = (0..self.rows.len())
+            .map(|i| self.render_row(i, &checks[i], cx).into_any_element())
+            .collect();
+        let this = cx.entity().downgrade();
+        let add = this.clone();
+        v_flex()
+            .id("variables-editor")
+            .gap_3()
+            .when(!self.loading && self.rows.is_empty(), |d| {
+                d.child(div().text_sm().text_color(muted).child(tf(
+                    "variables.editor.empty",
+                    "No variables yet. Add one to use it in host and request fields as {example}.",
+                    &[("example", "${name}")],
+                )))
+            })
+            .when(!self.rows.is_empty(), |d| {
+                d.child(
+                    h_flex()
+                        .gap_2()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(div().w_48().child(t("variables.editor.name", "Name")))
+                        .child(div().w_48().child(t("variables.editor.type", "Type")))
+                        .child(div().flex_1().child(t("variables.editor.value", "Value"))),
+                )
+            })
+            .children(rows)
+            .when(!renamed.is_empty(), |d| {
+                d.child(div().text_sm().text_color(warning).child(tf(
+                    "variables.editor.renameWarning",
+                    "Renaming a secret drops its stored value: {names}. Type the value again or keep the old name.",
+                    &[("names", &renamed.join(", "))],
+                )))
+            })
+            .when_some(self.error.clone(), |d, e| {
+                d.child(
+                    div()
+                        .text_sm()
+                        .text_color(danger)
+                        .child(format!("{}: {e}", t("variables.editor.saveFailed", "Variables not saved"))),
+                )
+            })
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("variable-add")
+                            .small()
+                            .icon(IconName::Plus)
+                            .label(t("variables.editor.add", "Add variable"))
+                            .disabled(!validate::variable_count(self.rows.len() + 1))
+                            .on_click(move |_, window, cx| {
+                                let _ = add.update(cx, |this, cx| this.add(window, cx));
+                            }),
+                    )
+                    .child(
+                        Button::new("variables-save")
+                            .small()
+                            .primary()
+                            .label(t("common.save", "Save"))
+                            .loading(self.saving)
+                            .disabled(!valid || self.loading || self.saving)
+                            .on_click(move |_, window, cx| {
+                                let _ = this.update(cx, |this, cx| this.save(window, cx));
+                            }),
+                    )
+                    .when(self.saved, |d| {
+                        d.child(
+                            div()
+                                .text_sm()
+                                .text_color(muted)
+                                .child(t("variables.editor.saved", "Saved")),
+                        )
+                    }),
+            )
+    }
+}
+
+/// The Global variables page.
+pub struct GlobalVariablesPage {
+    editor: Entity<VariablesEditor>,
+}
+
+impl GlobalVariablesPage {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self {
+            editor: cx.new(|cx| VariablesEditor::new(VariableScope::Global, window, cx)),
+        }
+    }
+}
+
+impl Render for GlobalVariablesPage {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        div().id("global-variables").size_full().overflow_y_scrollbar().child(
+            v_flex()
+                .p_6()
+                .gap_4()
+                .max_w(gpui_kit::rems(64.))
+                .child(
+                    div()
+                        .text_xl()
+                        .font_semibold()
+                        .child(t("variables.page.globalTitle", "Global variables")),
+                )
+                .child(div().text_sm().text_color(muted).child(tf(
+                    "variables.page.globalOverride",
+                    "Host and request fields use them as {example}. Projects and their environments can override them.",
+                    &[("example", "${name}")],
+                )))
+                .child(self.editor.clone()),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_check_names_values_and_duplicates() {
+        let rows = vec![
+            ("host".to_owned(), VariableKind::Plain, 3),
+            ("HOST".to_owned(), VariableKind::Plain, 0),
+            ("1bad".to_owned(), VariableKind::Secret, 0),
+            ("pw".to_owned(), VariableKind::Secret, 5000),
+        ];
+        let checks = check_rows(&rows);
+        assert_eq!(
+            checks[0].name.as_deref(),
+            Some("This name is already used in this scope")
+        );
+        assert!(checks[1].name.is_some());
+        assert!(checks[2].name.is_some());
+        assert!(
+            checks[2].value.is_none(),
+            "an empty secret keeps the stored value"
+        );
+        assert!(checks[3].name.is_none());
+        assert!(checks[3].value.is_some());
+        assert!(check_rows(&[("ok".into(), VariableKind::Plain, 1)])[0].is_ok());
+    }
+
+    #[test]
+    fn views_of_picks_the_scope() {
+        let var = |name: &str| VariableView {
+            name: name.into(),
+            kind: VariableKind::Plain,
+            value: Some("v".into()),
+            has_value: true,
+        };
+        let view = edit::ConfigView {
+            variables: vec![var("g")],
+            projects: vec![edit::ProjectView {
+                id: "p".into(),
+                name: "P".into(),
+                variables: vec![var("p")],
+                environments: vec![edit::EnvironmentView {
+                    id: "e".into(),
+                    name: "E".into(),
+                    kind: carapace_core::config::EnvironmentKind::Other,
+                    variables: vec![var("e")],
+                }],
+                active_environment_id: None,
+            }],
+            nodes: vec![],
+        };
+        let names = |scope: VariableScope| -> Vec<String> {
+            views_of(view.clone(), &scope)
+                .unwrap()
+                .into_iter()
+                .map(|v| v.name)
+                .collect()
+        };
+        assert_eq!(names(VariableScope::Global), ["g"]);
+        assert_eq!(
+            names(VariableScope::Project {
+                project_id: "p".into()
+            }),
+            ["p"]
+        );
+        assert_eq!(
+            names(VariableScope::Environment {
+                project_id: "p".into(),
+                environment_id: "e".into()
+            }),
+            ["e"]
+        );
+        let gone = views_of(
+            view.clone(),
+            &VariableScope::Project {
+                project_id: "x".into(),
+            },
+        );
+        assert_eq!(gone.unwrap_err().code, "not_found");
+    }
+
+    mod ui {
+        use std::time::Duration;
+
+        use gpui_kit::{TestAppContext, VisualTestContext};
+
+        use super::*;
+        use crate::backend::Backend;
+
+        fn wait(cx: &mut VisualTestContext, done: impl Fn(&mut VisualTestContext) -> bool) {
+            for _ in 0..500 {
+                cx.run_until_parked();
+                if done(cx) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("timed out");
+        }
+
+        #[gpui_kit::test]
+        fn a_saved_secret_goes_to_the_keychain_only(cx: &mut TestAppContext) {
+            cx.executor().allow_parking();
+            let dir = tempfile::tempdir().unwrap();
+            let (backend, memory) = Backend::for_tests(dir.path().to_path_buf());
+            cx.update(|cx| {
+                gpui_kit::init(cx);
+                cx.set_global(backend);
+                crate::model::init(cx);
+            });
+            let (editor, cx) = cx.add_window_view(|window, cx| {
+                VariablesEditor::new(VariableScope::Global, window, cx)
+            });
+            wait(cx, |cx| !editor.read_with(cx, |e, _| e.loading));
+            cx.update(|window, cx| {
+                editor.update(cx, |e, cx| {
+                    e.add(window, cx);
+                    e.add(window, cx);
+                    let (a, b) = (&e.rows[0], &e.rows[1]);
+                    let (a_id, a_name, a_secret) = (a.id, a.name.clone(), a.secret.clone());
+                    let (b_name, b_value) = (b.name.clone(), b.value.clone());
+                    a_name.update(cx, |i, cx| i.set_value("db_pw", window, cx));
+                    a_secret.update(cx, |i, cx| i.set_value("s3cret value", window, cx));
+                    b_name.update(cx, |i, cx| i.set_value("host", window, cx));
+                    b_value.update(cx, |i, cx| i.set_value("db.example", window, cx));
+                    e.set_kind(a_id, VariableKind::Secret, cx);
+                    e.save(window, cx);
+                })
+            });
+            wait(cx, |cx| {
+                editor.read_with(cx, |e, _| e.saved || e.error.is_some())
+            });
+            let a_id = editor.read_with(cx, |e, cx| {
+                assert!(e.error.is_none());
+                assert_eq!(e.rows.len(), 2);
+                assert!(e.rows[0].has_value);
+                assert_eq!(
+                    e.rows[0].secret.read(cx).value().as_ref(),
+                    "",
+                    "a stored secret is not read until the eye is pressed"
+                );
+                e.rows[0].id
+            });
+            cx.update(|window, cx| editor.update(cx, |e, cx| e.toggle_secret(a_id, window, cx)));
+            wait(cx, |cx| {
+                editor.read_with(cx, |e, cx| !e.rows[0].secret.read(cx).value().is_empty())
+            });
+            editor.read_with(cx, |e, cx| {
+                assert_eq!(e.rows[0].secret.read(cx).value().as_ref(), "s3cret value");
+                assert!(!e.rows[0].secret.read(cx).presentation().is_masked());
+                assert!(e.saved, "showing the value is not an edit");
+            });
+            cx.update(|window, cx| editor.update(cx, |e, cx| e.toggle_secret(a_id, window, cx)));
+            editor.read_with(cx, |e, cx| {
+                assert_eq!(e.rows[0].secret.read(cx).value().as_ref(), "");
+                assert!(e.rows[0].secret.read(cx).presentation().is_masked());
+                assert!(e.rows[0].loaded.is_none());
+            });
+            assert_eq!(
+                memory.raw("var/global/db_pw").as_deref(),
+                Some("s3cret value")
+            );
+            let file = std::fs::read_to_string(dir.path().join("data.json")).unwrap();
+            assert!(file.contains("db.example"));
+            assert!(!file.contains("s3cret"), "no secret value in the file");
+        }
+    }
+}

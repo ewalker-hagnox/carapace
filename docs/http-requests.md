@@ -1,0 +1,70 @@
+# HTTP requests
+
+A request is an HTTP call saved next to your hosts: a method, a URL, query parameters, headers, a body and authentication. It uses the same variables and environments as the hosts of its project, so one request can be sent to Dev or Prod by switching the active environment.
+
+![A request with its query parameters and a JSON response](images/http-request-light.png)
+
+## Create and open a request
+
+A request can live wherever a host can: at Home, in a project, or in any collection. Create one with **New request** on the Home page or in a project's **Requests** tab, or **New request here** in a collection's menu. The dialog asks for its name and its **Location**: the top level or a collection of the scope. Its name must be unique among the requests of its collection; a host and a request can share a name.
+
+Click a request in the sidebar to open it in a workspace tab, next to the terminal and file tabs. A request has at most one tab. The sidebar filter also matches request URLs, and each project's page has a **Requests** tab with search. Requests also show as cards on Home and on collection pages, next to the hosts.
+
+Rename, duplicate, **Move to…** and delete are in the right-click menu of the request in the sidebar. **Duplicate** copies the saved request, not unsaved edits. Moving a request to another scope changes the variables it resolves with, so Carapace asks first. An open request shows where it is (scope and collections) above its URL.
+
+## Edit and send
+
+The request bar holds the method, the URL, **Send** and **Save**. Below it, the tabs **Params**, **Headers**, **Body**, **Auth** and **Settings** edit the rest.
+
+- **Ctrl+Enter** sends from anywhere in the tab. While a request is running, **Send** becomes **Cancel**.
+- **Ctrl+S** saves. Send uses the request as it is in the tab, saved or not. Closing a tab or quitting with unsaved changes asks first.
+- Query parameters typed in the URL appear in **Params**, and the other way round. Unchecked rows stay in the table but are not sent.
+- **Body** is None, Text (with its content type, `text/plain` by default), JSON, Form (`application/x-www-form-urlencoded`) or Multipart. Multipart carries text parts only; file parts are not supported yet. JSON is sent as typed, even when it does not parse.
+- **Headers** lists the headers Carapace adds when you don't set them under **Automatic headers**: `Host`, `User-Agent: Carapace/<version>`, `Accept: */*`, `Content-Type` from the body, `Content-Length` and `Accept-Encoding: gzip, deflate`. A header you add with the same name replaces the automatic one.
+- **Settings** has **Follow redirects** (on by default, at most 10) and **Timeout** (30 seconds by default, 1 to 300). The timeout covers connecting, TLS and the whole response.
+
+Limits: the URL is at most 8 KB, the body text at most 1 MB, and each table at most 100 rows.
+
+## Variables and environments
+
+Every text field accepts `${name}`, with the rules described in [Variables](variables.md). A project request looks a name up in the active environment, then the project, then the global variables. A request at Home uses global variables only.
+
+The line under the request bar shows the resolved URL and the environment the request will be sent in. Switching the active environment updates it at once. A missing variable is named there, with a link to add it. Sending with a missing variable sends nothing and shows **Missing variables in Prod** with a link to that environment's variables.
+
+There is no confirmation before sending in a production environment. The production marker (red, with a shield) is shown next to the URL and on the response.
+
+## Secrets in requests
+
+A request never stores a secret value. It references secret variables:
+
+- **Auth** > **Basic** takes a username and a password picked from the secret variables. **Bearer** takes a token picked the same way and sends `Authorization: Bearer …`.
+- Query values, header values, the body and form or multipart values can also reference a secret variable with `${name}`.
+- A secret variable cannot appear in the URL's scheme, host, port, path or fragment, nor in a parameter or header name. Put it in a header or a query parameter instead.
+
+Secret values are resolved from the system keychain when the request is sent, and never reach the interface. Everywhere the request or its response is shown, a secret value is replaced by `••••••`, with the variable's name next to it. If the server sends a secret value back in its headers or body, the response shows `••••••` there too and says so.
+
+When the URL uses plain `http://` to a host other than `localhost`, `127.0.0.1` or `::1`, and the request uses a secret, a warning says the secret goes over an unencrypted connection. The request is still sent.
+
+On a redirect to another origin (scheme, host or port), Carapace drops `Authorization`, `Cookie`, `Proxy-Authorization` and every header that used a secret. The **Request** tab of the response lists the hosts they were not sent to. A 307 or 308 redirect to another origin is not followed when the body holds a secret.
+
+## Responses
+
+The response shows the status, the total time (including redirects), the size and the environment it was sent in. Its tabs are:
+
+- **Body**: JSON is shown formatted (**Pretty**) or as received (**Raw**). Ctrl+F searches. Bodies compressed with gzip or deflate are decoded.
+- **Headers**: the response headers in received order.
+- **Request**: what was actually sent after resolving variables, with the secrets that were used and where, and the redirects followed.
+
+The first 5 MB of a text body are shown. Carapace reads at most 50 MB of a response; past that, the download stops and the response says so. A body that is not text (an image, an archive) is not shown: save it instead.
+
+**Save body…** writes the body as received to a file you pick, owner-only. **The saved file is not redacted**: if the server sent a secret value back, the file contains it.
+
+Responses stay in memory only. They are never written to `data.json` or logs, and they are dropped when you send again, close the tab or quit.
+
+## Certificates and network
+
+HTTPS certificates are verified against the operating system's trust store. There is no option to accept an untrusted, expired or mismatched certificate. Carapace does not read the `HTTP_PROXY` or `HTTPS_PROXY` variables and does not add custom certificate authorities. Requests use HTTP/1.1.
+
+## Import and export
+
+Exported files include requests, in data format version 2. They contain the `${name}` references, never secret values. When an import would send a secret variable to a new address, the import summary lists the request and the origin, as it does for hosts. Older versions of Carapace cannot read a file that contains requests.

@@ -1,0 +1,37 @@
+{
+  "missingVariables": "{count, plural, one {{names} is not defined in {env}} other {{names} are not defined in {env}}}",
+  "missingVariablesNone": "{count, plural, one {{names} is not defined} other {{names} are not defined}}",
+  "secretNotSet": "the secret {name} has no value in {env} on this computer",
+  "secretNotSetNone": "the secret {name} has no value on this computer",
+  "invalidUrl": "the URL is not valid after resolving its variables",
+  "invalidScheme": "the URL must use http or https",
+  "secretInUrl": "{count, plural, one {the secret {names} is in the URL} other {the secrets {names} are in the URL}}; use a header or a query parameter",
+  "network": {
+    "dns": "The name {host} could not be resolved.",
+    "refused": "{host} refused the connection.",
+    "reset": "The connection to {host} was reset.",
+    "unreachable": "{host} is unreachable.",
+    "other": "The connection to {host} failed."
+  },
+  "tls": {
+    "untrusted": "the certificate of {host} is not trusted",
+    "expired": "the certificate of {host} has expired",
+    "nameMismatch": "the certificate of {host} is for another name",
+    "version": "the server does not support a secure TLS version",
+    "other": "the secure connection to {host} failed"
+  },
+  "timeout": "no response within {seconds} s",
+  "tooManyRedirects": "too many redirects",
+  "protocol": "the response could not be read",
+  "cancelled": "the request was cancelled",
+  "responseGone": "the response is no longer available; send the request again",
+  "environmentInHome": "requests in Home have no environment",
+  "headerName": "header {row} has an invalid name",
+  "headerReserved": "{name} is set automatically",
+  "headerValue": "the value of {name} is not a valid header value",
+  "sendRunning": "this request is already being sent",
+  "unresolved": "the request could not be prepared",
+  "urlHost": "the URL has no host",
+  "urlUserinfo": "put credentials in Auth, not in the URL",
+  "tooManySends": "too many requests are being sent; wait for one to finish"
+}

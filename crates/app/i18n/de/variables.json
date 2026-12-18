@@ -1,0 +1,103 @@
+{
+  "editor": {
+    "table": "Variablen",
+    "name": "Name",
+    "type": "Typ",
+    "value": "Wert",
+    "remove": "Entfernen",
+    "namePlaceholder": "Name",
+    "valuePlaceholder": "Wert",
+    "nameOf": "Name der Variable {index}",
+    "typeOf": "Typ der Variable {index}",
+    "secretOf": "Geheimer Wert der Variable {index}",
+    "valueOf": "Wert der Variable {index}",
+    "removeRow": "Variable {index} entfernen",
+    "setReplace": "Festgelegt. Zum Ersetzen tippen",
+    "notSet": "Nicht festgelegt",
+    "showValue": "Wert anzeigen",
+    "hideValue": "Wert ausblenden",
+    "readFailed": "Dieser Wert konnte nicht aus dem Schlüsselbund des Systems gelesen werden.",
+    "set": "Festgelegt",
+    "kinds": {
+      "plain": "Einfach",
+      "secret": "Geheim"
+    },
+    "empty": "Noch keine Variablen. Fügen Sie eine hinzu, um sie in Host- und Anfragefeldern als {example} zu verwenden.",
+    "rowError": "Zeile {row}, {field}: {message}",
+    "fields": {
+      "name": "Name",
+      "value": "Wert"
+    },
+    "renameWarning": "Beim Umbenennen eines Secrets geht sein gespeicherter Wert verloren: {names}. Geben Sie den Wert erneut ein oder behalten Sie den alten Namen.",
+    "add": "Variable hinzufügen",
+    "saveFailed": "Variablen nicht gespeichert"
+  },
+  "validation": {
+    "nameRequired": "Der Name ist erforderlich",
+    "namePattern": "Verwenden Sie Buchstaben, Ziffern, „_“, „.“ oder „-“, beginnend mit einem Buchstaben oder „_“ (max. 64)",
+    "duplicate": "Dieser Name wird in diesem Bereich bereits verwendet",
+    "valueMax": "Der Wert darf höchstens {max} Zeichen lang sein",
+    "secretLabel": "Geheimer Wert"
+  },
+  "page": {
+    "projectWins": "Host- und Anfragefelder verwenden sie als {example}. Projektvariablen haben Vorrang vor globalen.",
+    "globalOverride": "Host- und Anfragefelder verwenden sie als {example}. Projekte und ihre Umgebungen können sie überschreiben.",
+    "globalTitle": "Globale Variablen",
+    "projectSection": "Projektvariablen",
+    "discard": {
+      "label": "Nicht gespeicherte Änderungen verwerfen?",
+      "content": "Ihre Änderungen an diesen Variablen sind nicht gespeichert.",
+      "yes": "Verwerfen",
+      "no": "Weiter bearbeiten"
+    }
+  },
+  "layers": {
+    "label": "Variablenebenen",
+    "overview": "Übersicht",
+    "project": "Projekt",
+    "more": "Mehr ({count})",
+    "newEnvironment": "Neue Umgebung",
+    "active": "Aktiv",
+    "projectTitle": "Projektvariablen",
+    "projectSubtitle": "Gelten für alle Hosts und Anfragen von {project}. Umgebungen können sie überschreiben.",
+    "kindActive": "{kind} · aktiv",
+    "envSubtitle": "Diese Werte haben für alle Hosts und Anfragen Vorrang vor Projekt- und globalen Variablen, wenn {name} aktiv ist.",
+    "envSection": "Variablen von {name}",
+    "makeActive": "Aktivieren",
+    "menu": "Aktionen für {name}",
+    "edit": "Bearbeiten…",
+    "duplicate": "Duplizieren…",
+    "delete": "Löschen…"
+  },
+  "hints": {
+    "overridesProject": "Überschreibt den Projektwert",
+    "overridesGlobal": "Überschreibt den globalen Wert",
+    "overriddenIn": "Überschrieben in {names}"
+  },
+  "missing": {
+    "others": "In anderen Umgebungen festgelegt, aber nicht hier: {names}.",
+    "nowhere": "Von Hosts und Anfragen verwendet, aber nirgends festgelegt: {names}.",
+    "add": "Alle hinzufügen",
+    "duplicateSecrets": "Geheime Werte wurden nicht kopiert. Legen Sie sie hier fest oder geben Sie sie beim Verbinden ein."
+  },
+  "overview": {
+    "intro": "Was jede Umgebung ergibt. Klicken Sie auf einen Spaltentitel, um diese Umgebung zu bearbeiten.",
+    "table": "Variablen je Umgebung",
+    "name": "Name",
+    "global": "Global",
+    "project": "Projekt",
+    "edit": "Variablen von {name} bearbeiten",
+    "fromProject": "↳ Projekt",
+    "fromGlobal": "↳ global",
+    "set": "Festgelegt",
+    "notSet": "Nicht festgelegt",
+    "missing": "Fehlt",
+    "add": "Hinzufügen",
+    "addLabel": "{name} zu {layer} hinzufügen",
+    "none": "—",
+    "conflict": "Geheim in {secret}, einfach in {plain}. Ein Passwortfeld kann sie nur dort verwenden, wo sie geheim ist.",
+    "emptyTitle": "Noch keine Variablen",
+    "emptyText": "Fügen Sie dem Projekt oder einer Umgebung Variablen hinzu.",
+    "emptyAdd": "Zum Projekt hinzufügen"
+  }
+}

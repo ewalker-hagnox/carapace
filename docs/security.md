@@ -18,7 +18,7 @@ Three kinds of entries are stored:
 - **Saved connection secrets**: a password or passphrase you typed when connecting with **Remember in the system keychain** ticked. It is saved only after the server accepted it, and it is tied to the host's resolved `user@hostname:port` (password) or key path (passphrase). If those change, the entry is not used and is deleted.
 - **Remembered key passphrases**, set on the SSH keys page. One is used only for a key file whose fingerprint matches the registered key, so a different file placed at the same path never receives it.
 
-A secret is never written to `data.json` or `settings.toml`, to logs or to error messages, and is never sent to the app's interface: the interface only learns whether a value is set. Error messages may name a variable, never its value.
+A secret is never written to `data.json` or `settings.toml`, to logs or to error messages, The interface only learns whether a value is set. It reads a secret variable's value only when you press the eye next to it, and clears it from the field when you hide it again unchanged. Error messages may name a variable, never its value.
 
 Secrets are removed from the keychain when you delete the host, project, variable or key they belong to, when you use **Forget saved password** / **Forget passphrase**, and when a host moves to another scope. A saved secret the server refuses is deleted. A password typed for **Test connection** is never stored.
 
@@ -31,7 +31,7 @@ Every connection checks the server's host key. There is no option to turn this o
 Carapace looks the host up in its own `known_hosts` file (in the data folder) first, then in your `~/.ssh/known_hosts`, which it reads but never writes. Plain and hashed (`|1|…`) entries are supported, on `host` or `[host]:port`. Keys listed under `@revoked` are refused.
 
 - **Unknown host**: Carapace shows the host, the key algorithm and the SHA256 fingerprint and waits for your decision (up to two minutes). **Accept and connect** adds the key to Carapace's `known_hosts`; **Reject** or no answer stops the connection.
-- **Changed key**: if the host has a known key and the server presents a different one, the connection is refused and **Host key has changed** shows the known and presented fingerprints. This happens when a server is reinstalled or its keys are rotated, and also when someone intercepts the connection. Check the new fingerprint with the server administrator before choosing **Replace stored key**, then connect again. **Close** leaves everything as it was.
+- **Changed key**: if the host has a known key and the server presents a different one, the connection is refused and **Host key has changed** shows the known and presented fingerprints. This happens when a server is reinstalled or its keys are rotated, and also when someone intercepts the connection. Check the new fingerprint with the server administrator before choosing **Replace stored key**, which stores the new key and connects. **Close** leaves everything as it was.
 - If a `known_hosts` file cannot be read (permissions, a folder in its place), the connection fails instead of treating the host as unknown.
 
 ![Host key has changed](images/host-key-changed-light.png)
@@ -49,6 +49,12 @@ Limitation: the host key is checked on the first key exchange of a connection on
 ## Files you edit
 
 Copies of files opened in an [external editor](external-editor.md) are stored in owner-only folders in the data folder and deleted when you stop editing. Before each upload Carapace checks that the host still presents the host key and address it had when the file was opened, so a save is never sent to a different server.
+
+## HTTP requests
+
+A request stores `${name}` references, never secret values. Secret variables are resolved in the backend when the request is sent, and the interface only ever sees `••••••` in their place, in what was sent and in the response. A secret cannot be used in the URL's host or path, which end up in server and proxy logs. On a redirect to another origin, `Authorization`, `Cookie`, `Proxy-Authorization` and headers that used a secret are dropped.
+
+HTTPS certificates are verified against the operating system's trust store, with no option to bypass it. Responses stay in memory and are not logged; the log records nothing about a request. **Save body…** writes the body as received, so a secret value the server echoed back is in the saved file. See [HTTP requests](http-requests.md).
 
 ## What Carapace never stores or sends
 

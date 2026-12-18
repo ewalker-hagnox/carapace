@@ -1,0 +1,42 @@
+{
+  "stats": {
+    "hosts": "{count, plural, one {# host} other {# hosts}}",
+    "noHosts": "Aún no hay hosts",
+    "requests": "{count, plural, one {# solicitud} other {# solicitudes}}",
+    "collections": "{count, plural, one {# colección} other {# colecciones}}",
+    "connected": "{count, plural, one {# conectado} other {# conectados}}",
+    "projects": "{count, plural, one {# proyecto} other {# proyectos}}"
+  },
+  "count": "{visible} de {total, plural, one {# host} other {# hosts}}",
+  "card": {
+    "actions": "Acciones",
+    "actionsFor": "Acciones de {name}",
+    "terminal": "Terminal",
+    "openTerminal": "Abrir un terminal en {name}",
+    "files": "Archivos",
+    "browseFiles": "Explorar los archivos de {name}",
+    "connect": "Conectar",
+    "connectHost": "Conectar {name}",
+    "missing": "Variables sin definir: {names}",
+    "move": "Mover a…",
+    "disconnect": "Desconectar"
+  },
+  "toolbar": {
+    "search": "Buscar hosts",
+    "show": "Mostrar",
+    "all": "Todos",
+    "connected": "Conectados",
+    "searchAll": "Buscar hosts y solicitudes",
+    "searchRequests": "Buscar solicitudes"
+  },
+  "emptyHint": "Añade un host para conectarte por SSH, o una solicitud para llamar a una API HTTP.",
+  "emptyHostsHint": "Añade un host para conectarte por SSH.",
+  "openCollection": "Abrir la colección",
+  "collection": {
+    "notFound": "Colección no encontrada",
+    "empty": "Esta colección está vacía",
+    "emptyHint": "Añade un host, una solicitud o una colección.",
+    "onlyCollections": "Aquí solo hay colecciones",
+    "actions": "Acciones de la colección"
+  }
+}

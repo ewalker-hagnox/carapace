@@ -1,0 +1,77 @@
+{
+  "none": "No environment",
+  "hostIn": "{host} ({env})",
+  "scopeIn": "{scope} ({env})",
+  "disconnectIn": "Disconnect in {env}",
+  "alsoOpen": "Also open in {envs}",
+  "kind": {
+    "production": "Production",
+    "staging": "Staging",
+    "development": "Development",
+    "other": "Other"
+  },
+  "marker": {
+    "label": "{name}, {kind, select, production {production} staging {staging} development {development} other {other}} environment",
+    "deleted": "{name}, deleted environment"
+  },
+  "select": {
+    "label": "Environment: {name}, {kind, select, production {production} staging {staging} development {development} other {other}}",
+    "labelNone": "Environment: none",
+    "menu": "Environment",
+    "new": "New environment…",
+    "manage": "Manage environments…",
+    "announce": "Environment: {name}",
+    "announceNone": "Environment: none",
+    "notChanged": "Environment not changed"
+  },
+  "dialog": {
+    "name": "Name",
+    "placeholder": "Staging",
+    "kind": "Kind",
+    "productionNote": "Production: shown in red with a shield on tabs and in the selector.",
+    "nameTaken": "An environment with this name already exists in {project}.",
+    "copyName": "{name} copy",
+    "title": {
+      "create": "New environment",
+      "edit": "Edit environment",
+      "duplicate": "Duplicate {name}"
+    },
+    "submit": {
+      "create": "Create",
+      "edit": "Save",
+      "duplicate": "Duplicate"
+    }
+  },
+  "delete": {
+    "label": "Delete environment?",
+    "content": "“{name}” and its {count, plural, one {# variable} other {# variables}} will be deleted, with its secret values and the passwords saved for it.",
+    "connections": "{count, plural, one {1 open connection uses it: it is closed.} other {# open connections use it: they are closed.}}",
+    "failed": "Environment not deleted"
+  },
+  "card": {
+    "missingIn": "Missing in {env}: {names}",
+    "alsoOpenIn": "Also open in",
+    "openIn": "Open {name} in {env}"
+  },
+  "hostPage": {
+    "forget": {
+      "password": "Forget saved passwords",
+      "passphrase": "Forget saved passphrases"
+    },
+    "forgetHint": "For every environment of this host"
+  },
+  "preview": {
+    "in": "in",
+    "label": "Preview environment: {name}",
+    "labelNone": "Preview environment: none",
+    "otherMissing": "Missing in {envs}",
+    "otherLine": "{env}: {names}",
+    "fixHint": "Fix the variables in the project's Variables tab."
+  },
+  "missing": {
+    "titleIn": "Missing variables in {env}",
+    "bodyIn": "{names} {count, plural, one {is} other {are}} not defined in {env}, the project or global variables.",
+    "openIn": "Open {env} variables",
+    "openProject": "Open project variables"
+  }
+}

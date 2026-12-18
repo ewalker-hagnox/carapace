@@ -1,0 +1,297 @@
+//! The main window: title bar (settings), sidebar (scope pickers, tree) and the workspace.
+
+mod contents;
+mod home;
+mod scope_picker;
+mod sidebar;
+mod tab_strip;
+mod title_bar;
+pub mod workspace;
+
+use gpui_kit::base::{h_resizable, resizable_panel};
+use gpui_kit::component::{ActiveTheme as _, TitleBar};
+use gpui_kit::{
+    App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyBinding, ParentElement as _, Render, Styled as _, Window, WindowBounds, WindowOptions,
+    actions, div, prelude::FluentBuilder as _, px, size,
+};
+
+use crate::model::AppModel;
+use sidebar::Sidebar;
+use workspace::{Route, Workspace};
+
+actions!(
+    carapace,
+    [
+        /// Moves to the next workspace tab.
+        NextTab,
+        /// Moves to the previous workspace tab.
+        PreviousTab,
+        /// Closes the active workspace tab.
+        CloseTab,
+        /// Focuses the sidebar filter.
+        FocusFilter,
+        /// Closes Settings back to what was showing.
+        CloseSettings,
+    ]
+);
+
+pub fn init(cx: &mut App) {
+    workspace::init(cx);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-tab", NextTab, None),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
+        KeyBinding::new("ctrl-w", CloseTab, None),
+        KeyBinding::new("ctrl-k", FocusFilter, None),
+        KeyBinding::new("escape", CloseSettings, Some("SettingsScreen")),
+    ]);
+}
+
+pub fn open_main_window(cx: &mut App) {
+    let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_min_size: Some(size(px(720.), px(480.))),
+        ..TitleBar::window_options()
+    };
+    let opened = gpui_kit::open_window(options, cx, |window, cx| {
+        cx.new(|cx| Shell::new(window, cx))
+    });
+    cx.spawn(async move |cx| {
+        if let Err(e) = opened.await {
+            log::error!("cannot open the main window: {e:#}");
+            // Without a window the app would keep running unseen: say why, then quit.
+            window_failed(&format!("{e:#}"));
+            cx.update(|cx| cx.quit());
+        }
+    })
+    .detach();
+}
+
+/// Tells the user the main window could not open. Release builds have no console, so the log
+/// alone is not seen.
+fn window_failed(reason: &str) {
+    let text = crate::i18n::tf(
+        "shell.windowFailed",
+        "Carapace cannot open its window.\n\n{reason}",
+        &[("reason", reason)],
+    );
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (text, title) = (wide(&text), wide("Carapace"));
+        // SAFETY: both strings are NUL-terminated UTF-16 that outlive the call; no owner window.
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                text.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    eprintln!("{text}");
+}
+
+pub struct Shell {
+    model: Entity<AppModel>,
+    workspace: Entity<Workspace>,
+    sidebar: Entity<Sidebar>,
+    title_bar: Entity<title_bar::AppTitleBar>,
+    home: Entity<home::HomePage>,
+    global_variables: Entity<crate::manage::GlobalVariablesPage>,
+    edited_files: Entity<crate::external::EditedFilesPage>,
+    project: Option<Entity<crate::manage::ProjectPage>>,
+    collection: Option<Entity<home::HomePage>>,
+    keys: Entity<crate::keys::KeysPage>,
+    /// Takes the focus when Settings opens, so Escape reaches it.
+    settings_focus: FocusHandle,
+    settings_was_open: bool,
+}
+
+impl Shell {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let model = AppModel::global(cx);
+        let workspace = Workspace::global(cx);
+        cx.observe(&model, |_, _, cx| cx.notify()).detach();
+        cx.observe(&workspace, |_, _, cx| cx.notify()).detach();
+        // Following the system appearance needs the window: Windows reports it per window.
+        crate::editor::guard_quit(window, cx);
+        cx.observe_window_appearance(window, |_, window, cx| {
+            crate::theme::apply(Some(window), cx);
+        })
+        .detach();
+        Self {
+            sidebar: cx.new(|cx| Sidebar::new(window, cx)),
+            title_bar: cx.new(|cx| title_bar::AppTitleBar::new(window, cx)),
+            home: cx.new(|cx| home::HomePage::new(home::Mode::Home, window, cx)),
+            global_variables: cx.new(|cx| crate::manage::GlobalVariablesPage::new(window, cx)),
+            edited_files: cx.new(crate::external::EditedFilesPage::new),
+            project: None,
+            collection: None,
+            keys: cx.new(crate::keys::KeysPage::new),
+            settings_focus: cx.focus_handle(),
+            settings_was_open: false,
+            model,
+            workspace,
+        }
+    }
+
+    fn next_tab(&mut self, _: &NextTab, _: &mut Window, cx: &mut Context<Self>) {
+        self.workspace.update(cx, |w, cx| {
+            if !w.tabs.is_empty() {
+                let next = w.active.map_or(0, |a| (a + 1) % w.tabs.len());
+                w.activate(next, cx);
+            }
+        });
+    }
+
+    fn previous_tab(&mut self, _: &PreviousTab, _: &mut Window, cx: &mut Context<Self>) {
+        self.workspace.update(cx, |w, cx| {
+            if !w.tabs.is_empty() {
+                let len = w.tabs.len();
+                let prev = w.active.map_or(len - 1, |a| (a + len - 1) % len);
+                w.activate(prev, cx);
+            }
+        });
+    }
+
+    fn close_tab(&mut self, _: &CloseTab, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(active) = self.workspace.read(cx).active {
+            crate::editor::close_tab(&self.workspace, active, window, cx);
+        }
+    }
+
+    fn focus_filter(&mut self, _: &FocusFilter, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.update(cx, |s, cx| s.focus_filter(window, cx));
+    }
+
+    fn close_settings(&mut self, _: &CloseSettings, _: &mut Window, cx: &mut Context<Self>) {
+        self.workspace.update(cx, |w, cx| w.close_settings(cx));
+    }
+
+    fn render_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let workspace = self.workspace.read(cx);
+        if let Some(view) = workspace.active_view() {
+            return view.into_any_element();
+        }
+        match workspace.route.clone() {
+            Route::Home => self.home.clone().into_any_element(),
+            Route::Collection(id) => {
+                let mode = home::Mode::Collection(id);
+                match &self.collection {
+                    Some(page) if *page.read(cx).mode() == mode => page.clone(),
+                    _ => {
+                        let page = cx.new(|cx| home::HomePage::new(mode, window, cx));
+                        self.collection = Some(page.clone());
+                        page
+                    }
+                }
+                .into_any_element()
+            }
+            Route::Project(id) => {
+                let page = self.project_page(id.clone(), window, cx);
+                let show = self
+                    .workspace
+                    .update(cx, |w, _| std::mem::take(&mut w.show_environments));
+                if show {
+                    let layer = self
+                        .model
+                        .read(cx)
+                        .project(&id)
+                        .and_then(|p| p.active_environment_id.clone());
+                    page.update(cx, |p, cx| p.show_layer(layer, cx));
+                }
+                page.into_any_element()
+            }
+            Route::Settings => crate::settings::page(window, cx).into_any_element(),
+            Route::GlobalVariables => self.global_variables.clone().into_any_element(),
+            Route::Keys => self.keys.clone().into_any_element(),
+            Route::EditedFiles => self.edited_files.clone().into_any_element(),
+        }
+    }
+
+    /// The page of project `id`, kept while the route stays on it.
+    fn project_page(
+        &mut self,
+        id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<crate::manage::ProjectPage> {
+        if let Some(page) = &self.project
+            && page.read(cx).project_id() == id
+        {
+            return page.clone();
+        }
+        let hosts =
+            cx.new(|cx| home::HomePage::new(home::Mode::ProjectHosts(id.clone()), window, cx));
+        let requests =
+            cx.new(|cx| home::HomePage::new(home::Mode::ProjectRequests(id.clone()), window, cx));
+        let page =
+            cx.new(|cx| crate::manage::ProjectPage::new(id, hosts.into(), requests.into(), cx));
+        self.project = Some(page.clone());
+        page
+    }
+}
+
+impl Render for Shell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _ = &self.model;
+        let page = self.render_page(window, cx);
+        let workspace = self.workspace.read(cx);
+        let settings_open = workspace.settings_open();
+        let app_page = workspace.active.is_none() && workspace.route.is_app_page();
+        if settings_open && !self.settings_was_open {
+            window.focus(&self.settings_focus, cx);
+        }
+        self.settings_was_open = settings_open;
+        let theme = cx.theme();
+        let main = if settings_open {
+            div()
+                .flex_1()
+                .min_h_0()
+                .key_context("SettingsScreen")
+                .track_focus(&self.settings_focus)
+                .on_action(cx.listener(Self::close_settings))
+                .child(page)
+                .into_any_element()
+        } else {
+            h_resizable("shell-split")
+                .child(
+                    resizable_panel()
+                        .size(px(280.))
+                        .size_range(px(200.)..px(480.))
+                        .child(self.sidebar.clone()),
+                )
+                .child(
+                    resizable_panel().child(
+                        div()
+                            .size_full()
+                            .flex()
+                            .flex_col()
+                            .when(!app_page, |this| {
+                                this.child(tab_strip::TabStrip::new(self.workspace.clone()))
+                            })
+                            .child(div().flex_1().min_h_0().child(page)),
+                    ),
+                )
+                .into_any_element()
+        };
+        div()
+            .id("shell")
+            .key_context("Shell")
+            .on_action(cx.listener(Self::next_tab))
+            .on_action(cx.listener(Self::previous_tab))
+            .on_action(cx.listener(Self::close_tab))
+            .on_action(cx.listener(Self::focus_filter))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .child(self.title_bar.clone())
+            .child(main)
+    }
+}

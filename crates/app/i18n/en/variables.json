@@ -1,0 +1,103 @@
+{
+  "editor": {
+    "table": "Variables",
+    "name": "Name",
+    "type": "Type",
+    "value": "Value",
+    "remove": "Remove",
+    "namePlaceholder": "name",
+    "valuePlaceholder": "value",
+    "nameOf": "Name of variable {index}",
+    "typeOf": "Type of variable {index}",
+    "secretOf": "Secret value of variable {index}",
+    "valueOf": "Value of variable {index}",
+    "removeRow": "Remove variable {index}",
+    "setReplace": "Set. Type to replace",
+    "notSet": "Not set",
+    "showValue": "Show value",
+    "hideValue": "Hide value",
+    "readFailed": "Could not read this value from the system keychain.",
+    "set": "Set",
+    "kinds": {
+      "plain": "Plain",
+      "secret": "Secret"
+    },
+    "empty": "No variables yet. Add one to use it in host and request fields as {example}.",
+    "rowError": "Row {row}, {field}: {message}",
+    "fields": {
+      "name": "name",
+      "value": "value"
+    },
+    "renameWarning": "Renaming a secret drops its stored value: {names}. Type the value again or keep the old name.",
+    "add": "Add variable",
+    "saveFailed": "Variables not saved"
+  },
+  "validation": {
+    "nameRequired": "Name is required",
+    "namePattern": "Use letters, digits, \"_\", \".\" or \"-\", starting with a letter or \"_\" (max 64)",
+    "duplicate": "This name is already used in this scope",
+    "valueMax": "Value must be at most {max} characters",
+    "secretLabel": "Secret value"
+  },
+  "page": {
+    "projectWins": "Host and request fields use them as {example}. Project variables win over global ones.",
+    "globalOverride": "Host and request fields use them as {example}. Projects and their environments can override them.",
+    "globalTitle": "Global variables",
+    "projectSection": "Project variables",
+    "discard": {
+      "label": "Discard unsaved changes?",
+      "content": "Your changes to these variables are not saved.",
+      "yes": "Discard",
+      "no": "Keep editing"
+    }
+  },
+  "layers": {
+    "label": "Variable layers",
+    "overview": "Overview",
+    "project": "Project",
+    "more": "More ({count})",
+    "newEnvironment": "New environment",
+    "active": "Active",
+    "projectTitle": "Project variables",
+    "projectSubtitle": "Used by every host and request of {project}. Environments can override them.",
+    "kindActive": "{kind} · active",
+    "envSubtitle": "Values here win over project and global variables for every host and request when {name} is active.",
+    "envSection": "{name} variables",
+    "makeActive": "Make active",
+    "menu": "Actions for {name}",
+    "edit": "Edit…",
+    "duplicate": "Duplicate…",
+    "delete": "Delete…"
+  },
+  "hints": {
+    "overridesProject": "Overrides the project value",
+    "overridesGlobal": "Overrides the global value",
+    "overriddenIn": "Overridden in {names}"
+  },
+  "missing": {
+    "others": "Defined in other environments but not here: {names}.",
+    "nowhere": "Used by hosts and requests but defined nowhere: {names}.",
+    "add": "Add them",
+    "duplicateSecrets": "Secret values were not copied. Set them here or be asked when connecting."
+  },
+  "overview": {
+    "intro": "What each environment resolves to. Click a column title to edit it.",
+    "table": "Variables per environment",
+    "name": "Name",
+    "global": "Global",
+    "project": "Project",
+    "edit": "Edit {name} variables",
+    "fromProject": "↳ project",
+    "fromGlobal": "↳ global",
+    "set": "Set",
+    "notSet": "Not set",
+    "missing": "Missing",
+    "add": "Add",
+    "addLabel": "Add {name} to {layer}",
+    "none": "—",
+    "conflict": "Secret in {secret}, plain in {plain}. A password field can only use it where it is secret.",
+    "emptyTitle": "No variables yet",
+    "emptyText": "Add variables to the project or to an environment.",
+    "emptyAdd": "Add to Project"
+  }
+}

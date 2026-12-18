@@ -17,19 +17,18 @@ Pick your operating system and processor. Each link downloads the latest release
 
 | OS | x64 (Intel / AMD) | ARM64 |
 | - | - | - |
-| **Windows** | [Installer (.exe)](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-windows-x64-setup.exe) (recommended)<br>[MSI package](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-windows-x64.msi) | [Installer (.exe)](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-windows-arm64-setup.exe) |
-| **macOS** | [Intel (.dmg)](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-macos-x64.dmg) | [Apple Silicon (.dmg)](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-macos-arm64.dmg) |
-| **Linux** | [AppImage](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-x64.AppImage)<br>[.deb](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-x64.deb)<br>[.rpm](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-x64.rpm) | [AppImage](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-arm64.AppImage)<br>[.deb](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-arm64.deb)<br>[.rpm](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-arm64.rpm) |
+| **Windows** | [carapace-windows-x64.exe](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-windows-x64.exe) | [carapace-windows-arm64.exe](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-windows-arm64.exe) |
+| **macOS** | [carapace-macos-x64](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-macos-x64) | [carapace-macos-arm64](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-macos-arm64) |
+| **Linux** | [carapace-linux-x64](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-x64) | [carapace-linux-arm64](https://github.com/tbounsiar/carapace/releases/latest/download/carapace-linux-arm64) |
 
-Checksums of every file: [SHA256SUMS.txt](https://github.com/tbounsiar/carapace/releases/latest/download/SHA256SUMS.txt). Older versions are on the [Releases page](https://github.com/tbounsiar/carapace/releases).
+Each file is the app itself, a single program with nothing to install. Checksums of every file: [SHA256SUMS.txt](https://github.com/tbounsiar/carapace/releases/latest/download/SHA256SUMS.txt). Older versions are on the [Releases page](https://github.com/tbounsiar/carapace/releases).
 
 <details>
 <summary>Which one do I need?</summary>
 
-- **Windows x64 or ARM64**: open Settings > System > About and look at "System type". "ARM-based processor" means ARM64; anything else is x64. The `.exe` installer is the usual choice; the `.msi` is for managed deployments.
+- **Windows x64 or ARM64**: open Settings > System > About and look at "System type". "ARM-based processor" means ARM64; anything else is x64.
 - **macOS Apple Silicon or Intel**: open the Apple menu > About This Mac. "Chip: Apple M…" means Apple Silicon; "Processor: Intel…" means Intel.
 - **Linux x64 or ARM64**: run `uname -m`. `x86_64` is x64, `aarch64` is ARM64.
-- **Linux package**: `.deb` for Debian, Ubuntu and derivatives; `.rpm` for Fedora, RHEL, openSUSE and derivatives; the AppImage runs on most distributions without installing.
 
 </details>
 
@@ -38,20 +37,16 @@ Checksums of every file: [SHA256SUMS.txt](https://github.com/tbounsiar/carapace/
 
 Compare the hash printed by the command with the line for the same file in `SHA256SUMS.txt`.
 
-Windows (Command Prompt or PowerShell):
-
-```
-certutil -hashfile carapace-windows-x64-setup.exe SHA256
-```
+Windows (PowerShell):
 
 ```powershell
-Get-FileHash carapace-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash carapace-windows-x64.exe -Algorithm SHA256
 ```
 
 macOS:
 
 ```
-shasum -a 256 carapace-macos-arm64.dmg
+shasum -a 256 carapace-macos-arm64
 ```
 
 Linux, with `SHA256SUMS.txt` in the same folder as the download (checks every listed file that is present):
@@ -64,21 +59,17 @@ sha256sum -c --ignore-missing SHA256SUMS.txt
 
 ## Install
 
-The builds are not code-signed, so each operating system warns on first launch. Step-by-step instructions and troubleshooting are in [docs/installation.md](docs/installation.md).
+The builds are not code-signed, so each operating system warns on first launch. More help is in [docs/installation.md](docs/installation.md).
 
-- **Windows**: run the installer. If SmartScreen shows "Windows protected your PC", choose **More info**, then **Run anyway**. Carapace is then in the Start menu.
-- **macOS**: open the `.dmg` and drag Carapace to Applications. The app is only ad-hoc signed, so Gatekeeper blocks the first launch. Open System Settings > Privacy & Security, scroll to the message about Carapace and choose **Open Anyway**. From a terminal you can instead run `xattr -dr com.apple.quarantine /Applications/Carapace.app`.
-- **Linux**:
-  - AppImage: `chmod +x carapace-linux-x64.AppImage`, then run it. It needs FUSE 2 (`libfuse2`, or `libfuse2t64` on Ubuntu 24.04 and later).
-  - Debian, Ubuntu: `sudo apt install ./carapace-linux-x64.deb`
-  - Fedora, RHEL: `sudo dnf install ./carapace-linux-x64.rpm`
-
-  Passwords and passphrases are stored through the Secret Service API, so a provider such as GNOME Keyring or KWallet must be running.
+- **Windows**: put `carapace-windows-x64.exe` in a folder of your choice and run it. If SmartScreen shows "Windows protected your PC", choose **More info**, then **Run anyway**. Updates replace the file in place, so the folder must be writable by you.
+- **macOS**: run `chmod +x carapace-macos-arm64` then `xattr -d com.apple.quarantine carapace-macos-arm64`, and start it from a terminal. Updates on macOS open the release page instead of installing.
+- **Linux**: `chmod +x carapace-linux-x64`, then run it. Passwords and passphrases are stored through the Secret Service API, so a provider such as GNOME Keyring or KWallet must be running.
 
 ## Features
 
-- **Home and projects.** Hosts live at Home or in a project, grouped in nested collections. Move them by drag and drop or with **Move to…**, with undo. Each scope has a dashboard with search and a connected-only filter.
-- **Hosts as templates.** Any host field (hostname, port, username, key path) can use `${var}`. Variables are global or per project; a project variable wins over a global one. Passwords and passphrases come from secret variables or are asked when connecting. See [Variables](docs/variables.md).
+- **Home and projects.** Hosts live at Home or in a project, grouped in nested collections. Move them by drag and drop or with **Move to…**. Each scope has a dashboard with search and a connected-only filter.
+- **Hosts as templates.** Any host field (hostname, port, username, key path) can use `${var}`. Variables are global, per project or per environment of a project (Dev, Staging, Prod...); the active environment wins over the project, which wins over global variables. Passwords and passphrases come from secret variables or are asked when connecting. See [Variables](docs/variables.md).
+- **HTTP requests.** Save requests next to your hosts and send them with the same variables and environments. Secrets come from secret variables and are masked in the response. See [HTTP requests](docs/http-requests.md).
 - **Test connection** from the host dialog before saving.
 - **Host key verification.** Unknown host keys are shown to you with their fingerprint for an explicit decision. A changed key blocks the connection and is never accepted silently.
 - **Secrets in the OS keychain.** Passwords and key passphrases are stored in the system keychain and never sent back to the interface.
@@ -97,6 +88,7 @@ The builds are not code-signed, so each operating system warns on first launch. 
 - [Installation](docs/installation.md)
 - [Getting started](docs/getting-started.md): Home, projects, collections, hosts, first connection
 - [Variables](docs/variables.md)
+- [HTTP requests](docs/http-requests.md)
 - [SSH keys](docs/ssh-keys.md)
 - [Terminal](docs/terminal.md)
 - [Files and transfers](docs/file-transfer.md)
@@ -121,7 +113,7 @@ Your hosts, credentials and files stay on your machine. Carapace sends anonymous
 
 Carapace stores its data in `$CARAPACE_HOME`, `~/.carapace` by default (`%USERPROFILE%\.carapace` on Windows). The variable must be an absolute path or start with `~/`.
 
-- `data.json`: projects, collections, hosts, variables and key paths. No secrets.
+- `data.json`: projects, collections, hosts, requests, variables and key paths. No secrets.
 - `settings.toml`: app settings (theme, language, key type, terminal font size, external editor, usage data choices).
 - `known_hosts`: the host keys you accepted. Carapace also reads `~/.ssh/known_hosts` but never writes to it.
 - `keys/`: private keys generated by Carapace, with their `.pub` files. Imported keys stay where they are; Carapace only records their path.
@@ -131,40 +123,36 @@ Passwords and passphrases are in the OS keychain under the service `org.tbounsia
 
 ## Build from source
 
-Prerequisites on every OS: Node 26, Rust (stable) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system.
+Carapace is a native Rust app built on [GPUI](https://gpui.rs) and GPUI Kit. `rust-toolchain.toml` pins Rust 1.100.1; rustup installs it on the first build.
 
-- **Windows**: Microsoft C++ Build Tools and WebView2 (preinstalled on Windows 11).
+- **Windows**: Microsoft C++ Build Tools.
 - **macOS**: Xcode Command Line Tools (`xcode-select --install`).
 - **Linux** (Debian, Ubuntu):
 
   ```
-  sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libdbus-1-dev
+  sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libvulkan-dev libdbus-1-dev libssl-dev
   ```
 
 Then:
 
 ```
-npm ci
-npm run tauri dev      # run the app in development
-npm run tauri build    # build the app and its installers
+cargo run -p carapace-app             # run the app in development
+cargo build -p carapace-app --release # build target/release/carapace-gpui
 ```
-
-Bundles are written under `src-tauri/target/release/bundle/`: `nsis/` and `msi/` on Windows, `dmg/` and `macos/` on macOS, `appimage/`, `deb/` and `rpm/` on Linux.
 
 ## Development
 
 ```
-npx ng test --watch=false                   # frontend tests
-npm run lint                                # frontend lint
-npx prettier --check src                    # formatting
-
-cd src-tauri
-cargo test
-cargo clippy --all-targets -- -D warnings
-cargo fmt --check
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all --check
 ```
 
-CI runs the Rust checks on Windows, macOS and Linux. End-to-end tests run against a disposable OpenSSH server in Docker; see [e2e/README.md](e2e/README.md). The end-to-end UI tests run on Windows only.
+Layout: `crates/core` holds SSH, SFTP, transfers, keys, secrets, configuration and HTTP, with no UI. `crates/app` is the GPUI app; its translations are in `crates/app/i18n/<lang>/`.
+
+The app can be driven from a script for end-to-end checks: build it with `cargo build -p carapace-app --features driver`, set `CARAPACE_HOME` to a scratch folder and `GPUI_KIT_DRIVER=stdin`, then send commands such as `click label:"Connect"` or `find role:button` on standard input; each answer is a JSON line. A disposable OpenSSH server for these checks runs in Docker; see [e2e/README.md](e2e/README.md).
+
+CI runs the checks on Windows, macOS and Linux.
 
 ## Known limitations
 
@@ -177,7 +165,7 @@ CI runs the Rust checks on Windows, macOS and Linux. End-to-end tests run agains
 - Interrupted transfers can leave hidden `.carapace-part` files behind; they are not cleaned up automatically.
 - The host dialog cannot reference a secret variable that does not exist yet; create it in the variables editor first.
 - RSA key signing relies on a crate with a known advisory (RUSTSEC-2023-0071) that has no upstream fix. Prefer Ed25519.
-- Windows, macOS and Linux are supported. The end-to-end UI tests run on Windows only, so macOS and Linux get less testing of the full app.
+- Windows, macOS and Linux are supported. Scripted end-to-end checks have been run on Windows only.
 
 ## Contributing
 

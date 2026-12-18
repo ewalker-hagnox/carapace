@@ -4,19 +4,20 @@
 
 ### Windows says "Windows protected your PC"
 
-The installers are not code-signed, so SmartScreen does not know them. Choose **More info**, then **Run anyway**. Check the download against `SHA256SUMS.txt` first if you want to be sure it is the published file; see [Verify a download](../README.md#download).
+The program is not code-signed, so SmartScreen does not know them. Choose **More info**, then **Run anyway**. Check the download against `SHA256SUMS.txt` first if you want to be sure it is the published file; see [Verify a download](../README.md#download).
 
 ### macOS says Carapace cannot be opened, or is damaged
 
-The app is ad-hoc signed, not notarized by Apple, so Gatekeeper blocks it. Open System Settings > Privacy & Security and choose **Open Anyway** next to the Carapace message, or run:
+The program is not signed or notarized by Apple, so Gatekeeper blocks it. Remove the quarantine flag and make it executable:
 
 ```
-xattr -dr com.apple.quarantine /Applications/Carapace.app
+xattr -d com.apple.quarantine carapace-macos-arm64
+chmod +x carapace-macos-arm64
 ```
 
-### The AppImage does not start
+### Carapace does not start on Linux
 
-Make it executable (`chmod +x carapace-linux-x64.AppImage`) and install FUSE 2: `libfuse2`, or `libfuse2t64` on Ubuntu 24.04 and later. See [Installation](installation.md#appimage).
+Make it executable (`chmod +x carapace-linux-x64`). If it reports a missing library, install the desktop libraries listed in [Installation](installation.md#linux).
 
 ## Connecting
 
@@ -30,7 +31,7 @@ Ask the server administrator for the new fingerprint, or read it on the server:
 for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
 ```
 
-If it matches the **Presented** fingerprint, choose **Replace stored key** and connect again. If the old key came from your `~/.ssh/known_hosts`, Carapace stores the new key in its own file and leaves yours unchanged; update yours with `ssh-keygen -R <host>` if you also use `ssh`.
+If it matches the **Presented** fingerprint, choose **Replace stored key**: Carapace stores the new key and connects. If the old key came from your `~/.ssh/known_hosts`, Carapace stores the new key in its own file and leaves yours unchanged; update yours with `ssh-keygen -R <host>` if you also use `ssh`.
 
 ### "Missing variables: …"
 
@@ -85,7 +86,7 @@ In the data folder: `~/.carapace` by default, `%USERPROFILE%\.carapace` on Windo
 | Path | Content |
 | - | - |
 | `data.json` | Projects, collections, hosts, variables (secret ones without value), registered key paths |
-| `settings.toml` | App settings: theme, language, default key type, terminal font size, last key folder, external editor, usage data choices |
+| `settings.toml` | App settings: theme, language, default key type, terminal font size, last key folder, external editor, usage data choices, sidebar filter |
 | `known_hosts` | Host keys you accepted in Carapace |
 | `keys/` | Keys generated in the default folder |
 | `edit/` | Copies of files open in an external editor |
@@ -106,7 +107,7 @@ CARAPACE_HOME=~/work-carapace /Applications/Carapace.app/Contents/MacOS/Carapace
 Linux:
 
 ```
-CARAPACE_HOME=~/work-carapace ./carapace-linux-x64.AppImage
+CARAPACE_HOME=~/work-carapace ./carapace-linux-x64
 ```
 
 Windows (PowerShell), for the current user:

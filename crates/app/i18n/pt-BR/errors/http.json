@@ -1,0 +1,37 @@
+{
+  "missingVariables": "{count, plural, one {variável não definida em {env}: {names}} other {variáveis não definidas em {env}: {names}}}",
+  "missingVariablesNone": "{count, plural, one {variável não definida: {names}} other {variáveis não definidas: {names}}}",
+  "secretNotSet": "o segredo {name} não tem valor em {env} neste computador",
+  "secretNotSetNone": "o segredo {name} não tem valor neste computador",
+  "invalidUrl": "a URL não é válida após resolver suas variáveis",
+  "invalidScheme": "a URL deve usar http ou https",
+  "secretInUrl": "{count, plural, one {o segredo {names} está na URL} other {os segredos {names} estão na URL}}; use um cabeçalho ou um parâmetro de consulta",
+  "network": {
+    "dns": "Não foi possível resolver o nome {host}.",
+    "refused": "{host} recusou a conexão.",
+    "reset": "A conexão com {host} foi redefinida.",
+    "unreachable": "{host} está inacessível.",
+    "other": "A conexão com {host} falhou."
+  },
+  "tls": {
+    "untrusted": "o certificado de {host} não é confiável",
+    "expired": "o certificado de {host} expirou",
+    "nameMismatch": "o certificado de {host} é para outro nome",
+    "version": "o servidor não suporta uma versão segura do TLS",
+    "other": "a conexão segura com {host} falhou"
+  },
+  "timeout": "sem resposta em {seconds} s",
+  "tooManyRedirects": "redirecionamentos demais",
+  "protocol": "não foi possível ler a resposta",
+  "cancelled": "a requisição foi cancelada",
+  "responseGone": "a resposta não está mais disponível; envie a requisição novamente",
+  "environmentInHome": "requisições em Início não têm ambiente",
+  "headerName": "o cabeçalho {row} tem um nome inválido",
+  "headerReserved": "{name} é definido automaticamente",
+  "headerValue": "o valor de {name} não é um valor de cabeçalho válido",
+  "sendRunning": "esta requisição já está sendo enviada",
+  "unresolved": "não foi possível preparar a requisição",
+  "urlHost": "a URL não tem host",
+  "urlUserinfo": "coloque as credenciais em Autenticação, não na URL",
+  "tooManySends": "há requisições demais sendo enviadas; aguarde uma terminar"
+}

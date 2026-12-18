@@ -1,0 +1,372 @@
+//! UI text. Every string goes through [`t`] or [`tf`] with its key from the shared translation
+//! files (`i18n/<lang>/<area>.json`) and its English text, used when the key is missing.
+//! Messages use the ICU subset the frontend uses: `{name}`, `{n, plural, ...}` with `#`, and
+//! `{name, select, ...}`.
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+use carapace_core::config::Language;
+use carapace_core::error::CommandError;
+use carapace_core::native_text::{self, Lang};
+use gpui_kit::{App, SharedString};
+
+use crate::backend::BackendExt;
+
+static FILES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/translations.rs"));
+
+const LANGS: [(Lang, &str); 6] = [
+    (Lang::En, "en"),
+    (Lang::Fr, "fr"),
+    (Lang::De, "de"),
+    (Lang::Es, "es"),
+    (Lang::PtBr, "pt-BR"),
+    (Lang::ZhCn, "zh-CN"),
+];
+
+static CURRENT: AtomicU8 = AtomicU8::new(0);
+static CATALOGS: [OnceLock<HashMap<String, String>>; 6] = [const { OnceLock::new() }; 6];
+
+/// Reads the `language` setting. Call [`set_language`] when it changes, then refresh the windows.
+pub fn init(cx: &App) {
+    let language = cx
+        .backend()
+        .store
+        .settings()
+        .ok()
+        .and_then(|s| s.language)
+        .unwrap_or_default();
+    set_language(language);
+}
+
+pub fn set_language(language: Language) {
+    native_text::remember(Some(language));
+    let lang = native_text::resolve(language, sys_locale::get_locale().as_deref());
+    let index = LANGS.iter().position(|(l, _)| *l == lang).unwrap_or(0);
+    CURRENT.store(index as u8, Ordering::Relaxed);
+}
+
+fn current() -> usize {
+    usize::from(CURRENT.load(Ordering::Relaxed))
+}
+
+fn catalog(index: usize) -> &'static HashMap<String, String> {
+    CATALOGS[index].get_or_init(|| {
+        let code = LANGS[index].1;
+        let mut map = HashMap::new();
+        for (lang, area, json) in FILES {
+            if *lang != code {
+                continue;
+            }
+            match serde_json::from_str::<serde_json::Value>(json) {
+                Ok(value) => flatten(area, &value, &mut map),
+                Err(e) => log::warn!("translations {code}/{area}: {e}"),
+            }
+        }
+        map
+    })
+}
+
+fn flatten(prefix: &str, value: &serde_json::Value, out: &mut HashMap<String, String>) {
+    match value {
+        serde_json::Value::Object(fields) => {
+            for (name, value) in fields {
+                flatten(&format!("{prefix}.{name}"), value, out);
+            }
+        }
+        serde_json::Value::String(text) => {
+            out.insert(prefix.to_owned(), text.clone());
+        }
+        _ => {}
+    }
+}
+
+fn lookup(key: &str) -> Option<&'static str> {
+    catalog(current()).get(key).map(String::as_str)
+}
+
+pub fn t(key: &'static str, english: &'static str) -> SharedString {
+    match lookup(key) {
+        Some(text) if !text.contains(['{', '#']) => SharedString::new_static(text),
+        Some(text) => format(text, &[], lang_of(current())).into(),
+        None => SharedString::new_static(english),
+    }
+}
+
+/// [`t`] with `args` for the message's placeholders (`{name}`, plural counts, select values).
+pub fn tf(key: &'static str, english: &'static str, args: &[(&str, &str)]) -> SharedString {
+    let text = lookup(key).unwrap_or(english);
+    format(text, args, lang_of(current())).into()
+}
+
+/// The text of a backend error in the current language: its key and params when the
+/// translation exists, else the English message it carries.
+pub fn error_text(error: &CommandError) -> SharedString {
+    let Some(text) = error.key.and_then(lookup) else {
+        return error.message.clone().into();
+    };
+    let params: Vec<(String, String)> = error
+        .params
+        .iter()
+        .map(|(name, value)| {
+            let value = match value {
+                serde_json::Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            (name.clone(), value)
+        })
+        .collect();
+    let args: Vec<(&str, &str)> = params
+        .iter()
+        .map(|(n, v)| (n.as_str(), v.as_str()))
+        .collect();
+    format(text, &args, lang_of(current())).into()
+}
+
+fn lang_of(index: usize) -> Lang {
+    LANGS[index].0
+}
+
+/// The CLDR plural category for `n` (the translations only use `one` and `other`).
+fn plural_category(lang: Lang, n: f64) -> &'static str {
+    let one = match lang {
+        Lang::En | Lang::De | Lang::Es => n == 1.0,
+        Lang::Fr | Lang::PtBr => n.trunc() == 0.0 || n.trunc() == 1.0,
+        Lang::ZhCn => false,
+    };
+    if one { "one" } else { "other" }
+}
+
+fn format(text: &str, args: &[(&str, &str)], lang: Lang) -> String {
+    let mut out = String::new();
+    render(text, args, lang, None, &mut out);
+    out
+}
+
+fn arg<'a>(args: &[(&str, &'a str)], name: &str) -> Option<&'a str> {
+    args.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)
+}
+
+/// Writes `text` with its placeholders filled. `count`: what `#` stands for inside a plural
+/// branch.
+fn render(text: &str, args: &[(&str, &str)], lang: Lang, count: Option<&str>, out: &mut String) {
+    let mut rest = text;
+    while let Some(start) = rest.find(['{', '#']) {
+        out.push_str(&rest[..start]);
+        if rest[start..].starts_with('#') {
+            out.push_str(count.unwrap_or("#"));
+            rest = &rest[start + 1..];
+            continue;
+        }
+        let Some(len) = group_len(&rest[start..]) else {
+            out.push_str(&rest[start..]);
+            return;
+        };
+        placeholder(&rest[start + 1..start + len - 1], args, lang, count, out);
+        rest = &rest[start + len..];
+    }
+    out.push_str(rest);
+}
+
+/// The length of the `{...}` group `s` starts with, braces included.
+fn group_len(s: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, c) in s.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn placeholder(
+    inner: &str,
+    args: &[(&str, &str)],
+    lang: Lang,
+    count: Option<&str>,
+    out: &mut String,
+) {
+    let mut parts = inner.splitn(3, ',');
+    let name = parts.next().unwrap_or_default().trim();
+    let value = arg(args, name);
+    let (Some(kind), Some(branches)) = (parts.next(), parts.next()) else {
+        match value {
+            Some(v) => out.push_str(v),
+            None => {
+                out.push('{');
+                out.push_str(inner);
+                out.push('}');
+            }
+        }
+        return;
+    };
+    let branches = parse_branches(branches);
+    let value = value.unwrap_or_default().trim();
+    let chosen = if kind.trim() == "plural" {
+        let n: f64 = value.parse().unwrap_or(0.0);
+        branch(&branches, &format!("={value}"))
+            .or_else(|| branch(&branches, plural_category(lang, n)))
+            .or_else(|| branch(&branches, "other"))
+            .map(|b| (b, Some(value)))
+    } else {
+        branch(&branches, value)
+            .or_else(|| branch(&branches, "other"))
+            .map(|b| (b, count))
+    };
+    if let Some((body, count)) = chosen {
+        render(body, args, lang, count, out);
+    }
+}
+
+fn branch<'a>(branches: &[(&str, &'a str)], name: &str) -> Option<&'a str> {
+    branches.iter().find(|(n, _)| *n == name).map(|(_, b)| *b)
+}
+
+/// `one {# host} other {# hosts}` -> `[("one", "# host"), ("other", "# hosts")]`.
+fn parse_branches(s: &str) -> Vec<(&str, &str)> {
+    let mut out = Vec::new();
+    let mut rest = s;
+    while let Some(open) = rest.find('{') {
+        let name = rest[..open].trim();
+        let Some(len) = group_len(&rest[open..]) else {
+            break;
+        };
+        out.push((name, &rest[open + 1..open + len - 1]));
+        rest = &rest[open + len..];
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fills_named_placeholders() {
+        assert_eq!(
+            format(
+                "Open {name} on {host}",
+                &[("name", "a"), ("host", "b")],
+                Lang::En
+            ),
+            "Open a on b"
+        );
+        assert_eq!(format("{missing} x", &[], Lang::En), "{missing} x");
+        assert_eq!(format("unclosed {x", &[], Lang::En), "unclosed {x");
+    }
+
+    #[test]
+    fn plural_follows_the_language_rules() {
+        let text = "{count, plural, one {# host} other {# hosts}}";
+        assert_eq!(format(text, &[("count", "1")], Lang::En), "1 host");
+        assert_eq!(format(text, &[("count", "0")], Lang::En), "0 hosts");
+        assert_eq!(format(text, &[("count", "0")], Lang::Fr), "0 host");
+        assert_eq!(format(text, &[("count", "1")], Lang::ZhCn), "1 hosts");
+        let exact = "{n, plural, =0 {none} one {one} other {#}}";
+        assert_eq!(format(exact, &[("n", "0")], Lang::En), "none");
+        assert_eq!(format(exact, &[("n", "7")], Lang::En), "7");
+    }
+
+    #[test]
+    fn select_and_nested_plural() {
+        let text =
+            "{kind, select, host {{count, plural, one {# host} other {# hosts}}} other {items}}";
+        assert_eq!(
+            format(text, &[("kind", "host"), ("count", "2")], Lang::En),
+            "2 hosts"
+        );
+        assert_eq!(format(text, &[("kind", "x")], Lang::En), "items");
+    }
+
+    #[test]
+    fn every_language_has_the_english_keys() {
+        let en = catalog(0);
+        assert!(en.contains_key("sidebar.filter"));
+        assert!(en.keys().any(|k| k.starts_with("errors.ssh.")));
+        for (index, (_, code)) in LANGS.iter().enumerate().skip(1) {
+            let other = catalog(index);
+            let missing: Vec<_> = en.keys().filter(|k| !other.contains_key(*k)).collect();
+            assert!(missing.is_empty(), "{code}: {missing:?}");
+        }
+    }
+
+    #[test]
+    fn errors_without_a_translation_keep_their_message() {
+        let mut error = CommandError::new("x", "fallback");
+        assert_eq!(error_text(&error), "fallback");
+        error.key = Some("does.not.exist");
+        assert_eq!(error_text(&error), "fallback");
+    }
+
+    /// A key that exists in the English file must be called with that English text, so the
+    /// fallback and the translations never drift apart.
+    #[test]
+    fn call_sites_match_the_english_file() {
+        let en = catalog(0);
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut stack = vec![root];
+        let mut wrong = Vec::new();
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                let source = std::fs::read_to_string(&path).unwrap();
+                for (key, english) in call_sites(&source) {
+                    if en.get(key).is_some_and(|text| *text != english) {
+                        wrong.push(format!("{}: {key}", path.display()));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// `(key, english)` of every `t("key", "english"` and `tf("key", "english"` in `source`.
+    fn call_sites(source: &str) -> Vec<(&str, String)> {
+        let mut out = Vec::new();
+        for (at, _) in source.match_indices("t(\"") {
+            let rest = &source[at + 3..];
+            let Some(end) = rest.find('"') else { continue };
+            let key = &rest[..end];
+            let after = rest[end + 1..].trim_start();
+            let Some(after) = after.strip_prefix(',') else {
+                continue;
+            };
+            let Some(after) = after.trim_start().strip_prefix('"') else {
+                continue;
+            };
+            let Ok(english) = serde_json::from_str::<String>(&format!("\"{}\"", literal(after)))
+            else {
+                continue;
+            };
+            if key.contains('.') {
+                out.push((key, english));
+            }
+        }
+        out
+    }
+
+    /// The body of the string literal `s` starts inside (up to its closing quote).
+    fn literal(s: &str) -> &str {
+        let mut escaped = false;
+        for (i, c) in s.char_indices() {
+            match c {
+                '\\' if !escaped => escaped = true,
+                '"' if !escaped => return &s[..i],
+                _ => escaped = false,
+            }
+        }
+        s
+    }
+}

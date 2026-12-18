@@ -1,0 +1,41 @@
+{
+  "filter": "Filter",
+  "filterLabel": "Filter hosts and requests",
+  "new": "New",
+  "newHost": "New host",
+  "newCollection": "New collection",
+  "newProject": "New project",
+  "loadError": "Hosts could not be loaded",
+  "retry": "Try again",
+  "empty": {
+    "home": "Nothing here yet. Use + for a host, a request, a collection or a project.",
+    "project": "Nothing here yet. Use + to add a host, a request or a collection."
+  },
+  "noMatch": "Nothing matches",
+  "query": "“{query}”",
+  "clearFilter": "Clear filter",
+  "projects": "Projects",
+  "open": "Open",
+  "openProject": "Open {name}",
+  "openConnections": "{count, plural, one {# open connection} other {# open connections}}",
+  "addHost": "Add host",
+  "connect": "Connect",
+  "disconnect": "Disconnect",
+  "connectHost": "Connect {name}",
+  "disconnectHost": "Disconnect {name}",
+  "actions": "Actions",
+  "actionsFor": "Actions for {name}",
+  "menu": {
+    "move": "Move to…",
+    "openProject": "Open project",
+    "variables": "Project variables",
+    "newHostHere": "New host here",
+    "newCollectionHere": "New collection here",
+    "newTerminal": "New terminal",
+    "openFiles": "Browse files"
+  },
+  "connectionsFailed": "Connections not loaded",
+  "hostsFailed": "Hosts not loaded",
+  "requests": "Requests",
+  "noRequests": "No requests yet"
+}

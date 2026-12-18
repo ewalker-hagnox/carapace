@@ -1,5 +1,65 @@
 # Changelog
 
+## 0.4.0 (2026-12-18)
+
+### Features
+
+- Environments per project, such as Dev, Staging and Prod. Each one holds its own values for the project's variables, plain or secret. Pick the active environment next to the project selector; it overrides project and global variables for every host of the project. Switching never disconnects anything: a connection keeps the environment it was opened with, and the same host can be open in Dev and Prod at once. Tabs, cards and breadcrumbs show the environment, production in red with a shield. The project's **Variables** tab edits each environment and has an **Overview** that shows what every environment resolves to and which values are missing.
+- Export and import include environments. Secret values are never exported.
+- HTTP requests, saved at Home, in a project or in a collection next to the hosts. A request has a method, URL, query parameters, headers, a body (text, JSON, form or multipart text parts) and Basic or Bearer authentication, and opens as a workspace tab. It uses the variables of its scope and the active environment; secrets come from secret variables only, are refused in the URL host and path, and are masked as `••••••` in the response and in what was sent. Ctrl+Enter sends, Ctrl+S saves. Responses show the body (JSON formatted), headers and the request as sent, and stay in memory. Certificates are verified against the system trust store, with no bypass. See [HTTP requests](docs/http-requests.md).
+- Export files use data format version 2, which older versions cannot import. Files in version 1 still import.
+
+### Changes
+
+- Carapace is now a native app built on GPUI, with no web view. Each release is a single program per system (`carapace-windows-x64.exe`, `carapace-macos-arm64`, `carapace-linux-x64`...) instead of installers and packages. Data, settings, `known_hosts` and keychain entries are the same, so an existing `~/.carapace` keeps working.
+- Updates replace the program in place on Windows and Linux after checking its signature. On macOS, and when the program's folder is not writable, the update notice opens the release page. Versions 0.3.0 and earlier cannot update to this one automatically, and their update check may report an error: download it once by hand.
+- The Home dashboard shows hosts and requests as cards grouped by collection, with a search over both and an All, Hosts, Requests or Connected filter. It has **New host**, **New request** and **New collection**, also when Home is empty.
+- A project's **Requests** tab groups its requests by collection, like the **Hosts** tab.
+- Each collection has a page, opened from the sidebar or a dashboard heading: its path, everything under it, search, filter, add buttons and its actions.
+- **Move to…** is in the right-click menu of every sidebar row, requests included, and opens a dialog listing the destinations. Moving a request or a collection to another scope asks first and says how many hosts and requests change variables.
+- **New request** asks for the request's location as well as its name. An open request shows its scope and collection above the URL, and follows its request when it moves to another project.
+- Saved passwords are kept per host and per environment.
+- `data.json` is now version 5. Files from earlier versions are read and rewritten on the next save. Writes and exports larger than 8 MB are refused.
+- Host rows in the sidebar show a server icon, with the connection dot after the name.
+- Hosts, requests and collections move by drag and drop in the sidebar: onto a collection, or onto a top-level row for the top level. Moves have no undo.
+- The sidebar shows one tree per scope: a collection holds its hosts and its requests together. An **All** / **Hosts** / **Requests** switch above the tree shows only one kind, with the collections that hold it; empty collections always show. The choice is kept across restarts (`sidebar_filter` in `settings.toml`).
+
+### Fixes
+
+- The Windows build starts on a machine without the Visual C++ runtime: it no longer needs VCRUNTIME140.dll.
+- When the main window cannot open (for example, no usable graphics device), a message says why and the app quits, instead of running with no window.
+- Host cards show the address with variables resolved for the active environment, such as `deploy@web-1.dev.shop.example.com`, instead of `${domain}`.
+- The host editor shows what the address resolves to, or which variables are missing, under the address fields.
+- A production environment's tab in **Variables** showed only its warning icon, without its name.
+- In **Variables**, the **Value** heading lines up with the value fields.
+- A request stayed highlighted in the sidebar after its tab was closed.
+- A long warning on an SSH key ran into the **Actions** column instead of wrapping.
+- A host editor tab is titled "web-1 · Edit host" instead of "web-1 · web-1".
+- A long path in the file explorer keeps the current folder visible and cuts the start instead.
+- In **Edited files**, the file name is aligned left instead of centered.
+- The "File changed on the server" dialog says which button each warning is about, and warns that **Overwrite server** loses the server's changes.
+- The alert for a file changed on the server goes away once the conflict is resolved.
+- The app opens on the project that was open when it closed, or Home if that project was deleted.
+- Text on green, red, amber and blue badges and buttons stays readable in both themes.
+- A host card shows its full address on hover when the card cuts it.
+- The thin line at the left of Settings is gone.
+- Screen readers can select a row in the file explorer; Enter opens it.
+- A checkbox's focus outline fits the checkbox and its label instead of the whole dialog width.
+- Closing a request tab with unsaved changes asks first (Save, Don't save, Cancel), and quitting lists unsaved requests with unsaved files.
+- On macOS, closing the window quits the app instead of leaving it running without a window.
+- Update notices and save errors show even when Carapace is not the active window.
+- Closing Settings returns to the tab that was open, even if tabs were opened or closed meanwhile.
+- A terminal tab closed while its shell was opening no longer leaves that shell open on the server.
+- A file conflict raised while no window could show it is kept until one can.
+
+### Security
+
+- The updater checks that a package was signed for this platform as well as for this version, so a signed binary for another system cannot be installed over the running one.
+- If an update cannot put the old program back after a failed swap, the downloaded copy is kept next to it instead of being deleted.
+- The variables editor no longer reads every secret value when it opens: a value is read from the keychain only when you press its eye, and cleared from the field when you hide it again unchanged.
+- A private key path on a network share, or reached through a link to one, is refused, so connecting never sends your Windows credentials to that host.
+- Responses kept for **Save body** stay under 128 MB in total; the oldest are dropped first.
+
 ## 0.3.0 (2026-11-22)
 
 ### Features

@@ -34,11 +34,11 @@ Choose **Import key** to register a key you already have, for example `~/.ssh/id
 - Ed25519 and RSA keys of at least 2048 bits are supported.
 - **Passphrase (optional)** is only needed to remember the passphrase of an encrypted key. A wrong passphrase is refused.
 
-The host dialog also offers **Register this key** when a host uses a key path that is not in the list.
+The host editor also offers **Register this key** when a host uses a key path that is not in the list.
 
 ## Use a key for a host
 
-In the host dialog, choose **Private key file** and either type the path or use the key button to pick a registered key. When connecting, Carapace reads the file and, if it is encrypted, uses in order: a passphrase you type, the host's secret variable, the passphrase saved for that host, the passphrase remembered for the registered key, or asks.
+In the host editor, choose **Private key file** and either type the path or use the key button to pick a registered key. When connecting, Carapace reads the file and, if it is encrypted, uses in order: a passphrase you type, the host's secret variable, the passphrase saved for that host, the passphrase remembered for the registered key, or asks.
 
 ## Deploy a public key
 

@@ -1,0 +1,269 @@
+//! Sending a request draft in the scope of its saved request: resolution, secrets read from the
+//! keychain, the send itself and what the interface does with a kept response.
+
+use std::path::{Path, PathBuf};
+
+use super::{Busy, EnvironmentRef, HttpResult, HttpState, MAX_SENDS, SecretValues};
+use crate::config::model::RequestDefinition;
+use crate::config::{ConfigError, ConfigFile, ConfigStore, Environment, Project};
+use crate::error::CommandError;
+use crate::fsutil;
+use crate::resolve::{required, var_key};
+use crate::secrets::SecretStore;
+use crate::text::Localized;
+use crate::vars::{Layers, RequestResolveError, ResolvedRequest, resolve_request};
+
+type Res<T> = Result<T, CommandError>;
+
+fn invalid(t: crate::text::Text) -> CommandError {
+    CommandError::new("invalid_input", t)
+}
+
+/// The environment of a send: one of the request's project, never another's; a Home request
+/// has none.
+fn environment_of<'a>(
+    project: Option<&'a Project>,
+    environment_id: Option<&str>,
+) -> Res<Option<&'a Environment>> {
+    let Some(id) = environment_id else {
+        return Ok(None);
+    };
+    required("environmentId", id)?;
+    let Some(project) = project else {
+        return Err(invalid(crate::text!(
+            "errors.http.environmentInHome",
+            "requests in Home have no environments"
+        )));
+    };
+    project
+        .environment(id)
+        .map(Some)
+        .ok_or_else(|| ConfigError::NotFound("environment").into())
+}
+
+fn resolve_error(e: RequestResolveError, environment: Option<&Environment>) -> CommandError {
+    match (&e, environment) {
+        (RequestResolveError::Missing(names), Some(env)) => CommandError::new(
+            "missing_variables",
+            crate::text!(
+                "errors.http.missingVariables",
+                "missing variables in {env}: {names}",
+                count = names.len(),
+                names = names.join(", "),
+                env = env.name.as_str()
+            ),
+        ),
+        (RequestResolveError::Missing(_), None) => CommandError::new("missing_variables", e.text()),
+        (RequestResolveError::SecretInUrl(_), _) => CommandError::new("secret_in_url", e.text()),
+        (RequestResolveError::Invalid(_), _) => invalid(e.text()),
+    }
+}
+
+fn secret_not_set(name: &str, environment: Option<&Environment>) -> CommandError {
+    let text = match environment {
+        Some(env) => crate::text!(
+            "errors.http.secretNotSet",
+            "the secret variable {name} has no value in {env}",
+            name = name,
+            env = env.name.as_str()
+        ),
+        None => crate::text!(
+            "errors.http.secretNotSetNone",
+            "the secret variable {name} has no value",
+            name = name
+        ),
+    };
+    CommandError::new("secret_not_set", text)
+}
+
+pub struct Ready {
+    pub request: ResolvedRequest,
+    pub secrets: SecretValues,
+    pub environment: Option<EnvironmentRef>,
+}
+
+/// Resolves the draft in the scope of the saved request `request_id`, with the secret values
+/// it sends read from the keychain. Fails before any network call.
+pub fn prepare(
+    config: &ConfigFile,
+    secrets: &SecretStore,
+    request_id: &str,
+    draft: &RequestDefinition,
+    environment_id: Option<&str>,
+) -> Res<Ready> {
+    crate::config::validate::request_definition(draft)?;
+    let saved = config
+        .request(request_id)
+        .ok_or(ConfigError::NotFound("request"))?;
+    let project = match saved.project_id.as_deref() {
+        Some(id) => Some(config.project(id).ok_or(ConfigError::NotFound("project"))?),
+        None => None,
+    };
+    let environment = environment_of(project, environment_id)?;
+    let request = resolve_request(draft, Layers::of(config, project, environment))
+        .map_err(|e| resolve_error(e, environment))?;
+    let mut values = SecretValues::default();
+    for r in request.secret_refs() {
+        let key = var_key(&r.level, &r.name)?;
+        let value = secrets
+            .get_var(&key)?
+            .ok_or_else(|| secret_not_set(&r.name, environment))?;
+        values.0.insert(r.clone(), value);
+    }
+    Ok(Ready {
+        request,
+        secrets: values,
+        environment: environment.map(|e| EnvironmentRef {
+            id: e.id.clone(),
+            name: e.name.clone(),
+            kind: e.kind,
+        }),
+    })
+}
+
+/// Sends the draft (saved or not) of `request_id`, resolved in its scope under
+/// `environment_id`. `send_id` is chosen by the caller, for [`cancel`].
+pub async fn send(
+    store: &ConfigStore,
+    secrets: &SecretStore,
+    http: &HttpState,
+    request_id: &str,
+    draft: &RequestDefinition,
+    environment_id: Option<&str>,
+    send_id: &str,
+) -> Res<HttpResult> {
+    required("requestId", request_id)?;
+    required("sendId", send_id)?;
+    let mut guard = http.sends.begin(send_id).map_err(|busy| {
+        CommandError::new(
+            "conflict",
+            match busy {
+                Busy::Running => crate::text!(
+                    "errors.http.sendRunning",
+                    "this request is already being sent"
+                ),
+                Busy::TooMany => crate::text!(
+                    "errors.http.tooManySends",
+                    "{max} requests are already being sent; wait for one to finish",
+                    max = MAX_SENDS
+                ),
+            },
+        )
+    })?;
+    let config = store.snapshot()?;
+    let ready = prepare(&config, secrets, request_id, draft, environment_id)?;
+    let mut result = super::run(
+        &http.client,
+        &ready.request,
+        &ready.secrets,
+        &http.responses,
+        &mut guard.cancelled,
+    )
+    .await?;
+    result.environment = ready.environment;
+    Ok(result)
+}
+
+/// Unknown or finished ids are ignored.
+pub fn cancel(http: &HttpState, send_id: &str) {
+    http.sends.cancel(send_id);
+}
+
+pub fn drop_response(http: &HttpState, response_id: &str) {
+    http.responses.drop_one(response_id);
+}
+
+/// The name a save dialog proposes for a kept body; `None` when it is gone.
+pub fn body_file_name(http: &HttpState, response_id: &str) -> Option<String> {
+    http.responses.get(response_id).map(|k| k.file_name.clone())
+}
+
+fn save_error(e: &std::io::Error) -> CommandError {
+    match e.kind() {
+        std::io::ErrorKind::PermissionDenied => CommandError::new(
+            "permission_denied",
+            crate::text!(
+                "errors.dataTransfer.folderReadOnly",
+                "Carapace cannot write to this folder. Choose another one."
+            ),
+        ),
+        _ => CommandError::new(
+            "io",
+            crate::text!(
+                "errors.dataTransfer.writeFailed",
+                "The file could not be written."
+            ),
+        ),
+    }
+}
+
+/// The folder and base name of a picked save path: on this computer, outside the app home,
+/// not a folder.
+fn save_target(path: PathBuf, home: &Path) -> Res<(PathBuf, String)> {
+    let path = fsutil::strip_verbatim(path);
+    if !fsutil::is_local_path(&path) || !fsutil::links_stay_local(&path) {
+        return Err(invalid(crate::text!(
+            "errors.dataTransfer.notLocal",
+            "Choose a file on this computer."
+        )));
+    }
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            invalid(crate::text!(
+                "errors.dataTransfer.nameNotUnicode",
+                "The file name is not valid Unicode."
+            ))
+        })?;
+    let dir = path
+        .parent()
+        .filter(|d| d.is_dir())
+        .ok_or_else(|| {
+            CommandError::new(
+                "not_found",
+                crate::text!(
+                    "errors.dataTransfer.folderMissing",
+                    "This folder does not exist."
+                ),
+            )
+        })?
+        .to_path_buf();
+    if crate::data_transfer::inside_home(&dir, home) {
+        return Err(invalid(crate::text!(
+            "errors.dataTransfer.insideHome",
+            "Choose a folder outside the Carapace data folder."
+        )));
+    }
+    if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
+        return Err(invalid(crate::text!(
+            "errors.dataTransfer.folderNamed",
+            "A folder has this name. Choose another file name."
+        )));
+    }
+    Ok((dir, name))
+}
+
+/// Writes the kept body as received and decoded, not masked, owner-only, to `path` the user
+/// picked. Returns the file's base name. Blocking.
+pub fn save_body(http: &HttpState, home: &Path, response_id: &str, path: PathBuf) -> Res<String> {
+    required("responseId", response_id)?;
+    let kept = http.responses.get(response_id).ok_or_else(|| {
+        CommandError::new(
+            "not_found",
+            crate::text!(
+                "errors.http.responseGone",
+                "the response is no longer available"
+            ),
+        )
+    })?;
+    let (dir, name) = save_target(path, home)?;
+    fsutil::write_replace(&dir, &name, &kept.bytes).map_err(|e| save_error(&e))?;
+    Ok(name)
+}
+
+#[cfg(test)]
+#[path = "send_tests.rs"]
+mod tests;

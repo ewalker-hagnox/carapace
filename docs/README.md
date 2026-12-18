@@ -7,6 +7,7 @@ User guide for Carapace, the SSH and SFTP client. Downloads are in the [main REA
 | [Installation](installation.md) | Installing on Windows, macOS and Linux, first-launch warnings, keychain on Linux, updating, removing data |
 | [Getting started](getting-started.md) | Home, projects and collections, adding a host, first connection, the host key prompt |
 | [Variables](variables.md) | Global and project variables, `${var}` templates, secret variables, missing variables |
+| [HTTP requests](http-requests.md) | Saved HTTP requests, variables and environments in requests, secrets, responses, certificates |
 | [SSH keys](ssh-keys.md) | Generating, importing and deploying keys, passphrases, SSH agent |
 | [Terminal](terminal.md) | Terminal tabs, shortcuts, ended sessions |
 | [Files and transfers](file-transfer.md) | Dual-pane explorer, transfer queue, conflicts, built-in editor |

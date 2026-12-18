@@ -1,0 +1,78 @@
+//! The registered keys as the screens show them, read from the core with their keychain and
+//! file state. Reloaded after every key action.
+
+use carapace_core::error::CommandError;
+use carapace_core::key_edit::{self, KeyView};
+use gpui_kit::{App, AppContext as _, Context, Entity, Global};
+
+use crate::backend::BackendExt;
+
+pub struct KeyStore {
+    pub keys: Vec<KeyView>,
+    /// Set when the last load failed, so an empty list is not shown as "no keys".
+    pub error: Option<CommandError>,
+    pub loading: bool,
+    pub loaded: bool,
+}
+
+struct GlobalKeys(Entity<KeyStore>);
+
+impl Global for GlobalKeys {}
+
+impl KeyStore {
+    /// The store, created and loaded on first use.
+    pub fn global(cx: &mut App) -> Entity<KeyStore> {
+        if let Some(g) = cx.try_global::<GlobalKeys>() {
+            return g.0.clone();
+        }
+        let store = cx.new(|_| KeyStore {
+            keys: Vec::new(),
+            error: None,
+            loading: false,
+            loaded: false,
+        });
+        cx.set_global(GlobalKeys(store.clone()));
+        store.update(cx, |s, cx| s.reload(cx));
+        store
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        self.keys.iter().map(|k| k.key.name.clone()).collect()
+    }
+
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        let backend = cx.backend();
+        let (store, secrets) = (backend.store.clone(), backend.secrets.clone());
+        let read = backend.blocking(move || key_edit::list(&store, &secrets));
+        self.loading = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = read.await.unwrap_or_else(|| {
+                Err(CommandError::new(
+                    "unknown",
+                    "the operation stopped before it finished",
+                ))
+            });
+            let _ = this.update(cx, |s, cx| {
+                s.loading = false;
+                match result {
+                    Ok(keys) => {
+                        s.keys = keys;
+                        s.error = None;
+                        s.loaded = true;
+                    }
+                    Err(e) => s.error = Some(e),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+}
+
+/// Reloads the list, when it was ever read.
+pub fn refresh(cx: &mut App) {
+    if let Some(g) = cx.try_global::<GlobalKeys>() {
+        g.0.clone().update(cx, |s, cx| s.reload(cx));
+    }
+}

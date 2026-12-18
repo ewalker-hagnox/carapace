@@ -1,0 +1,839 @@
+//! One terminal tab: connects the host, opens a shell on its connection, feeds the emulator with
+//! the output and sends keyboard, paste and mouse input back.
+
+use std::future::Future;
+use std::ops::Range;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use alacritty_terminal::term::TermMode;
+use carapace_core::config::DEFAULT_FONT_SIZE;
+use carapace_core::error::CommandError;
+use carapace_core::terminal::{
+    CloseReason, Emit, MAX_WRITE_BYTES, TerminalError, TerminalEvent, TerminalManager,
+};
+use futures::StreamExt as _;
+use futures::channel::mpsc;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::menu::ContextMenuExt as _;
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _};
+use gpui_kit::{
+    App, Bounds, ClipboardItem, Context, EntityInputHandler, FocusHandle, Focusable,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollEvent,
+    SharedString, Styled as _, Task, UTF16Selection, Window, div, font,
+    prelude::FluentBuilder as _, px,
+};
+
+use super::element::{TerminalElement, cell_at};
+use super::emulator::{Emulator, GridSize, MouseButtonCode, ReportModifiers, mouse_report};
+use super::keys::{KeyInput, key_input};
+use super::palette::Palette;
+use super::paste::{chunks, paste_payload};
+use super::{ClearScrollback, Copy, Paste, SelectAll, mono_font};
+use crate::backend::BackendExt as _;
+use crate::i18n::{error_text, t, tf};
+use crate::model::AppModel;
+use crate::shell::workspace::{TabInfo, TabItem};
+use crate::ui::{DotStatus, EmptyState};
+
+const BLINK: Duration = Duration::from_millis(530);
+
+/// Where the grid is drawn and the size of one cell, from the last layout.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CellLayout {
+    pub origin: Point<Pixels>,
+    pub cell_width: Pixels,
+    pub line_height: Pixels,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Phase {
+    /// Connecting the host or opening the shell.
+    Connecting,
+    /// The connection or the shell could not be opened.
+    Failed(SharedString),
+    Open(String),
+    Ended(CloseReason),
+}
+
+pub struct TerminalView {
+    host_id: String,
+    number: usize,
+    pub(super) focus: FocusHandle,
+    pub(super) emulator: Emulator,
+    phase: Phase,
+    /// A shell ran in this tab once: its scrollback stays and a new one is a reopen.
+    started: bool,
+    terminals: Arc<TerminalManager>,
+    run: Task<()>,
+    events: Task<()>,
+    blink: Task<()>,
+    pub(super) blink_on: bool,
+    /// IME composition shown at the cursor until it is committed.
+    pub(super) marked: Option<String>,
+    layout: Option<CellLayout>,
+    selecting: bool,
+    reported_button: Option<MouseButtonCode>,
+    last_motion: Option<(usize, usize)>,
+    scroll_rest: f32,
+    /// Input handed to the core, for tests.
+    #[cfg(test)]
+    pub(super) sent: Vec<String>,
+}
+
+impl TerminalView {
+    pub fn new(
+        host_id: String,
+        number: usize,
+        terminals: Arc<TerminalManager>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self {
+            host_id,
+            number,
+            focus: cx.focus_handle(),
+            emulator: Emulator::new(GridSize::default()),
+            phase: Phase::Connecting,
+            started: false,
+            terminals,
+            run: Task::ready(()),
+            events: Task::ready(()),
+            blink: Task::ready(()),
+            blink_on: true,
+            marked: None,
+            layout: None,
+            selecting: false,
+            reported_button: None,
+            last_motion: None,
+            scroll_rest: 0.,
+            #[cfg(test)]
+            sent: Vec::new(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn phase(&self) -> &Phase {
+        &self.phase
+    }
+
+    /// Puts the view in the state of a running shell `id`, without a connection.
+    #[cfg(test)]
+    pub(super) fn open_for_test(
+        &mut self,
+        id: &str,
+        rx: mpsc::UnboundedReceiver<TerminalEvent>,
+        cx: &mut Context<Self>,
+    ) {
+        let size = self.emulator.size();
+        self.opened(Ok(id.to_owned()), size, rx, cx);
+    }
+
+    /// Connects (unless the connection is up) and opens a shell; also Retry and Reopen.
+    pub fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.phase, Phase::Open(_)) {
+            return;
+        }
+        if self.started {
+            self.emulator.advance(b"\r\n");
+        }
+        self.phase = Phase::Connecting;
+        self.start_blink(window, cx);
+        let environment = AppModel::global(cx)
+            .read(cx)
+            .active_environment(&self.host_id);
+        let connect = crate::connect::connect(self.host_id.clone(), environment, window, cx);
+        let terminals = self.terminals.clone();
+        let ssh = cx.backend().ssh.clone();
+        self.run = cx.spawn(async move |this, cx| {
+            let info = match connect.await {
+                Ok(info) => info,
+                Err(e) => {
+                    let _ = this.update(cx, |v, cx| v.failed(e, false, cx));
+                    return;
+                }
+            };
+            let (tx, rx) = mpsc::unbounded();
+            // Closed once this task is dropped with its tab: a shell opened after that is closed
+            // here, as no view will ever own it.
+            let probe = tx.clone();
+            let emit: Emit = Arc::new(move |event| tx.unbounded_send(event).is_ok());
+            let opener = terminals.clone();
+            let Ok((size, opening)) = this.update(cx, |v, cx| {
+                let size = v.emulator.size();
+                let opening: Pin<Box<dyn Future<Output = _>>> =
+                    Box::pin(cx.backend().spawn(async move {
+                        let (cols, rows) = (u32::from(size.cols), u32::from(size.rows));
+                        let opened = opener
+                            .open(&ssh, &info.connection_id, cols, rows, emit)
+                            .await;
+                        if let Ok(id) = &opened
+                            && probe.is_closed()
+                        {
+                            let _ = opener.close(id);
+                        }
+                        opened
+                    }));
+                (size, opening)
+            }) else {
+                return;
+            };
+            let opened = opening.await.unwrap_or(Err(TerminalError::NotFound));
+            let id = opened.as_ref().ok().cloned();
+            if this
+                .update(cx, |v, cx| v.opened(opened, size, rx, cx))
+                .is_err()
+                && let Some(id) = id
+            {
+                let _ = terminals.close(&id);
+            }
+        });
+        cx.notify();
+    }
+
+    /// `notify`: whether to report the error; connection failures are reported by `connect`.
+    fn failed(&mut self, error: CommandError, notify_error: bool, cx: &mut Context<Self>) {
+        self.phase = if self.started {
+            if notify_error {
+                notify(
+                    t("terminal.sessions.notOpened", "Terminal not opened"),
+                    error_text(&error),
+                    cx,
+                );
+            }
+            Phase::Ended(CloseReason::Closed)
+        } else {
+            Phase::Failed(error_text(&error))
+        };
+        cx.notify();
+    }
+
+    fn opened(
+        &mut self,
+        result: Result<String, TerminalError>,
+        sent: GridSize,
+        mut rx: mpsc::UnboundedReceiver<TerminalEvent>,
+        cx: &mut Context<Self>,
+    ) {
+        let id = match result {
+            Ok(id) => id,
+            Err(e) => return self.failed(e.into(), true, cx),
+        };
+        self.started = true;
+        self.phase = Phase::Open(id.clone());
+        let size = self.emulator.size();
+        if size != sent {
+            self.send_resize(&id, size);
+        }
+        self.events = cx.spawn(async move |this, cx| {
+            while let Some(first) = rx.next().await {
+                let mut batch = vec![first];
+                while batch.len() < 256 {
+                    match rx.try_recv() {
+                        Ok(event) => batch.push(event),
+                        Err(_) => break,
+                    }
+                }
+                if this.update(cx, |v, cx| v.apply(batch, cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        cx.notify();
+    }
+
+    fn apply(&mut self, events: Vec<TerminalEvent>, cx: &mut Context<Self>) {
+        for event in events {
+            match event {
+                TerminalEvent::Data { data } => {
+                    let Ok(bytes) = data_encoding::BASE64.decode(data.as_bytes()) else {
+                        log::warn!("terminal output not decoded");
+                        continue;
+                    };
+                    for reply in self.emulator.advance(&bytes) {
+                        self.send(&reply);
+                    }
+                }
+                TerminalEvent::Exit { .. } => {}
+                TerminalEvent::Closed { reason } => {
+                    self.phase = Phase::Ended(reason);
+                    self.marked = None;
+                    self.reported_button = None;
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Sends input to the shell as is, split to the core's write limit.
+    fn send(&mut self, data: &str) {
+        let Phase::Open(id) = &self.phase else {
+            return;
+        };
+        #[cfg(test)]
+        self.sent.push(data.to_owned());
+        for chunk in chunks(data, MAX_WRITE_BYTES) {
+            if let Err(e) = self.terminals.write(id, chunk) {
+                log::warn!("terminal input not sent: {}", e.code());
+                break;
+            }
+        }
+    }
+
+    /// Typed input: shown from the bottom, cursor visible.
+    fn input(&mut self, data: &str, cx: &mut Context<Self>) {
+        if !matches!(self.phase, Phase::Open(_)) {
+            return;
+        }
+        self.emulator.scroll_to_bottom();
+        self.emulator.clear_selection();
+        self.blink_on = true;
+        self.send(data);
+        cx.notify();
+    }
+
+    fn send_resize(&self, id: &str, size: GridSize) {
+        if let Err(e) = self
+            .terminals
+            .resize(id, u32::from(size.cols), u32::from(size.rows))
+        {
+            log::warn!("terminal not resized: {}", e.code());
+        }
+    }
+
+    pub(super) fn set_layout(&mut self, layout: CellLayout, size: GridSize) {
+        self.emulator
+            .set_cell_size(layout.cell_width.into(), layout.line_height.into());
+        self.layout = Some(layout);
+        if self.emulator.resize(size)
+            && let Phase::Open(id) = &self.phase
+        {
+            self.send_resize(id, size);
+        }
+    }
+
+    pub(super) fn shows_cursor(&self) -> bool {
+        matches!(self.phase, Phase::Open(_))
+    }
+
+    fn start_blink(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.blink = cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(BLINK).await;
+                let alive = this.update_in(cx, |v, window, cx| {
+                    let next = !v.focus.is_focused(window) || !v.blink_on;
+                    if next != v.blink_on {
+                        v.blink_on = next;
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if event.prefer_character_input {
+            return;
+        }
+        let keystroke = &event.keystroke;
+        let m = &keystroke.modifiers;
+        if m.shift && !m.control && !m.alt && !m.platform {
+            let page = match keystroke.key.as_str() {
+                "pageup" => Some(true),
+                "pagedown" => Some(false),
+                _ => None,
+            };
+            if let Some(up) = page {
+                self.emulator.scroll_page(up);
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+        }
+        let app_cursor = self.emulator.mode().contains(TermMode::APP_CURSOR);
+        match key_input(keystroke, app_cursor, cfg!(not(target_os = "macos"))) {
+            Some(KeyInput::Send(data)) => {
+                self.input(&data, cx);
+                cx.stop_propagation();
+            }
+            Some(KeyInput::Swallow) => cx.stop_propagation(),
+            None => {}
+        }
+    }
+
+    fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
+        if let Some(text) = self.emulator.selection_text() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.phase, Phase::Open(_)) {
+            return;
+        }
+        let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            notify(
+                t("terminal.menu.pasteFailed", "Paste failed"),
+                t(
+                    "terminal.menu.pasteFailedText",
+                    "The clipboard could not be read. Try Shift+Insert.",
+                ),
+                cx,
+            );
+            return;
+        };
+        self.paste_text(&text, cx);
+    }
+
+    pub(super) fn paste_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        if text.is_empty() {
+            return;
+        }
+        let bracketed = self.emulator.mode().contains(TermMode::BRACKETED_PASTE);
+        self.input(&paste_payload(text, bracketed), cx);
+    }
+
+    fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
+        self.emulator.select_all();
+        cx.notify();
+    }
+
+    fn clear_scrollback(&mut self, _: &ClearScrollback, _: &mut Window, cx: &mut Context<Self>) {
+        self.emulator.clear_scrollback();
+        cx.notify();
+    }
+
+    fn mouse_mode(&self, shift: bool) -> Option<TermMode> {
+        let mode = self.emulator.mode();
+        (mode.intersects(TermMode::MOUSE_MODE) && !shift && matches!(self.phase, Phase::Open(_)))
+            .then_some(mode)
+    }
+
+    /// Returns whether the event was used (reported to the program or started a selection).
+    pub(super) fn mouse_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) -> bool {
+        let Some(layout) = self.layout.clone() else {
+            return false;
+        };
+        let (row, col, right) = cell_at(&layout, event.position);
+        if let Some(mode) = self.mouse_mode(event.modifiers.shift) {
+            let Some(button) = report_button(event.button) else {
+                return false;
+            };
+            self.reported_button = Some(button);
+            self.report(mode, button, true, false, col, row, event.modifiers);
+            return true;
+        }
+        if event.button != MouseButton::Left {
+            return false;
+        }
+        let (point, side) = self.emulator.point_at(row, col, right);
+        if event.modifiers.shift && self.emulator.term().selection.is_some() {
+            self.emulator.extend_selection(point, side);
+        } else {
+            self.emulator
+                .start_selection(point, side, event.click_count);
+        }
+        self.selecting = true;
+        cx.notify();
+        true
+    }
+
+    pub(super) fn mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(layout) = self.layout.clone() else {
+            return;
+        };
+        let (row, col, right) = cell_at(&layout, event.position);
+        if let Some(mode) = self.mouse_mode(event.modifiers.shift) {
+            let held = self.reported_button;
+            let wanted = mode.contains(TermMode::MOUSE_MOTION)
+                || (mode.contains(TermMode::MOUSE_DRAG) && held.is_some());
+            if wanted && self.last_motion != Some((row, col)) && self.is_inside(&layout, row, col) {
+                self.last_motion = Some((row, col));
+                let button = held.unwrap_or(MouseButtonCode::None);
+                self.report(mode, button, true, true, col, row, event.modifiers);
+            }
+            return;
+        }
+        if self.selecting && event.pressed_button == Some(MouseButton::Left) {
+            let (point, side) = self.emulator.point_at(row, col, right);
+            self.emulator.extend_selection(point, side);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Context<Self>) {
+        self.selecting = false;
+        let Some(button) = self.reported_button.take() else {
+            return;
+        };
+        let (Some(layout), Some(mode)) = (self.layout.clone(), self.mouse_mode(false)) else {
+            return;
+        };
+        let (row, col, _) = cell_at(&layout, event.position);
+        self.report(mode, button, false, false, col, row, event.modifiers);
+    }
+
+    pub(super) fn scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
+        let Some(layout) = self.layout.clone() else {
+            return;
+        };
+        let line: f32 = layout.line_height.into();
+        self.scroll_rest += f32::from(event.delta.pixel_delta(layout.line_height).y);
+        let lines = (self.scroll_rest / line).trunc() as i32;
+        if lines == 0 {
+            return;
+        }
+        self.scroll_rest -= lines as f32 * line;
+        let up = lines > 0;
+        let count = lines.unsigned_abs().min(100) as usize;
+        if let Some(mode) = self.mouse_mode(event.modifiers.shift) {
+            let (row, col, _) = cell_at(&layout, event.position);
+            let button = if up {
+                MouseButtonCode::WheelUp
+            } else {
+                MouseButtonCode::WheelDown
+            };
+            for _ in 0..count {
+                self.report(mode, button, true, false, col, row, event.modifiers);
+            }
+            return;
+        }
+        let mode = self.emulator.mode();
+        if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+            if matches!(self.phase, Phase::Open(_)) {
+                let arrow = match (mode.contains(TermMode::APP_CURSOR), up) {
+                    (true, true) => "\x1bOA",
+                    (true, false) => "\x1bOB",
+                    (false, true) => "\x1b[A",
+                    (false, false) => "\x1b[B",
+                };
+                self.send(&arrow.repeat(count));
+            }
+            return;
+        }
+        self.emulator.scroll(lines);
+        cx.notify();
+    }
+
+    fn is_inside(&self, _: &CellLayout, row: usize, col: usize) -> bool {
+        let size = self.emulator.size();
+        row < size.rows as usize && col < size.cols as usize
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn report(
+        &mut self,
+        mode: TermMode,
+        button: MouseButtonCode,
+        pressed: bool,
+        motion: bool,
+        col: usize,
+        row: usize,
+        m: gpui_kit::Modifiers,
+    ) {
+        let size = self.emulator.size();
+        let (col, row) = (
+            col.min(size.cols as usize - 1),
+            row.min(size.rows as usize - 1),
+        );
+        let mods = ReportModifiers {
+            shift: m.shift,
+            alt: m.alt,
+            control: m.control,
+        };
+        if let Some(report) = mouse_report(mode, button, pressed, motion, col, row, mods) {
+            self.send(&report);
+        }
+    }
+
+    fn render_overlay(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        if self.started {
+            return None;
+        }
+        let state = match &self.phase {
+            Phase::Connecting => EmptyState::new(t("workspace.status.connecting", "Connecting…")),
+            Phase::Failed(message) => {
+                EmptyState::new(t("common.connection.error", "Connection failed"))
+                    .description(message.clone())
+                    .child(
+                        Button::new("terminal-retry")
+                            .label(t("common.retry", "Retry"))
+                            .on_click(cx.listener(|v, _, window, cx| v.start(window, cx))),
+                    )
+            }
+            _ => return None,
+        };
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(state)
+                .into_any_element(),
+        )
+    }
+
+    fn render_banner(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let Phase::Ended(reason) = &self.phase else {
+            return None;
+        };
+        let theme = cx.theme();
+        let lost = *reason == CloseReason::ConnectionLost;
+        let text = if lost {
+            t("terminal.panel.lost", "Connection lost.")
+        } else {
+            let reason = match reason {
+                CloseReason::Exited => t("terminal.panel.reasons.exited", "The shell exited."),
+                CloseReason::Closed => {
+                    t("terminal.panel.reasons.closed", "The terminal was closed.")
+                }
+                CloseReason::ConnectionLost => t(
+                    "terminal.panel.reasons.connectionLost",
+                    "The connection was lost.",
+                ),
+            };
+            tf(
+                "terminal.panel.endedWith",
+                "Session ended. {reason}",
+                &[("reason", &reason)],
+            )
+        };
+        Some(
+            div()
+                .id("terminal-ended")
+                .flex()
+                .items_center()
+                .gap_3()
+                .px_3()
+                .py_1()
+                .border_b_1()
+                .border_color(theme.border)
+                .text_sm()
+                .when(lost, |d| d.bg(theme.warning.opacity(0.15)))
+                .when(!lost, |d| d.bg(theme.muted))
+                .child(div().flex_1().child(text))
+                .child(
+                    Button::new("terminal-reopen")
+                        .small()
+                        .outline()
+                        .label(t("terminal.panel.reopen", "Reopen"))
+                        .on_click(cx.listener(|v, _, window, cx| {
+                            v.start(window, cx);
+                            window.focus(&v.focus, cx);
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+impl Drop for TerminalView {
+    fn drop(&mut self) {
+        // Closing the tab closes its shell; the host connection stays up.
+        if let Phase::Open(id) = &self.phase {
+            let _ = self.terminals.close(id);
+        }
+    }
+}
+
+fn report_button(button: MouseButton) -> Option<MouseButtonCode> {
+    match button {
+        MouseButton::Left => Some(MouseButtonCode::Left),
+        MouseButton::Middle => Some(MouseButtonCode::Middle),
+        MouseButton::Right => Some(MouseButtonCode::Right),
+        _ => None,
+    }
+}
+
+fn notify(title: SharedString, message: SharedString, cx: &mut App) {
+    // Deferred: the caller may be inside the window's own update.
+    cx.defer(move |cx| {
+        let Some(window) = cx.active_window() else {
+            return;
+        };
+        let note = Notification::error(message).title(title);
+        let _ = window.update(cx, |_, window, cx| window.push_notification(note, cx));
+    });
+}
+
+impl TabItem for TerminalView {
+    fn tab_info(&self, _: &App) -> TabInfo {
+        let n = self.number.to_string();
+        TabInfo {
+            title: tf("workspace.tab.terminal", "Terminal {n}", &[("n", &n)]),
+            status: match &self.phase {
+                Phase::Connecting => DotStatus::Connecting,
+                Phase::Open(_) => DotStatus::Connected,
+                Phase::Ended(CloseReason::ConnectionLost) => DotStatus::Lost,
+                Phase::Failed(_) | Phase::Ended(_) => DotStatus::Idle,
+            },
+            host_id: Some(self.host_id.clone()),
+        }
+    }
+}
+
+impl Focusable for TerminalView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for TerminalView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let palette = Palette::from_theme(theme);
+        let size = crate::settings::try_get(cx)
+            .and_then(|s| s.terminal_font_size)
+            .unwrap_or(DEFAULT_FONT_SIZE);
+        let element = TerminalElement::new(
+            cx.entity(),
+            self.focus.clone(),
+            font(mono_font(cx)),
+            px(f32::from(size)),
+            palette.clone(),
+        );
+        let grid = div()
+            .id("terminal-grid")
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .px_1()
+            .child(element)
+            .children(self.render_overlay(cx));
+        // A program reading the mouse owns the right click, as in the previous app.
+        let grid = if self.mouse_mode(false).is_some() {
+            grid.into_any_element()
+        } else {
+            let focus = self.focus.clone();
+            let has_selection = self.emulator.selection_text().is_some();
+            let open = matches!(self.phase, Phase::Open(_));
+            grid.context_menu(move |menu, _, _| {
+                menu.action_context(focus.clone())
+                    .menu_with_disabled(
+                        t("terminal.menu.copy", "Copy"),
+                        Box::new(Copy),
+                        !has_selection,
+                    )
+                    .menu_with_disabled(t("terminal.menu.paste", "Paste"), Box::new(Paste), !open)
+                    .menu(
+                        t("terminal.menu.selectAll", "Select all"),
+                        Box::new(SelectAll),
+                    )
+                    .separator()
+                    .menu(
+                        t("terminal.menu.clear", "Clear scrollback"),
+                        Box::new(ClearScrollback),
+                    )
+            })
+            .into_any_element()
+        };
+        div()
+            .id("terminal-panel")
+            .key_context("Terminal")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::on_key_down))
+            .on_action(cx.listener(Self::copy))
+            .on_action(cx.listener(Self::paste))
+            .on_action(cx.listener(Self::select_all))
+            .on_action(cx.listener(Self::clear_scrollback))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(palette.background)
+            .text_color(palette.foreground)
+            .children(self.render_banner(cx))
+            .child(grid)
+    }
+}
+
+impl EntityInputHandler for TerminalView {
+    fn text_for_range(
+        &mut self,
+        _: Range<usize>,
+        _: &mut Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
+        None
+    }
+
+    fn selected_text_range(
+        &mut self,
+        _: bool,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        Some(UTF16Selection {
+            range: 0..0,
+            reversed: false,
+        })
+    }
+
+    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
+        self.marked.as_ref().map(|m| 0..m.encode_utf16().count())
+    }
+
+    fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.marked = None;
+        cx.notify();
+    }
+
+    fn replace_text_in_range(
+        &mut self,
+        _: Option<Range<usize>>,
+        text: &str,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.marked = None;
+        self.input(text, cx);
+    }
+
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _: Option<Range<usize>>,
+        text: &str,
+        _: Option<Range<usize>>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.marked = (!text.is_empty()).then(|| text.to_owned());
+        cx.notify();
+    }
+
+    fn bounds_for_range(
+        &mut self,
+        _: Range<usize>,
+        _: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        let layout = self.layout.as_ref()?;
+        let term = self.emulator.term();
+        let cursor = term.grid().cursor.point;
+        let row = cursor.line.0 + self.emulator.display_offset() as i32;
+        Some(Bounds::new(
+            gpui_kit::point(
+                layout.origin.x + layout.cell_width * cursor.column.0 as f32,
+                layout.origin.y + layout.line_height * row.max(0) as f32,
+            ),
+            gpui_kit::size(layout.cell_width, layout.line_height),
+        ))
+    }
+
+    fn character_index_for_point(
+        &mut self,
+        _: Point<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
+        None
+    }
+}

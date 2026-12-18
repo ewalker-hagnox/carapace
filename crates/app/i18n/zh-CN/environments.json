@@ -1,0 +1,77 @@
+{
+  "none": "无环境",
+  "hostIn": "{host}（{env}）",
+  "scopeIn": "{scope}（{env}）",
+  "disconnectIn": "断开 {env} 中的连接",
+  "alsoOpen": "也在 {envs} 中打开",
+  "kind": {
+    "production": "生产",
+    "staging": "预发布",
+    "development": "开发",
+    "other": "其他"
+  },
+  "marker": {
+    "label": "{name}，{kind, select, production {生产环境} staging {预发布环境} development {开发环境} other {其他环境}}",
+    "deleted": "{name}，已删除的环境"
+  },
+  "select": {
+    "label": "环境：{name}，{kind, select, production {生产} staging {预发布} development {开发} other {其他}}",
+    "labelNone": "环境：无",
+    "menu": "环境",
+    "new": "新建环境…",
+    "manage": "管理环境…",
+    "announce": "环境：{name}",
+    "announceNone": "环境：无",
+    "notChanged": "环境未更改"
+  },
+  "dialog": {
+    "name": "名称",
+    "placeholder": "预发布",
+    "kind": "类型",
+    "productionNote": "生产：在标签页和选择器中以红色和盾牌显示。",
+    "nameTaken": "{project} 中已存在同名环境。",
+    "copyName": "{name} 副本",
+    "title": {
+      "create": "新建环境",
+      "edit": "编辑环境",
+      "duplicate": "复制 {name}"
+    },
+    "submit": {
+      "create": "创建",
+      "edit": "保存",
+      "duplicate": "复制"
+    }
+  },
+  "delete": {
+    "label": "删除环境？",
+    "content": "将删除“{name}”及其 {count, plural, other {# 个变量}}，以及其密钥值和为其保存的密码。",
+    "connections": "{count, plural, other {# 个打开的连接正在使用它：将被关闭。}}",
+    "failed": "环境未删除"
+  },
+  "card": {
+    "missingIn": "{env} 中缺少：{names}",
+    "alsoOpenIn": "也在以下环境中打开",
+    "openIn": "在 {env} 中打开 {name}"
+  },
+  "hostPage": {
+    "forget": {
+      "password": "忘记已保存的密码",
+      "passphrase": "忘记已保存的密码短语"
+    },
+    "forgetHint": "适用于此主机的所有环境"
+  },
+  "preview": {
+    "in": "于",
+    "label": "预览环境：{name}",
+    "labelNone": "预览环境：无",
+    "otherMissing": "{envs} 中缺少",
+    "otherLine": "{env}：{names}",
+    "fixHint": "请在项目的“变量”标签页中修正这些变量。"
+  },
+  "missing": {
+    "titleIn": "{env} 中缺少变量",
+    "bodyIn": "{names} 未在 {env}、项目或全局变量中定义。{count, plural, other {}}",
+    "openIn": "打开 {env} 变量",
+    "openProject": "打开项目变量"
+  }
+}

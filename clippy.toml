@@ -1,0 +1,3 @@
+# Error texts carry a serde_json map; the GPUI app turns on its preserve_order feature (an
+# IndexMap), which puts every Result<_, CommandError> above the default 128-byte threshold.
+large-error-threshold = 256
