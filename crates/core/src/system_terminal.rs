@@ -153,6 +153,8 @@ pub trait Probe {
     fn var(&self, name: &str) -> Option<OsString>;
     fn is_file(&self, path: &Path) -> bool;
     fn is_dir(&self, path: &Path) -> bool;
+    /// `path` with its links resolved, or `path` itself.
+    fn resolve(&self, path: &Path) -> PathBuf;
 }
 
 pub struct SystemProbe;
@@ -162,18 +164,28 @@ impl Probe for SystemProbe {
         std::env::var_os(name)
     }
     fn is_file(&self, path: &Path) -> bool {
+        // `wt.exe` in WindowsApps is an app execution alias, a reparse point that may not
+        // open as a file.
         path.is_file()
+            || (cfg!(windows) && std::fs::symlink_metadata(path).is_ok_and(|m| !m.is_dir()))
     }
     fn is_dir(&self, path: &Path) -> bool {
         path.is_dir()
+    }
+    fn resolve(&self, path: &Path) -> PathBuf {
+        std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
     }
 }
 
 /// How a Linux terminal takes the program to run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExecStyle {
-    /// `term -e program args...` (xterm, konsole, Debian's `x-terminal-emulator`).
+    /// `term -e program args...` (xterm, konsole, Debian's `x-terminal-emulator` and its
+    /// `*.wrapper` targets).
     DashE,
+    /// `term -x program args...` (xfce4-terminal, mate-terminal, terminator: their `-e`
+    /// takes one command string).
+    DashX,
     /// `term -- program args...` (gnome-terminal, kgx, ptyxis).
     DoubleDash,
     /// `term program args...` (kitty, foot).
@@ -224,8 +236,10 @@ fn system_root(probe: &dyn Probe) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
 }
 
-fn linux_style(program: &Path) -> ExecStyle {
-    let name = program
+/// Judged on the link target: `x-terminal-emulator` points to the terminal actually used.
+fn linux_style(probe: &dyn Probe, program: &Path) -> ExecStyle {
+    let name = probe
+        .resolve(program)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -233,6 +247,7 @@ fn linux_style(program: &Path) -> ExecStyle {
         "gnome-terminal" | "kgx" | "gnome-console" | "ptyxis" | "tilix" => ExecStyle::DoubleDash,
         "kitty" | "foot" | "footclient" => ExecStyle::Direct,
         "wezterm" => ExecStyle::WezTerm,
+        "xfce4-terminal" | "mate-terminal" | "terminator" => ExecStyle::DashX,
         _ => ExecStyle::DashE,
     }
 }
@@ -292,7 +307,7 @@ pub fn find_terminal(os: Os, probe: &dyn Probe) -> Option<Terminal> {
             let program =
                 chosen.or_else(|| LINUX_TERMINALS.iter().find_map(|n| in_path(probe, os, n)))?;
             Some(Terminal {
-                kind: TerminalKind::Linux(linux_style(&program)),
+                kind: TerminalKind::Linux(linux_style(probe, &program)),
                 program,
             })
         }
@@ -428,6 +443,7 @@ pub fn plan(
         TerminalKind::Linux(style) => {
             let mut args: Vec<OsString> = match style {
                 ExecStyle::DashE => vec!["-e".into()],
+                ExecStyle::DashX => vec!["-x".into()],
                 ExecStyle::DoubleDash => vec!["--".into()],
                 ExecStyle::Direct => Vec::new(),
                 ExecStyle::WezTerm => vec!["start".into(), "--".into()],
@@ -515,18 +531,18 @@ pub fn open(target: &Target) -> Result<(), CommandError> {
 }
 
 fn spawn(launch: &Launch) -> std::io::Result<()> {
+    #[cfg(windows)]
+    if launch.new_console {
+        return windows::spawn_in_new_console(&launch.program, &launch.args, false);
+    }
+    #[cfg(not(windows))]
+    let _ = launch.new_console;
     let mut command = Command::new(&launch.program);
     command
         .args(&launch.args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    #[cfg(windows)]
-    if launch.new_console {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-        command.creation_flags(CREATE_NEW_CONSOLE);
-    }
     let mut child = command.spawn()?;
     // Reaps the launcher (wt, osascript and most Linux terminals exit at once) so it does not
     // linger as a zombie.
@@ -534,6 +550,96 @@ fn spawn(launch: &Launch) -> std::io::Result<()> {
         let _ = child.wait();
     });
     Ok(())
+}
+
+#[cfg(windows)]
+mod windows {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStrExt as _;
+    use std::path::Path;
+
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        CREATE_NEW_CONSOLE, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, PROCESS_INFORMATION,
+        STARTF_USESHOWWINDOW, STARTUPINFOW,
+    };
+
+    /// `std::process::Command` always hands its standard handles to the child, which then
+    /// reads and writes those instead of its new console. `CreateProcessW` without
+    /// `STARTF_USESTDHANDLES` gives the console's own handles.
+    pub(super) fn spawn_in_new_console(
+        program: &Path,
+        args: &[OsString],
+        hidden: bool,
+    ) -> std::io::Result<()> {
+        let mut line = quote(program.as_os_str().encode_wide().collect())?;
+        for arg in args {
+            line.push(u16::from(b' '));
+            line.extend(quote(arg.encode_wide().collect())?);
+        }
+        line.push(0);
+        let mut app: Vec<u16> = program.as_os_str().encode_wide().collect();
+        app.push(0);
+        let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
+        startup.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+        if hidden {
+            startup.dwFlags = STARTF_USESHOWWINDOW;
+            startup.wShowWindow = 0;
+        }
+        let mut info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: both strings are NUL-terminated and outlive the call; the command line
+        // buffer is writable as CreateProcessW requires; the structs are initialised.
+        let ok = unsafe {
+            CreateProcessW(
+                app.as_ptr(),
+                line.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT,
+                std::ptr::null(),
+                std::ptr::null(),
+                &startup,
+                &mut info,
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: handles returned by a successful CreateProcessW, closed once.
+        unsafe {
+            CloseHandle(info.hProcess);
+            CloseHandle(info.hThread);
+        }
+        Ok(())
+    }
+
+    /// Quotes for the MSVC argument rules. Arguments here are a program path and PowerShell
+    /// switches or base64, none of which holds a `"`; one that does is refused.
+    pub(super) fn quote(arg: Vec<u16>) -> std::io::Result<Vec<u16>> {
+        let quote = u16::from(b'"');
+        if arg.contains(&quote) || arg.contains(&0) {
+            return Err(std::io::Error::from(std::io::ErrorKind::InvalidInput));
+        }
+        if !arg.is_empty()
+            && !arg
+                .iter()
+                .any(|&c| c == u16::from(b' ') || c == u16::from(b'\t'))
+        {
+            return Ok(arg);
+        }
+        let mut out = vec![quote];
+        let trailing = arg
+            .iter()
+            .rev()
+            .take_while(|&&c| c == u16::from(b'\\'))
+            .count();
+        out.extend(arg);
+        // Backslashes before the closing quote are doubled so it stays a quote.
+        out.extend(std::iter::repeat_n(u16::from(b'\\'), trailing));
+        out.push(quote);
+        Ok(out)
+    }
 }
 
 #[cfg(test)]

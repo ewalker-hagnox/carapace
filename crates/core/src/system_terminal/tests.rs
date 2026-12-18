@@ -17,6 +17,7 @@ struct Fake {
     vars: HashMap<&'static str, OsString>,
     files: HashSet<PathBuf>,
     dirs: HashSet<PathBuf>,
+    links: HashMap<PathBuf, PathBuf>,
 }
 
 impl Fake {
@@ -31,6 +32,10 @@ impl Fake {
     }
     fn file(mut self, path: PathBuf) -> Self {
         self.files.insert(path);
+        self
+    }
+    fn link(mut self, from: PathBuf, to: PathBuf) -> Self {
+        self.links.insert(from, to);
         self
     }
     fn dir(mut self, path: &str) -> Self {
@@ -53,6 +58,12 @@ impl Probe for Fake {
     }
     fn is_dir(&self, path: &Path) -> bool {
         self.dirs.contains(path)
+    }
+    fn resolve(&self, path: &Path) -> PathBuf {
+        self.links
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| path.to_owned())
     }
 }
 
@@ -439,6 +450,7 @@ fn linux_terminals_get_ssh_as_separate_arguments() {
     ];
     for (style, head) in [
         (ExecStyle::DashE, vec!["-e"]),
+        (ExecStyle::DashX, vec!["-x"]),
         (ExecStyle::DoubleDash, vec!["--"]),
         (ExecStyle::Direct, vec![]),
         (ExecStyle::WezTerm, vec!["start", "--"]),
@@ -516,4 +528,82 @@ fn prepare_reports_a_missing_terminal_or_ssh() {
         prepare(&hostile, Os::Linux, &ok).unwrap_err().code,
         "invalid_input"
     );
+}
+
+#[test]
+fn x_terminal_emulator_is_judged_by_the_terminal_it_points_to() {
+    let bin = abs("bin");
+    let alias = bin.join("x-terminal-emulator");
+    for (target, style) in [
+        ("xfce4-terminal", ExecStyle::DashX),
+        ("mate-terminal", ExecStyle::DashX),
+        ("terminator", ExecStyle::DashX),
+        ("xfce4-terminal.wrapper", ExecStyle::DashE),
+        ("gnome-terminal.wrapper", ExecStyle::DashE),
+        ("konsole", ExecStyle::DashE),
+        ("kitty", ExecStyle::Direct),
+    ] {
+        let fake = Fake::default()
+            .path([bin.clone()])
+            .file(alias.clone())
+            .link(alias.clone(), bin.join(target));
+        let found = find_terminal(Os::Linux, &fake).unwrap();
+        assert_eq!(found.program, alias, "{target}");
+        assert_eq!(found.kind, TerminalKind::Linux(style), "{target}");
+    }
+}
+
+/// The PowerShell fallback must get the new console as its standard input and output, not
+/// the app's handles (or none): ssh needs a terminal to ask for a password.
+#[cfg(windows)]
+#[test]
+fn a_new_console_gets_its_own_standard_handles() {
+    let shell = powershell(&SystemProbe);
+    let dir = std::env::temp_dir().join(format!("carapace-st-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join("handles.txt");
+    let script = format!(
+        "([Console]::IsInputRedirected, [Console]::IsOutputRedirected) -join ',' | Set-Content -LiteralPath '{}'",
+        out.display()
+    );
+    let args: Vec<OsString> = [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        &script,
+    ]
+    .map(OsString::from)
+    .to_vec();
+    windows::spawn_in_new_console(&shell, &args, true).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let text = loop {
+        if let Ok(text) = std::fs::read_to_string(&out)
+            && !text.trim().is_empty()
+        {
+            break text;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "PowerShell did not run"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(text.trim(), "False,False");
+}
+
+#[cfg(windows)]
+#[test]
+fn new_console_arguments_follow_the_msvc_quoting_rules() {
+    let q = |s: &str| {
+        windows::quote(s.encode_utf16().collect()).map(|v| String::from_utf16(&v).unwrap())
+    };
+    assert_eq!(q("-NoLogo").unwrap(), "-NoLogo");
+    assert_eq!(q("").unwrap(), "\"\"");
+    assert_eq!(
+        q(r"C:\Program Files\PowerShell\").unwrap(),
+        r#""C:\Program Files\PowerShell\\""#
+    );
+    assert!(q("a\"b").is_err());
 }
