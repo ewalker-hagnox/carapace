@@ -18,6 +18,7 @@ pub mod resolve;
 pub mod secrets;
 pub mod sftp;
 pub mod ssh;
+pub mod system_terminal;
 pub mod terminal;
 pub mod text;
 pub mod transfer;

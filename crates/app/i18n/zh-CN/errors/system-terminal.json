@@ -1,0 +1,14 @@
+{
+  "hostname": "无法将主机名传给 ssh",
+  "keyPath": "私钥路径必须是绝对路径或以 ~/ 开头",
+  "noSsh": "未找到 ssh 客户端；请安装 OpenSSH",
+  "noTerminalLinux": "未找到终端：请设置 $TERMINAL，或安装 x-terminal-emulator、gnome-terminal、konsole 或 xterm",
+  "noTerminalMac": "在 /System/Applications/Utilities 中未找到“终端”",
+  "noTerminalWindows": "未找到 Windows Terminal 或 Windows PowerShell",
+  "notUnicode": "路径不是有效的 Unicode，无法传给终端",
+  "port": "端口必须在 1 到 65535 之间",
+  "startFailed": "无法启动终端",
+  "tooLong": "终端的命令行过长",
+  "unsafeCharacters": "密钥路径或用户名包含无法安全传给终端的字符",
+  "username": "无法将用户名传给 ssh"
+}

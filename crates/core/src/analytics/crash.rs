@@ -77,6 +77,7 @@ pub const OWN_AREAS: &[&str] = &[
     "sftp",
     "shell",
     "ssh",
+    "system_terminal",
     "terminal",
     "text",
     "theme",

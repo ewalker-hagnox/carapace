@@ -110,6 +110,9 @@
     "renameCollection": "Renomear coleção",
     "newHost": "Novo host",
     "editHost": "Editar host",
+    "systemTerminal": "Novo terminal do sistema",
+    "systemTerminalHint": "Executa seu cliente ssh, que pede as senhas e verifica as chaves de host em ~/.ssh/known_hosts por conta própria. O Carapace não repassa nenhum segredo.",
+    "systemTerminalFailed": "Terminal do sistema não aberto",
     "collectionPlaceholder": "Backend",
     "collectionConflict": "Já existe uma coleção com este nome aqui.",
     "deleteProject": {

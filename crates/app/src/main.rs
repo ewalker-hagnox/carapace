@@ -17,6 +17,7 @@ mod manage;
 mod model;
 mod settings;
 mod shell;
+mod system_terminal;
 mod terminal;
 mod theme;
 mod ui;
