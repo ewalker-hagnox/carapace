@@ -1,13 +1,13 @@
 # Privacy
 
-Carapace is an SSH client: it handles your servers, credentials and files. It keeps all of that on your machine. The only thing it can send is anonymous usage data and crash reports, which you control category by category. It also checks GitHub for new releases, which you can turn off.
+Carapace is a developer toolbox (an SSH and SFTP client, saved HTTP requests): it handles your servers, API endpoints, credentials and files. It keeps all of that on your machine. The only thing it can send is anonymous usage data and crash reports, which you control category by category. It also checks GitHub for new releases, which you can turn off.
 
 ## Your data stays local
 
 - Hosts, projects, collections, variables and key paths are stored in `data.json`, and app settings (including your usage data choices) in `settings.toml`, under `~/.carapace` (or `$CARAPACE_HOME`).
-- Passwords and passphrases are stored in your operating system's keychain.
+- Passwords, passphrases and secret variable values are stored in your operating system's keychain.
 - Accepted host keys are stored in `~/.carapace/known_hosts`.
-- Carapace has no account and no server of its own. Your SSH connections go directly from your machine to your servers.
+- Carapace has no account and no server of its own. Your SSH connections and HTTP requests go directly from your machine to your servers.
 
 ## Anonymous usage data
 

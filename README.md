@@ -4,7 +4,9 @@
 [![Release](https://img.shields.io/github/v/release/tbounsiar/carapace)](https://github.com/tbounsiar/carapace/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Carapace is a free, open source SSH and SFTP client for Windows, macOS and Linux: terminal tabs, a dual-pane file explorer and SSH key management in one window. Passwords and passphrases live in the operating system's keychain, and host keys are always verified.
+Carapace is a free, open source toolbox for developers on Windows, macOS and Linux. Its tools share one window, one tree of projects and collections, and one set of variables and environments.
+
+Today it has an SSH and SFTP client (terminal tabs, a dual-pane file explorer, SSH key management) and a client for saved HTTP requests. More tools are planned and will plug into the same projects and variables. Passwords, passphrases and secret variables (tokens, API keys) live in the operating system's keychain, and SSH host keys are always verified. A token typed as a literal header or query value in a request is stored as-is in `data.json`: use a secret variable instead.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
@@ -67,9 +69,20 @@ The builds are not code-signed, so each operating system warns on first launch. 
 
 ## Features
 
-- **Home and projects.** Hosts live at Home or in a project, grouped in nested collections. Move them by drag and drop or with **Move to…**. Each scope has a dashboard with search and a connected-only filter.
-- **Hosts as templates.** Any host field (hostname, port, username, key path) can use `${var}`. Variables are global, per project or per environment of a project (Dev, Staging, Prod...); the active environment wins over the project, which wins over global variables. Passwords and passphrases come from secret variables or are asked when connecting. See [Variables](docs/variables.md).
-- **HTTP requests.** Save requests next to your hosts and send them with the same variables and environments. Secrets come from secret variables and are masked in the response. See [HTTP requests](docs/http-requests.md).
+Shared by all tools:
+
+- **Home and projects.** Hosts and requests live at Home or in a project, grouped in nested collections. Move them by drag and drop or with **Move to…**. Each scope has a dashboard with search and a connected-only filter.
+- **Variables and environments.** Variables are global, per project or per environment of a project (Dev, Staging, Prod...); the active environment wins over the project, which wins over global variables. Secret variables keep their values in the keychain. See [Variables](docs/variables.md).
+- **Themes.** Light and dark, following the system by default.
+- **Anonymous usage data**, shown before anything is sent and switchable per category. See [Privacy](#privacy).
+
+HTTP requests:
+
+- **Saved requests.** Keep requests next to your hosts, in the same projects and collections, and send them with the same variables and environments. Secrets come from secret variables and are masked in the response. See [HTTP requests](docs/http-requests.md).
+
+SSH and SFTP:
+
+- **Hosts as templates.** Any host field (hostname, port, username, key path) can use `${var}`. Passwords and passphrases come from secret variables or are asked when connecting.
 - **Test connection** from the host dialog before saving.
 - **Host key verification.** Unknown host keys are shown to you with their fingerprint for an explicit decision. A changed key blocks the connection and is never accepted silently.
 - **Secrets in the OS keychain.** Passwords and key passphrases are stored in the system keychain and never sent back to the interface.
@@ -80,8 +93,6 @@ The builds are not code-signed, so each operating system warns on first launch. 
 - **Built-in editor** for remote text files up to 5 MiB, with syntax highlighting and detection of changes made on the server.
 - **External editor.** Open a remote file in a local editor; each save is uploaded back, with conflict detection when the server copy changed. The **Edited files** page tracks every file being edited.
 - **SSH keys.** Generate Ed25519 (default) or RSA 4096 keys with an optional passphrase, import existing OpenSSH keys, and deploy a public key to a host's `authorized_keys`.
-- **Themes.** Light and dark, following the system by default.
-- **Anonymous usage data**, shown before anything is sent and switchable per category. See [Privacy](#privacy).
 
 ## Documentation
 
@@ -99,7 +110,7 @@ The builds are not code-signed, so each operating system warns on first launch. 
 
 ## Security model
 
-- Secrets live only in the OS keychain: never in `data.json`, logs, error messages or messages to the interface.
+- Secrets (passwords, passphrases, secret variables) live only in the OS keychain: never in `data.json`, logs, error messages or messages to the interface.
 - `known_hosts` verification is always on. There is no option to disable it.
 - Private keys generated by Carapace are written owner-only (mode 600, or an owner-only ACL on Windows).
 
@@ -107,7 +118,7 @@ Details in [docs/security.md](docs/security.md). Report vulnerabilities as descr
 
 ## Privacy
 
-Your hosts, credentials and files stay on your machine. Carapace sends anonymous usage data, which it shows you on first launch before anything is sent and which you can turn off category by category. It also checks GitHub for new releases once a day, which you can turn off. See [PRIVACY.md](PRIVACY.md) for exactly what is and is never sent.
+Your hosts, requests, credentials and files stay on your machine. Carapace sends anonymous usage data, which it shows you on first launch before anything is sent and which you can turn off category by category. It also checks GitHub for new releases once a day, which you can turn off. See [PRIVACY.md](PRIVACY.md) for exactly what is and is never sent.
 
 ## Where data lives
 
@@ -119,7 +130,7 @@ Carapace stores its data in `$CARAPACE_HOME`, `~/.carapace` by default (`%USERPR
 - `keys/`: private keys generated by Carapace, with their `.pub` files. Imported keys stay where they are; Carapace only records their path.
 - `edit/`: local copies of files open in an external editor, deleted when you stop editing.
 
-Passwords and passphrases are in the OS keychain under the service `org.tbounsiar.carapace`.
+Passwords, passphrases and secret variable values are in the OS keychain under the service `org.tbounsiar.carapace`.
 
 ## Build from source
 
