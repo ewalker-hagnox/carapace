@@ -71,6 +71,26 @@ When a password or passphrase is needed and none is stored, Carapace asks for it
 
 A saved secret is tied to the host's resolved address (user, hostname, port) or key path. If you change those, the saved secret is no longer used and Carapace asks again. To remove it yourself, open the host page and choose **Forget saved password** (or passphrase).
 
+## Open a host in your system terminal
+
+Right-click a host in the sidebar and choose **New system terminal**. Carapace opens your operating system's terminal running the `ssh` client installed on your computer, with the host's user, hostname, port and key file, resolved with the environment selected for its project.
+
+| OS | Terminal |
+| - | - |
+| Windows | A new Windows Terminal tab when `wt.exe` is in `PATH`, else Windows PowerShell in a new window. The window stays open after `ssh` ends, so its errors can be read. |
+| macOS | A new Terminal window. The first time, macOS asks whether Carapace may control Terminal; allow it in the prompt or later in System Settings > Privacy & Security > Automation. |
+| Linux | `$TERMINAL`, else the first one found of `x-terminal-emulator`, `gnome-terminal`, `konsole`, `xterm`, `kgx`, `ptyxis`, `xfce4-terminal`, `mate-terminal`, `terminator`, `alacritty`, `kitty`, `foot`, `wezterm`. |
+
+On Linux, only terminals that pass the command's arguments through unchanged are used: xterm, uxterm, konsole, alacritty, urxvt, st, gnome-terminal, kgx, ptyxis, xfce4-terminal, mate-terminal, terminator, kitty, foot and wezterm. Others, such as lxterminal, qterminal, sakura, terminology or tilix, are skipped, including when `x-terminal-emulator` or `$TERMINAL` points to them.
+
+This session is separate from Carapace's own connections:
+
+- `ssh` asks for passwords and passphrases itself. Carapace passes it no password, passphrase or saved secret.
+- `ssh` checks host keys against your `~/.ssh/known_hosts`, not Carapace's own `known_hosts`, so a host you accepted in Carapace may still be unknown to it. It also reads your `~/.ssh/config`.
+- On Linux and macOS, a key path, user name or `ssh` location holding a space or a shell character (`` "'`$;|&<>(){}[]*?!#~\ ``) is refused, and Carapace shows why.
+
+If no terminal or no `ssh` client is found, a notification says so.
+
 ## The host page
 
 Select a host in the sidebar to open its page: address, status, authentication, **Edit**, **Connect** / **Disconnect**, and its open tabs. **New terminal** and **Files** open tabs for that host.

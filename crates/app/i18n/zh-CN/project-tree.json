@@ -110,6 +110,9 @@
     "renameCollection": "重命名集合",
     "newHost": "新建主机",
     "editHost": "编辑主机",
+    "systemTerminal": "新建系统终端",
+    "systemTerminalHint": "运行你的 ssh 客户端，由它自行询问密码并在 ~/.ssh/known_hosts 中检查主机密钥。Carapace 不传递任何机密。",
+    "systemTerminalFailed": "未打开系统终端",
     "collectionPlaceholder": "后端",
     "collectionConflict": "此处已存在同名集合。",
     "deleteProject": {

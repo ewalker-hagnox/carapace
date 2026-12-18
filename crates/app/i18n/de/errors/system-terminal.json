@@ -1,0 +1,14 @@
+{
+  "hostname": "der Hostname kann nicht an ssh übergeben werden",
+  "keyPath": "der Pfad zum privaten Schlüssel muss absolut sein oder mit ~/ beginnen",
+  "noSsh": "der ssh-Client wurde nicht gefunden; installieren Sie OpenSSH",
+  "noTerminalLinux": "kein unterstütztes Terminal gefunden: installieren Sie gnome-terminal, konsole oder xterm oder setzen Sie $TERMINAL auf eines davon",
+  "noTerminalMac": "Terminal wurde in /System/Applications/Utilities nicht gefunden",
+  "noTerminalWindows": "weder Windows Terminal noch Windows PowerShell wurde gefunden",
+  "notUnicode": "ein Pfad ist kein gültiges Unicode und kann nicht an das Terminal übergeben werden",
+  "port": "der Port muss zwischen 1 und 65535 liegen",
+  "startFailed": "das Terminal konnte nicht gestartet werden",
+  "tooLong": "die Befehlszeile für das Terminal ist zu lang",
+  "unsafeCharacters": "der Schlüsselpfad oder Benutzername enthält Zeichen, die nicht sicher an das Terminal übergeben werden können",
+  "username": "der Benutzername kann nicht an ssh übergeben werden"
+}

@@ -433,6 +433,10 @@ impl HostMenu {
                         crate::terminal::open(terminal.clone(), window, cx)
                     }),
             )
+            .item(crate::system_terminal::menu_item(
+                self.host_id.clone(),
+                self.environment_id.clone(),
+            ))
             .item(
                 PopupMenuItem::new(t("sidebar.menu.openFiles", "Browse files"))
                     .icon(IconName::FolderOpen)

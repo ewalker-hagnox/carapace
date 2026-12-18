@@ -1,0 +1,14 @@
+{
+  "hostname": "o nome do host não pode ser passado ao ssh",
+  "keyPath": "o caminho da chave privada deve ser absoluto ou começar com ~/",
+  "noSsh": "o cliente ssh não foi encontrado; instale o OpenSSH",
+  "noTerminalLinux": "nenhum terminal compatível foi encontrado: instale gnome-terminal, konsole ou xterm, ou defina $TERMINAL com um deles",
+  "noTerminalMac": "o Terminal não foi encontrado em /System/Applications/Utilities",
+  "noTerminalWindows": "nem o Windows Terminal nem o Windows PowerShell foram encontrados",
+  "notUnicode": "um caminho não é Unicode válido e não pode ser passado ao terminal",
+  "port": "a porta deve estar entre 1 e 65535",
+  "startFailed": "não foi possível iniciar o terminal",
+  "tooLong": "a linha de comando do terminal é longa demais",
+  "unsafeCharacters": "o caminho da chave ou o nome de usuário contém caracteres que não podem ser passados ao terminal com segurança",
+  "username": "o nome de usuário não pode ser passado ao ssh"
+}
