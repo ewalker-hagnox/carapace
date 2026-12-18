@@ -2,7 +2,7 @@
   "hostname": "the hostname cannot be passed to ssh",
   "keyPath": "the private key path must be absolute or start with ~/",
   "noSsh": "the ssh client was not found; install OpenSSH",
-  "noTerminalLinux": "no terminal was found: set $TERMINAL or install x-terminal-emulator, gnome-terminal, konsole or xterm",
+  "noTerminalLinux": "no supported terminal was found: install gnome-terminal, konsole or xterm, or set $TERMINAL to one",
   "noTerminalMac": "Terminal was not found in /System/Applications/Utilities",
   "noTerminalWindows": "neither Windows Terminal nor Windows PowerShell was found",
   "notUnicode": "a path is not valid Unicode and cannot be passed to the terminal",

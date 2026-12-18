@@ -2,7 +2,7 @@
   "hostname": "der Hostname kann nicht an ssh übergeben werden",
   "keyPath": "der Pfad zum privaten Schlüssel muss absolut sein oder mit ~/ beginnen",
   "noSsh": "der ssh-Client wurde nicht gefunden; installieren Sie OpenSSH",
-  "noTerminalLinux": "kein Terminal gefunden: setzen Sie $TERMINAL oder installieren Sie x-terminal-emulator, gnome-terminal, konsole oder xterm",
+  "noTerminalLinux": "kein unterstütztes Terminal gefunden: installieren Sie gnome-terminal, konsole oder xterm oder setzen Sie $TERMINAL auf eines davon",
   "noTerminalMac": "Terminal wurde in /System/Applications/Utilities nicht gefunden",
   "noTerminalWindows": "weder Windows Terminal noch Windows PowerShell wurde gefunden",
   "notUnicode": "ein Pfad ist kein gültiges Unicode und kann nicht an das Terminal übergeben werden",

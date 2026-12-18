@@ -2,7 +2,7 @@
   "hostname": "o nome do host não pode ser passado ao ssh",
   "keyPath": "o caminho da chave privada deve ser absoluto ou começar com ~/",
   "noSsh": "o cliente ssh não foi encontrado; instale o OpenSSH",
-  "noTerminalLinux": "nenhum terminal encontrado: defina $TERMINAL ou instale x-terminal-emulator, gnome-terminal, konsole ou xterm",
+  "noTerminalLinux": "nenhum terminal compatível foi encontrado: instale gnome-terminal, konsole ou xterm, ou defina $TERMINAL com um deles",
   "noTerminalMac": "o Terminal não foi encontrado em /System/Applications/Utilities",
   "noTerminalWindows": "nem o Windows Terminal nem o Windows PowerShell foram encontrados",
   "notUnicode": "um caminho não é Unicode válido e não pode ser passado ao terminal",

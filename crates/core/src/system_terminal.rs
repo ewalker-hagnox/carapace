@@ -180,8 +180,7 @@ impl Probe for SystemProbe {
 /// How a Linux terminal takes the program to run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExecStyle {
-    /// `term -e program args...` (xterm, konsole, Debian's `x-terminal-emulator` and its
-    /// `*.wrapper` targets).
+    /// `term -e program args...` (xterm, konsole, alacritty, urxvt, st).
     DashE,
     /// `term -x program args...` (xfce4-terminal, mate-terminal, terminator: their `-e`
     /// takes one command string).
@@ -236,23 +235,59 @@ fn system_root(probe: &dyn Probe) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
 }
 
-/// Judged on the link target: `x-terminal-emulator` points to the terminal actually used.
-fn linux_style(probe: &dyn Probe, program: &Path) -> ExecStyle {
-    let name = probe
-        .resolve(program)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    match name.as_str() {
-        "gnome-terminal" | "kgx" | "gnome-console" | "ptyxis" | "tilix" => ExecStyle::DoubleDash,
+/// Terminals known to run what follows their option as an argument vector. Others
+/// (lxterminal, qterminal, sakura, terminology, tilix...) join and re-split it, which would let
+/// a space or quote in a host field become an ssh option or shell code: they are skipped.
+fn linux_style(name: &str) -> Option<ExecStyle> {
+    Some(match name {
+        "xterm" | "uxterm" | "konsole" | "alacritty" | "urxvt" | "urxvtc" | "rxvt-unicode"
+        | "st" => ExecStyle::DashE,
+        "gnome-terminal" | "kgx" | "gnome-console" | "ptyxis" => ExecStyle::DoubleDash,
         "kitty" | "foot" | "footclient" => ExecStyle::Direct,
         "wezterm" => ExecStyle::WezTerm,
         "xfce4-terminal" | "mate-terminal" | "terminator" => ExecStyle::DashX,
-        _ => ExecStyle::DashE,
-    }
+        _ => return None,
+    })
 }
 
-const LINUX_TERMINALS: &[&str] = &["x-terminal-emulator", "gnome-terminal", "konsole", "xterm"];
+/// `program` as a supported terminal, judged on its link target (`x-terminal-emulator`
+/// points to the terminal actually used). A Debian `<name>.wrapper` is replaced by the
+/// `<name>` next to it, called directly.
+fn linux_terminal(probe: &dyn Probe, program: PathBuf) -> Option<Terminal> {
+    let resolved = probe.resolve(&program);
+    let name = resolved.file_name()?.to_str()?.to_owned();
+    let (program, name) = match name.strip_suffix(".wrapper") {
+        Some(real) => {
+            let sibling = resolved.with_file_name(real);
+            if !probe.is_file(&sibling) {
+                return None;
+            }
+            (sibling, real.to_owned())
+        }
+        None => (program, name),
+    };
+    Some(Terminal {
+        kind: TerminalKind::Linux(linux_style(&name)?),
+        program,
+    })
+}
+
+/// Tried in this order after `$TERMINAL`; only supported ones count (see [`linux_style`]).
+const LINUX_TERMINALS: &[&str] = &[
+    "x-terminal-emulator",
+    "gnome-terminal",
+    "konsole",
+    "xterm",
+    "kgx",
+    "ptyxis",
+    "xfce4-terminal",
+    "mate-terminal",
+    "terminator",
+    "alacritty",
+    "kitty",
+    "foot",
+    "wezterm",
+];
 
 const MAC_TERMINALS: &[&str] = &[
     "/System/Applications/Utilities/Terminal.app",
@@ -262,7 +297,8 @@ const MAC_TERMINALS: &[&str] = &[
 const OSASCRIPT: &str = "/usr/bin/osascript";
 
 /// The terminal to open: on Windows, Windows Terminal, else Windows PowerShell; on macOS,
-/// Terminal.app; elsewhere `$TERMINAL`, then the first of [`LINUX_TERMINALS`] in `PATH`.
+/// Terminal.app; elsewhere `$TERMINAL`, then the first supported one of [`LINUX_TERMINALS`]
+/// in `PATH`.
 pub fn find_terminal(os: Os, probe: &dyn Probe) -> Option<Terminal> {
     match os {
         Os::Windows => {
@@ -304,12 +340,10 @@ pub fn find_terminal(os: Os, probe: &dyn Probe) -> Option<Terminal> {
                         in_path(probe, os, &v)
                     }
                 });
-            let program =
-                chosen.or_else(|| LINUX_TERMINALS.iter().find_map(|n| in_path(probe, os, n)))?;
-            Some(Terminal {
-                kind: TerminalKind::Linux(linux_style(probe, &program)),
-                program,
-            })
+            chosen
+                .into_iter()
+                .chain(LINUX_TERMINALS.iter().filter_map(|n| in_path(probe, os, n)))
+                .find_map(|program| linux_terminal(probe, program))
         }
     }
 }
@@ -388,12 +422,15 @@ fn not_unicode() -> CommandError {
     ))
 }
 
-/// Characters a POSIX single-quoted word cannot carry in every login shell: `'` ends it,
-/// `\` is an escape inside quotes in fish, `!` is history expansion in tcsh.
-fn shell_word_safe(arg: &OsStr) -> bool {
+/// What a Unix terminal may be handed. Terminal.app types the words into the user's login
+/// shell, and some terminals re-parse what follows `-e`; ssh needs none of these characters
+/// in a user, host, port or key path, so any of them is refused rather than escaped.
+fn unix_word_safe(arg: &OsStr) -> bool {
     arg.to_str().is_some_and(|s| {
-        !s.chars()
-            .any(|c| c.is_control() || matches!(c, '\'' | '\\' | '!'))
+        !s.is_empty()
+            && !s.chars().any(|c| {
+                c.is_control() || c.is_whitespace() || "\"'`$;|&<>(){}[]*?!#~\\".contains(c)
+            })
     })
 }
 
@@ -425,7 +462,7 @@ pub fn plan(
             new_console: true,
         },
         TerminalKind::MacTerminal => {
-            if !argv.iter().all(|a| shell_word_safe(a)) {
+            if !argv.iter().all(|a| unix_word_safe(a)) {
                 return Err(unsafe_characters());
             }
             let mut args = Vec::new();
@@ -441,6 +478,9 @@ pub fn plan(
             }
         }
         TerminalKind::Linux(style) => {
+            if !argv.iter().all(|a| unix_word_safe(a)) {
+                return Err(unsafe_characters());
+            }
             let mut args: Vec<OsString> = match style {
                 ExecStyle::DashE => vec!["-e".into()],
                 ExecStyle::DashX => vec!["-x".into()],
@@ -485,7 +525,7 @@ fn no_terminal(os: Os) -> CommandError {
         ),
         Os::Linux => crate::text!(
             "errors.systemTerminal.noTerminalLinux",
-            "no terminal was found: set $TERMINAL or install x-terminal-emulator, gnome-terminal, konsole or xterm"
+            "no supported terminal was found: install gnome-terminal, konsole or xterm, or set $TERMINAL to one"
         ),
     };
     CommandError::new("not_found", text)

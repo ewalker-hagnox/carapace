@@ -2,7 +2,7 @@
   "hostname": "le nom d'hôte ne peut pas être transmis à ssh",
   "keyPath": "le chemin de la clé privée doit être absolu ou commencer par ~/",
   "noSsh": "le client ssh est introuvable ; installez OpenSSH",
-  "noTerminalLinux": "aucun terminal trouvé : définissez $TERMINAL ou installez x-terminal-emulator, gnome-terminal, konsole ou xterm",
+  "noTerminalLinux": "aucun terminal pris en charge n'a été trouvé : installez gnome-terminal, konsole ou xterm, ou définissez $TERMINAL sur l'un d'eux",
   "noTerminalMac": "Terminal est introuvable dans /System/Applications/Utilities",
   "noTerminalWindows": "ni Windows Terminal ni Windows PowerShell n'ont été trouvés",
   "notUnicode": "un chemin n'est pas en Unicode valide et ne peut pas être transmis au terminal",
