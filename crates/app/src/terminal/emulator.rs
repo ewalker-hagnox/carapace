@@ -127,8 +127,9 @@ impl Emulator {
     /// size reports), in order.
     pub fn advance(&mut self, bytes: &[u8]) -> Vec<String> {
         let history = self.term.grid().history_size();
+        let alt_screen = self.mode().contains(TermMode::ALT_SCREEN);
         self.parser.advance(&mut self.term, bytes);
-        self.follow_current_match(history);
+        self.follow_current_match(history, alt_screen);
         let window = WindowSize {
             num_lines: self.size.rows,
             num_cols: self.size.cols,
@@ -290,19 +291,36 @@ impl Emulator {
     }
 
     /// Keeps the current match on its text while output scrolls it into the history: lines
-    /// there are numbered from the screen's top, so each line pushed up shifts it by one. Once
-    /// the history is full, or the text under it changed, the match is dropped.
-    fn follow_current_match(&mut self, history_before: usize) {
-        let (Some(m), Some(regex)) = (self.current.clone(), self.search.as_mut()) else {
+    /// there are numbered from the screen's top, so each line pushed into the history shifts it
+    /// up by one. The match is dropped whenever that count is unknown or the text moved another
+    /// way: the history was already full (it stops growing while lines keep scrolling), it
+    /// shrank (`clear`, `reset`), the screen switched to or from the alternate screen (less,
+    /// vim), or the text under the match changed.
+    fn follow_current_match(&mut self, history_before: usize, alt_screen_before: bool) {
+        let Some(m) = self.current.take() else {
             return;
         };
-        let pushed = self.term.grid().history_size() as i32 - history_before as i32;
+        let history = self.term.grid().history_size();
+        let alt_screen = self.mode().contains(TermMode::ALT_SCREEN);
+        if history < history_before
+            || history_before >= SCROLLBACK
+            || alt_screen != alt_screen_before
+        {
+            return;
+        }
+        let pushed = (history - history_before) as i32;
         let (mut start, mut end) = m.into_inner();
         start.line -= pushed;
         end.line -= pushed;
-        let still = start.line >= self.term.topmost_line()
-            && self.term.regex_search_right(regex, start, end) == Some(start..=end);
-        self.current = still.then_some(start..=end);
+        if start.line < self.term.topmost_line() || end.line > self.term.bottommost_line() {
+            return;
+        }
+        let Some(regex) = self.search.as_mut() else {
+            return;
+        };
+        if self.term.regex_search_right(regex, start, end) == Some(start..=end) {
+            self.current = Some(start..=end);
+        }
     }
 }
 
@@ -601,5 +619,50 @@ mod tests {
         // The text under the match changed: no stale highlight.
         emulator.advance(b"\x1b[1;1Hxxx");
         assert_eq!(emulator.current_match(), None);
+    }
+
+    #[test]
+    fn the_match_is_dropped_when_the_history_shrinks_or_the_screen_switches() {
+        let mut emulator = Emulator::new(GridSize { cols: 20, rows: 3 });
+        // A deep history with the match just above the screen: once the history is gone, the
+        // old position would be below the last row.
+        emulator.advance(&b"x\r\n".repeat(9));
+        emulator.advance(b"foo\r\n1\r\n2\r\n3");
+        assert!(emulator.set_search("foo"));
+        assert_eq!(emulator.current_match().unwrap().start().line, Line(-1));
+        // less, vim, htop: the alternate screen has no history.
+        emulator.advance(b"\x1b[?1049h");
+        assert_eq!(emulator.current_match(), None);
+        assert!(emulator.visible_matches().is_empty());
+        emulator.advance(b"\x1b[?1049l");
+        assert!(emulator.find(true));
+        assert_eq!(emulator.current_match().unwrap().start().line, Line(-1));
+        // `clear` erases the scrollback.
+        emulator.advance(b"\x1b[3J");
+        assert_eq!(emulator.current_match(), None);
+        assert!(!emulator.find(true));
+        emulator.advance(b"foo\r\nx\r\ny\r\nz");
+        assert!(emulator.find(true));
+        // `reset` (RIS) as well.
+        emulator.advance(b"\x1bc");
+        assert_eq!(emulator.current_match(), None);
+        emulator.advance(b"a\r\nb\r\nc\r\nd\r\n");
+        assert!(emulator.visible_matches().is_empty());
+    }
+
+    #[test]
+    fn the_match_is_dropped_once_the_history_is_full() {
+        let mut emulator = Emulator::new(GridSize { cols: 20, rows: 3 });
+        let mut fill = Vec::new();
+        for _ in 0..SCROLLBACK + 10 {
+            fill.extend_from_slice(b"same\r\n");
+        }
+        emulator.advance(&fill);
+        assert_eq!(emulator.term().grid().history_size(), SCROLLBACK);
+        assert!(emulator.set_search("same"));
+        emulator.advance(b"same\r\nsame\r\n");
+        // Lines scrolled without growing the history: the old position would be wrong.
+        assert_eq!(emulator.current_match(), None);
+        assert!(emulator.find(true));
     }
 }
