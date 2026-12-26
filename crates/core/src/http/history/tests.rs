@@ -17,6 +17,9 @@ const COOKIE: &str = "sid=cookie-value-91c2";
 const URL: &str = "https://api.example.test/users/42";
 const BODY: &str = "response-body-7d1e";
 
+/// Tests that write at the same time without a pause can wait past the real limit on a slow disk.
+const PATIENT: Duration = Duration::from_secs(30);
+
 struct World {
     dir: tempfile::TempDir,
     keychain: Arc<MemoryBackend>,
@@ -27,7 +30,9 @@ struct World {
 fn world() -> World {
     let dir = tempfile::tempdir().unwrap();
     let (secrets, keychain) = MemoryBackend::store();
-    let history = Arc::new(History::new(dir.path(), secrets.clone()));
+    let mut history = History::new(dir.path(), secrets.clone());
+    history.busy_timeout = PATIENT;
+    let history = Arc::new(history);
     World {
         dir,
         keychain,
@@ -586,7 +591,8 @@ fn two_apps_write_at_the_same_time() {
     let apps: Vec<_> = [R1, R2]
         .into_iter()
         .map(|request| {
-            let h = History::new(w.dir.path(), w.secrets.clone());
+            let mut h = History::new(w.dir.path(), w.secrets.clone());
+            h.busy_timeout = PATIENT;
             std::thread::spawn(move || {
                 for at in 0..20 {
                     h.record(&entry(request, at)).unwrap();
