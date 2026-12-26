@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-26)
 
 ### Features
 
@@ -12,7 +12,6 @@
 - SSH tunnels: a host keeps a list of local port forwards (local port on `127.0.0.1` only, remote host and port as seen from the server, `${var}` allowed in both). **Tunnels** in a host's menu opens a tab to add, edit, start and stop them, with their state, open connections and bytes. A tunnel runs on the host's connection for the active environment, connects first with the usual prompts, can start each time the host connects, and stops with the connection. A local port already in use is refused, never replaced by another one. Tunnels are saved in `data.json` and included in export and import. See [SSH tunnels](docs/tunnels.md). Older versions of Carapace read a `data.json` that holds tunnels but drop the tunnels the next time they save it.
 - HTTP responses are formatted by type, not only JSON: XML (SOAP, Atom, RSS, SVG), HTML, CSS and form bodies, picked from `Content-Type` or the first characters of the body. **Format** works on Text bodies in JSON, XML, HTML or CSS and keeps `${name}` references. Formatting only changes whitespace (CSS may also get the optional `;` before a `}`); a body that does not parse is shown as received. See [HTTP requests](docs/http-requests.md#responses).
 - Import requests from a curl command or a Postman collection (v2.0 and v2.1). **Import curl…** creates one request from a pasted command in bash, cmd or PowerShell quoting. **Import Postman collection…** creates a collection tree with its requests and can add the collection's variables to the project. Credentials are moved into secret variables and are stored in the keychain only after you confirm; scripts, file bodies and other unsupported parts are listed in the preview before anything is written. See [HTTP requests](docs/http-requests.md).
-
 - HTTP requests: **API key** authentication, sent in a header or a query parameter from a secret variable. Files that hold an API key (`data.json` and exports, now format version 4) are refused by older versions of Carapace. See [HTTP requests](docs/http-requests.md#secrets-in-requests).
 - HTTP requests: a query typed in the URL moves to **Params** when you leave the field, send or save. When it cannot, a line says why.
 - HTTP requests: **History** lists the past sends of a request, with what was sent and the response headers, and can put an old request back in the editor. Entries are encrypted with a key kept in the system keychain. Response bodies are kept only if you turn them on in Settings, where the history can also be turned off or cleared. Up to 50 entries per request. See [HTTP requests](docs/http-requests.md#history).
