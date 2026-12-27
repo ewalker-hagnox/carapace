@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- Host cards show the connection state on one line and, under it, how the host connects: the authentication, the jump host and the open tunnels. A line that does not fit is cut, with its full text in a tooltip. A lost or failed connection has an icon instead of a dot, and a missing jump host has a line of its own.
+
 ## 0.5.0 (2026-12-26)
 
 ### Features
