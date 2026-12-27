@@ -401,7 +401,7 @@ fn xml_space_preserve_keeps_the_element_whole() {
 }
 
 #[test]
-fn quoted_html_attribute_values_keep_their_whitespace() {
+fn html_attribute_values_keep_their_whitespace() {
     let html = |a: &str, b: &str| only_whitespace_added(a, b, Mode::Html);
     assert!(html(
         "<p title=\"a  b\">x</p>",
@@ -413,8 +413,41 @@ fn quoted_html_attribute_values_keep_their_whitespace() {
     assert!(html("<p>don't</p><p>it's</p>", "<p>don't</p>\n<p>it's</p>"));
     assert_eq!(
         markup::html_attribute_values("<a href=\"x\" b = 'y'>t=\"z\"</a>"),
-        vec![9..10, 17..18]
+        vec![8..11, 16..19]
     );
+    assert_eq!(
+        markup::html_attribute_values("<a href=/x/ b=y checked c=\"\" d= z>e=f</a>"),
+        vec![8..11, 14..15, 26..28, 32..33]
+    );
+    assert!(html("<a href=/x/y>z</a>", "<a href=/x/y>z</a>"));
+    assert!(!html("<a href=/x/y>z</a>", "<a href=/x/ y>z</a>"));
+    assert!(!html("<a href=x>z</a>", "<a href=\"x\">z</a>"));
+}
+
+#[test]
+fn html_attribute_values_come_back_as_received() {
+    let _turn = turn();
+    let text = "<!doctype html><html lang=en><head><meta name=viewport content=\"width=device-width, initial-scale=1\"></head><body><div class='a  b' id=main><p><a href=https://example.com/a?b=c&d=/>Learn more</a></p><input value='say \"hi\"' disabled><img src=x.png alt=\"\"></div></body></html>";
+    let out = pretty(TextFormat::Html, text).unwrap();
+    assert!(out.lines().count() > 6, "{out}");
+    for kept in [
+        "<html lang=en>",
+        "<meta name=viewport content=\"width=device-width, initial-scale=1\">",
+        "<div class='a  b' id=main>",
+        "<a href=https://example.com/a?b=c&d=/>Learn more</a>",
+        "value='say \"hi\"'",
+        "src=x.png",
+        "alt=\"\"",
+    ] {
+        assert!(out.contains(kept), "{kept}\n{out}");
+    }
+    let out = format_template(
+        TextFormat::Html,
+        "<div id=${id}><p class=${cls}>x</p></div>",
+    )
+    .unwrap();
+    assert!(out.contains("<div id=${id}>"), "{out}");
+    assert!(out.contains("<p class=${cls}>x</p>"), "{out}");
 }
 
 #[test]

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- HTTP responses: HTML with unquoted attribute values (`<html lang=en>`, `href=/a?b=c`) is formatted. Before, it was shown as received. Attribute values are still shown exactly as the server sent them.
+
 ## 0.5.0 (2026-12-26)
 
 ### Features
