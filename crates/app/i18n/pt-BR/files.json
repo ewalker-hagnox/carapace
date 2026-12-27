@@ -6,6 +6,12 @@
     "connectHint": "Conecte para navegar nos arquivos deste host.",
     "connect": "Conectar"
   },
+  "banner": {
+    "stale": "Esta lista pode estar desatualizada.",
+    "ended": "Desconectado.",
+    "failed": "Não foi possível reconectar.",
+    "failedWhy": "Não foi possível reconectar. {reason}"
+  },
   "pane": {
     "selected": "{count, plural, one {# selecionado} other {# selecionados}}",
     "upload": "Enviar para o remoto",

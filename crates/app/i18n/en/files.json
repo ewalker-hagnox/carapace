@@ -6,6 +6,12 @@
     "connectHint": "Connect to browse the files on this host.",
     "connect": "Connect"
   },
+  "banner": {
+    "stale": "This list may be out of date.",
+    "ended": "Disconnected.",
+    "failed": "Could not reconnect.",
+    "failedWhy": "Could not reconnect. {reason}"
+  },
   "pane": {
     "selected": "{count, plural, other {# selected}}",
     "upload": "Upload to remote",

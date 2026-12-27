@@ -1,7 +1,9 @@
 //! Files tabs: the local and remote panes of a host, with the transfer queue. One tab per host
-//! (key `files:{hostId}`), on the connection of the host's active environment.
+//! (key `files:{hostId}`), on the connection of the environment that is active when it connects. The
+//! remote listing stays when that connection ends, under a bar to open it again.
 
 mod dialogs;
+mod link;
 pub mod listing;
 mod pane;
 pub mod path;
@@ -10,21 +12,23 @@ mod source;
 pub mod transfers;
 
 use carapace_core::error::CommandError;
-use carapace_core::ssh::ConnectionInfo;
+use carapace_core::ssh::{ConnectionInfo, SshError, connection_id};
 use carapace_core::transfer::Direction;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{h_resizable, resizable_panel};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Task, Window, div,
+    App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Task, Window, div,
 };
 
-use crate::i18n::t;
+use crate::connect::{ConnState, Connections, prompts};
+use crate::i18n::{t, tf};
 use crate::model::AppModel;
 use crate::shell::workspace::{TabInfo, TabItem, Workspace};
-use crate::ui::{DotStatus, EmptyState};
+use crate::ui::{ConnectionBar, DotStatus, EmptyState};
+use link::{Cause, Change, Failure, Link, Seen};
 pub use pane::{FilePane, PaneEvent, PaneTransfer};
 use path::Side;
 use source::Source;
@@ -58,7 +62,8 @@ pub fn open(host_id: String, window: &mut Window, cx: &mut App) {
 
 enum Remote {
     Connecting,
-    Connected(Entity<FilePane>),
+    /// Connected once: the listing stays when the connection ends.
+    Open(Entity<FilePane>, Link),
     Failed,
     Disconnected,
 }
@@ -72,8 +77,12 @@ pub struct FilesTab {
     local: Entity<FilePane>,
     transfers: Entity<TransferPanel>,
     connect_task: Task<()>,
-    /// The environment of the last connect.
+    /// The environment of the last connect, which the listing belongs to.
     environment: Option<String>,
+    /// This tab is connecting again.
+    reconnecting: bool,
+    /// The button to connect, reconnect or cancel, whichever shows.
+    action_focus: FocusHandle,
 }
 
 impl FilesTab {
@@ -83,13 +92,13 @@ impl FilesTab {
         let local =
             cx.new(|cx| FilePane::new(Source::Local, t("files.panel.local", "Local"), None, cx));
         cx.subscribe(&local, Self::on_pane).detach();
-        if let Some(connections) = crate::connect::Connections::global(cx) {
-            cx.observe(&connections, |this, _, cx| {
-                if matches!(this.remote, Remote::Connecting) {
-                    cx.notify();
-                }
-            })
-            .detach();
+        if let Some(connections) = Connections::global(cx) {
+            cx.observe(&connections, |this, _, cx| this.follow_connection(cx))
+                .detach();
+        }
+        if let Some(model) = AppModel::try_global(cx) {
+            cx.observe(&model, |this, _, cx| this.check_environment(cx))
+                .detach();
         }
         let transfers = cx.new(TransferPanel::new);
         cx.subscribe(&transfers, |this, _, reveal: &Reveal, cx| {
@@ -105,6 +114,8 @@ impl FilesTab {
             transfers,
             connect_task: Task::ready(()),
             environment: None,
+            reconnecting: false,
+            action_focus: cx.focus_handle(),
         }
     }
 
@@ -140,21 +151,162 @@ impl FilesTab {
                 });
                 cx.subscribe(&pane, Self::on_pane).detach();
                 self.connection = Some(info);
-                self.remote = Remote::Connected(pane);
+                self.remote = Remote::Open(pane, Link::up(&self.seen(cx)));
             }
             Err(_) => self.remote = Remote::Failed,
         }
         self.sync(cx);
+        self.follow_connection(cx);
+    }
+
+    /// Opens the connection of the listing again, under its own environment: the active one may
+    /// be another server.
+    pub fn reconnect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.check_environment(cx);
+        if self.reconnecting || self.down().is_none() {
+            return;
+        }
+        self.reconnecting = true;
+        let (host, env) = (self.host_id.clone(), self.environment.clone());
+        let connect = crate::connect::connect(host, env, window, cx);
+        self.connect_task = cx.spawn(async move |this, cx| {
+            let result = connect.await;
+            let _ = this.update(cx, |tab, cx| tab.reconnected(result, cx));
+        });
+        self.changed(Change::Down, cx);
+    }
+
+    fn reconnected(
+        &mut self,
+        result: Result<ConnectionInfo, CommandError>,
+        cx: &mut Context<Self>,
+    ) {
+        self.reconnecting = false;
+        let seen = self.seen(cx);
+        let Remote::Open(_, link) = &mut self.remote else {
+            return;
+        };
+        let change = match result {
+            Ok(_) if link.down().is_none() => Change::Same,
+            Ok(_) => {
+                *link = Link::up(&seen);
+                Change::Back
+            }
+            Err(e) => {
+                if e.code != SshError::Cancelled.code() {
+                    link.failed(prompts::error_text(&e), &seen);
+                }
+                Change::Down
+            }
+        };
+        self.changed(change, cx);
+        self.follow_connection(cx);
+    }
+
+    /// The tab's own connection, as the registry has it.
+    fn seen(&self, cx: &App) -> Seen {
+        let environment = self.environment.as_deref();
+        let id = connection_id(&self.host_id, environment);
+        let Some(connections) = Connections::global(cx) else {
+            return Seen::default();
+        };
+        let Some(entry) = connections.read(cx).registry.get(&id) else {
+            return Seen::default();
+        };
+        Seen {
+            connected: entry.state == ConnState::Connected,
+            failed: entry.state == ConnState::Failed,
+            end: entry.end,
+            jump: crate::connect::last_end(&self.host_id, environment, cx).jump,
+            starts: entry.starts,
+            ends: entry.ends,
+        }
+    }
+
+    fn follow_connection(&mut self, cx: &mut Context<Self>) {
+        let seen = self.seen(cx);
+        let own = self.reconnecting;
+        match &mut self.remote {
+            Remote::Open(_, link) => {
+                let change = link.follow(&seen, own);
+                self.changed(change, cx);
+            }
+            Remote::Connecting => cx.notify(),
+            Remote::Failed | Remote::Disconnected => {}
+        }
+    }
+
+    fn changed(&mut self, change: Change, cx: &mut Context<Self>) {
+        let Remote::Open(pane, _) = &self.remote else {
+            return;
+        };
+        let pane = pane.clone();
+        match change {
+            Change::Same => return,
+            Change::Down => {
+                let reconnect = self.busy_word(cx).is_none();
+                let reconnect = reconnect.then(|| self.action_focus.clone());
+                pane.update(cx, |p, cx| p.set_offline(reconnect, cx));
+            }
+            Change::Back => pane.update(cx, |p, cx| p.set_online(cx)),
+        }
+        self.sync(cx);
+        self.check_environment(cx);
+    }
+
+    fn down(&self) -> Option<&link::Down> {
+        match &self.remote {
+            Remote::Open(_, link) => link.down(),
+            _ => None,
+        }
+    }
+
+    /// Without its environment the listing's connection cannot be opened again.
+    fn check_environment(&mut self, cx: &mut Context<Self>) {
+        if self.down().is_some() && self.environment_deleted(cx) {
+            self.reconnecting = false;
+            self.connect_task = Task::ready(());
+            self.remote = Remote::Disconnected;
+            self.sync(cx);
+        }
+    }
+
+    fn environment_deleted(&self, cx: &App) -> bool {
+        let (Some(env), Some(model)) = (&self.environment, AppModel::try_global(cx)) else {
+            return false;
+        };
+        let model = model.read(cx);
+        let Some(host) = model.host(&self.host_id) else {
+            return false;
+        };
+        let project = host.project_id.as_deref().and_then(|p| model.project(p));
+        project.is_none_or(|p| p.environment(env).is_none())
+    }
+
+    /// The word of the attempt under way on the tab's connection, whoever started it.
+    fn busy_word(&self, cx: &App) -> Option<SharedString> {
+        let status = Connections::global(cx).map(|c| {
+            let environment = self.environment.as_deref();
+            c.read(cx).registry.status(&self.host_id, environment)
+        });
+        match status {
+            Some(status) if status.busy => Some(status.word),
+            _ => self
+                .reconnecting
+                .then(|| t("common.connection.connecting", "Connecting")),
+        }
     }
 
     /// Tells the panes where the other one is, and the transfer panel which connection is up.
     fn sync(&mut self, cx: &mut Context<Self>) {
         let remote = match &self.remote {
-            Remote::Connected(pane) => Some(pane.clone()),
+            Remote::Open(pane, _) => Some(pane.clone()),
             _ => None,
         };
+        let connected = remote.is_some() && self.down().is_none();
         let remote_dir = remote
             .as_ref()
+            .filter(|_| connected)
             .and_then(|p| p.read(cx).path().map(str::to_owned));
         let local_dir = self
             .local
@@ -168,7 +320,6 @@ impl FilesTab {
             remote.update(cx, |p, cx| p.set_transfer_target(local_dir, cx));
         }
         let id = self.connection.as_ref().map(|c| c.connection_id.clone());
-        let connected = remote.is_some();
         self.transfers
             .update(cx, |p, cx| p.set_connection(id, connected, cx));
         cx.notify();
@@ -198,18 +349,25 @@ impl FilesTab {
                 self.enqueue(direction, request, cx);
             }
             PaneEvent::NotConnected => {
-                if side == Side::Remote {
-                    self.remote = Remote::Disconnected;
-                    self.sync(cx);
+                let seen = self.seen(cx);
+                if let Remote::Open(shown, link) = &mut self.remote
+                    && *shown == pane
+                {
+                    link.lost(&seen);
+                    self.follow_connection(cx);
                 }
             }
         }
     }
 
     fn enqueue(&mut self, direction: Direction, request: &PaneTransfer, cx: &mut Context<Self>) {
-        let (Some(info), Remote::Connected(_)) = (&self.connection, &self.remote) else {
+        let (Some(info), Remote::Open(_, link)) = (&self.connection, &self.remote) else {
             return;
         };
+        // A drag or a menu may have started before the connection ended.
+        if link.down().is_some() {
+            return;
+        }
         let id = info.connection_id.clone();
         let request = request.clone();
         TransferQueue::global(cx).update(cx, |q, cx| {
@@ -220,7 +378,7 @@ impl FilesTab {
     fn reveal(&mut self, reveal: &Reveal, cx: &mut Context<Self>) {
         let pane = match (reveal.side, &self.remote) {
             (Side::Local, _) => self.local.clone(),
-            (Side::Remote, Remote::Connected(pane)) => pane.clone(),
+            (Side::Remote, Remote::Open(pane, _)) => pane.clone(),
             _ => return,
         };
         let (dir, path) = (reveal.dir.clone(), reveal.path.clone());
@@ -236,10 +394,19 @@ impl FilesTab {
                 .icon(IconName::Plug)
                 .label(t("files.panel.connect", "Connect"))
                 .loading(loading)
+                .track_focus(&self.action_focus)
                 .on_click(cx.listener(|this, _, window, cx| this.connect(window, cx)))
         };
         let state = match &self.remote {
-            Remote::Connected(pane) => return pane.clone().into_any_element(),
+            Remote::Open(pane, link) => {
+                return div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .children(link.down().map(|down| self.connection_bar(down, cx)))
+                    .child(div().flex_1().min_h_0().child(pane.clone()))
+                    .into_any_element();
+            }
             Remote::Connecting => {
                 let environment = self.environment.as_deref();
                 let state = EmptyState::new(title).icon(IconName::Unplug).announced();
@@ -261,18 +428,71 @@ impl FilesTab {
         };
         state.size_full().into_any_element()
     }
+
+    fn bar_text(&self, down: &link::Down, cx: &App) -> SharedString {
+        if let Some(word) = self.busy_word(cx) {
+            return word;
+        }
+        match &down.failure {
+            Some(Failure {
+                reason: Some(reason),
+            }) => {
+                return tf(
+                    "files.banner.failedWhy",
+                    "Could not reconnect. {reason}",
+                    &[("reason", reason)],
+                );
+            }
+            Some(_) => return t("files.banner.failed", "Could not reconnect."),
+            None => {}
+        }
+        let what = match &down.cause {
+            Cause::Lost => t("terminal.panel.lost", "Connection lost."),
+            Cause::Jump(jump) => crate::connect::jump_ended_text(jump),
+            Cause::User => t("files.banner.ended", "Disconnected."),
+        };
+        let stale = t("files.banner.stale", "This list may be out of date.");
+        format!("{what} {stale}").into()
+    }
+
+    fn connection_bar(&self, down: &link::Down, cx: &mut Context<Self>) -> ConnectionBar {
+        let bar = ConnectionBar::new("files-connection-bar", self.bar_text(down, cx));
+        if self.busy_word(cx).is_some() {
+            return bar.busy().child(
+                crate::connect::cancel_button(&self.host_id, self.environment.as_deref())
+                    .track_focus(&self.action_focus),
+            );
+        }
+        let failed = down.failure.is_some();
+        bar.icon(if failed {
+            IconName::TriangleAlert
+        } else {
+            IconName::Unplug
+        })
+        .warning(failed || down.cause != Cause::User)
+        .child(
+            Button::new("files-reconnect")
+                .small()
+                .outline()
+                .label(t("editor.panel.reconnect", "Reconnect"))
+                .track_focus(&self.action_focus)
+                .on_click(cx.listener(|this, _, window, cx| this.reconnect(window, cx))),
+        )
+    }
 }
 
 impl TabItem for FilesTab {
     fn tab_info(&self, cx: &App) -> TabInfo {
         let status = match &self.remote {
             Remote::Connecting => DotStatus::Connecting,
-            Remote::Connected(_) => {
-                match crate::connect::connection_status(&self.host_id, cx).dot {
-                    DotStatus::Idle => DotStatus::Connected,
-                    dot => dot,
+            Remote::Open(_, link) => match link.down() {
+                None => DotStatus::Connected,
+                Some(_) if self.busy_word(cx).is_some() => DotStatus::Connecting,
+                Some(down) if down.cause == Cause::User && down.failure.is_none() => {
+                    DotStatus::Idle
                 }
-            }
+                Some(_) => DotStatus::Lost,
+            },
             Remote::Failed | Remote::Disconnected => {
                 crate::connect::connection_status(&self.host_id, cx).dot
             }
@@ -286,7 +506,15 @@ impl TabItem for FilesTab {
 }
 
 impl Render for FilesTab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Remote::Open(pane, link) = &self.remote
+            && link.down().is_none()
+            && self.action_focus.is_focused(window)
+        {
+            // The button that had the focus is gone.
+            let list = pane.focus_handle(cx);
+            window.focus(&list, cx);
+        }
         let remote = self.render_remote(cx);
         let border = cx.theme().border;
         div()
@@ -311,3 +539,6 @@ impl Render for FilesTab {
             .child(self.transfers.clone())
     }
 }
+
+#[cfg(test)]
+mod tests;

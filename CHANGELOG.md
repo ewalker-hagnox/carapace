@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- Files: when the connection ends, the remote pane keeps its list, selection and sort order under a bar that says why, with **Reconnect** (**Cancel** while connecting). Reconnecting uses the environment the list came from and lists the same folder again. Until then nothing is sent to the server: opening, editing, renaming, deleting, uploads and downloads are disabled, and a key such as Enter or F5 goes to **Reconnect**. After a refused host key or another failure, the bar shows the reason.
+
+### Fixes
+
+- Files: a failed upload when the connection drops no longer replaces the remote list with "Not connected".
+- Files: the dot of the tab follows the tab's own connection. Before, it stayed green after a disconnect and could show the connection of another environment.
+- Terminal: screen readers announce that the connection ended.
+
 ## 0.5.0 (2026-12-26)
 
 ### Features

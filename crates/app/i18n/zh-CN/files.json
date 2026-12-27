@@ -6,6 +6,12 @@
     "connectHint": "连接后即可浏览此主机上的文件。",
     "connect": "连接"
   },
+  "banner": {
+    "stale": "此列表可能不是最新的。",
+    "ended": "已断开。",
+    "failed": "无法重新连接。",
+    "failedWhy": "无法重新连接。{reason}"
+  },
   "pane": {
     "selected": "{count, plural, other {已选择 #}}",
     "upload": "上传到远程",
