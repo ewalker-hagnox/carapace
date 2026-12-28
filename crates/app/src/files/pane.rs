@@ -29,7 +29,7 @@ use super::selection::Selection;
 use super::source::{self, Source};
 use super::transfers::{TransferQueue, dir_key};
 use crate::i18n::{error_text, t, tf};
-use crate::ui::{FileHeader, FileRow, PathBar};
+use crate::ui::{FileHeader, FileRow, PathBar, notice};
 
 actions!(
     files,
@@ -721,7 +721,7 @@ impl FilePane {
         if e.code == "not_connected" && self.side() == Side::Remote && epoch == self.epoch {
             cx.emit(PaneEvent::NotConnected);
         }
-        window.push_notification(Notification::error(error_text(e)).title(title), cx);
+        window.push_notification(notice::error(error_text(e)).title(title), cx);
     }
 
     pub fn new_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -887,7 +887,7 @@ impl FilePane {
                         ],
                     );
                     window.push_notification(
-                        Notification::error(text).title(t("files.menu.notDeleted", "Not deleted")),
+                        notice::error(text).title(t("files.menu.notDeleted", "Not deleted")),
                         cx,
                     );
                 }

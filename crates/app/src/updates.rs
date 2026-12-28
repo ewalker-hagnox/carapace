@@ -23,7 +23,7 @@ use gpui_kit::{App, Global, ParentElement as _, SharedString, Styled as _, Windo
 use crate::backend::BackendExt;
 use crate::files::listing::format_size;
 use crate::i18n::{error_text, t, tf};
-use crate::ui::notify;
+use crate::ui::{notice, notify};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Phase {
@@ -72,7 +72,7 @@ pub fn init(cx: &mut App) {
     );
     cx.spawn(async move |cx| {
         while let Some(UpdateEvent::Available { info }) = rx.next().await {
-            cx.update(|cx| notice(info, cx));
+            cx.update(|cx| tell_available(info, cx));
         }
     })
     .detach();
@@ -84,7 +84,12 @@ fn prefs(cx: &App) -> Prefs {
     Prefs::of(crate::settings::try_get(cx))
 }
 
-fn notice(info: UpdateInfo, cx: &mut App) {
+/// The notice of a found version: each check replaces it.
+struct Available;
+
+const AVAILABLE: &str = "available";
+
+fn tell_available(info: UpdateInfo, cx: &mut App) {
     let version = info.version.clone();
     let note = Notification::info(tf(
         "updates.notice.current",
@@ -96,6 +101,7 @@ fn notice(info: UpdateInfo, cx: &mut App) {
         "Carapace\u{a0}{version} is available",
         &[("version", &version)],
     ))
+    .id1::<Available>(AVAILABLE)
     .action(move |_, _, _| {
         let info = info.clone();
         Button::new("update-notice-open")
@@ -170,7 +176,7 @@ fn failure_text(stage: &str, e: &CommandError) -> String {
 
 fn report(stage: &'static str, e: &CommandError, cx: &mut App) {
     notify(
-        Notification::error(failure_text(stage, e)).title(failure_title(stage, e)),
+        notice::error(failure_text(stage, e)).title(failure_title(stage, e)),
         cx,
     );
 }
@@ -210,7 +216,7 @@ fn open_release_notes(version: String, cx: &mut App) {
         if let Some(Err(e)) = run.await {
             cx.update(|cx| {
                 notify(
-                    Notification::error(failure_text("browser", &e))
+                    notice::error(failure_text("browser", &e))
                         .title(t("updates.error.pageNotOpened", "Release page not opened")),
                     cx,
                 )
@@ -227,12 +233,14 @@ fn skip(version: String, cx: &mut App) {
     cx.spawn(async move |cx| {
         let result = run.await;
         cx.update(|cx| {
-            if let Some(Err(e)) = result {
-                notify(
-                    Notification::error(error_text(&e))
+            match result {
+                Some(Ok(_)) => notice::close::<Available>(AVAILABLE, cx),
+                Some(Err(e)) => notify(
+                    notice::error(error_text(&e))
                         .title(t("settings.notSaved", "Setting not saved")),
                     cx,
-                );
+                ),
+                None => {}
             }
             crate::settings::reload(cx);
         });
@@ -384,6 +392,7 @@ fn progress_text(p: Option<Progress>) -> SharedString {
 }
 
 pub fn open_dialog(info: UpdateInfo, window: &mut Window, cx: &mut App) {
+    notice::close::<Available>(AVAILABLE, cx);
     window.open_dialog(cx, move |dialog, _, cx| {
         let version = info.version.clone();
         let backend = cx.backend();
@@ -540,7 +549,7 @@ pub fn settings_group() -> SettingGroup {
                             cx.update(|cx| {
                                 if let Some(Err(e)) = result {
                                     notify(
-                                        Notification::error(error_text(&e))
+                                        notice::error(error_text(&e))
                                             .title(t("settings.notSaved", "Setting not saved")),
                                         cx,
                                     );
@@ -668,6 +677,58 @@ mod tests {
         assert!(failure_text("install", &e).starts_with("The downloaded update is not signed"));
         let e = CommandError::from(carapace_core::updates::UpdateError::InstallFailed);
         assert!(failure_text("install", &e).ends_with("Your current version keeps working."));
+    }
+
+    #[gpui_kit::test]
+    fn a_found_version_has_one_notice_until_it_is_opened(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::AppContext as _;
+        use gpui_kit::test::TestWindowExt as _;
+
+        let home = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            cx.set_global(crate::backend::Backend::for_tests(home.path().into()).0);
+            cx.set_global(UpdateUi {
+                phase: Phase::Idle,
+                impact: Vec::new(),
+                download: 0,
+            });
+        });
+        let window = cx.open_window(gpui_kit::size(px(900.), px(600.)), |window, cx| {
+            let view = cx.new(|_| gpui_kit::Empty);
+            gpui_kit::base::Root::new(view, window, cx)
+        });
+        let wait = |cx: &mut gpui_kit::TestAppContext| {
+            for _ in 0..5 {
+                cx.run_until_parked();
+                cx.executor()
+                    .advance_clock(std::time::Duration::from_millis(200));
+            }
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, window, cx| {
+                window.render_frame(cx);
+                window.notifications(cx).len()
+            })
+            .unwrap()
+        };
+        for version in ["9.0.0", "9.0.0", "9.1.0"] {
+            let info = UpdateInfo {
+                version: version.into(),
+                date: None,
+            };
+            cx.update(|cx| tell_available(info, cx));
+            assert_eq!(wait(cx), 1);
+        }
+        cx.update_window(window.into(), |_, window, cx| {
+            window.click("update-notice-open", cx)
+        })
+        .unwrap();
+        assert_eq!(wait(cx), 0);
+        cx.update_window(window.into(), |_, window, _| {
+            assert!(window.try_find("dialog").is_some());
+        })
+        .unwrap();
     }
 
     #[test]

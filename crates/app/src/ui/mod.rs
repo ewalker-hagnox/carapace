@@ -8,7 +8,7 @@ mod file_row;
 mod host_card;
 mod kv_table;
 mod method_badge;
-mod notice;
+pub mod notice;
 mod path_bar;
 mod request_card;
 mod status_dot;

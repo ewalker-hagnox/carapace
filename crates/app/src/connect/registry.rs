@@ -13,14 +13,13 @@ use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use futures::future::{LocalBoxFuture, Shared, WeakShared};
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, SharedString, Task};
 
 use super::route::{Kind, LegResult};
 use crate::backend::BackendExt;
 use crate::i18n::{t, tf};
 use crate::model::AppModel;
-use crate::ui::DotStatus;
+use crate::ui::{DotStatus, notice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ConnState {
@@ -250,6 +249,12 @@ struct Running<T: std::future::Future> {
 
 type Flows<T> = HashMap<String, Running<LocalBoxFuture<'static, T>>>;
 
+/// The notice of a failed connect, by connection id: gone once a new attempt starts.
+pub(super) struct ConnectFailed;
+
+/// The notice of a lost jump host, by its connection id: gone once it is connected again.
+struct JumpLost;
+
 /// The app-wide connection registry. Updated by connect, disconnect and the core's
 /// connection-ended events; views observe it.
 pub struct Connections {
@@ -352,7 +357,9 @@ impl Connections {
         cx: &mut Context<Self>,
     ) -> u64 {
         self.last_token += 1;
-        self.told.remove(&connection_id(host_id, environment_id));
+        let id = connection_id(host_id, environment_id);
+        self.told.remove(&id);
+        notice::close::<ConnectFailed>(id, cx);
         self.update_registry(cx, |r| {
             r.start(host_id, environment_id);
             if kind == Kind::Route {
@@ -423,6 +430,10 @@ impl Connections {
         }
         if kind == Kind::Route && state != ConnState::Connected {
             self.asked.remove(connection_id);
+        }
+        if state == ConnState::Connected {
+            notice::close::<ConnectFailed>(connection_id.to_owned(), cx);
+            notice::close::<JumpLost>(connection_id.to_owned(), cx);
         }
         // Cancelled for this caller only: another route still connects it as its jump host.
         let still = kind == Kind::Route
@@ -542,8 +553,9 @@ fn tell_jump_lost(jump: &str, cx: &mut Context<Connections>) {
         let Some(window) = crate::ui::any_window(cx) else {
             return;
         };
-        let note = Notification::error(jump_ended_text(&name))
-            .title(t("workspace.status.lost", "Connection lost"));
+        let note = notice::error(jump_ended_text(&name))
+            .title(t("workspace.status.lost", "Connection lost"))
+            .id1::<JumpLost>(jump.clone());
         let shown = window.update(cx, |_, window, cx| window.push_notification(note, cx));
         if shown.is_ok() {
             connections.update(cx, |c, _| c.told.insert(jump));

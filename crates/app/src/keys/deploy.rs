@@ -23,7 +23,7 @@ use crate::i18n::{t, tf};
 use crate::manage::form_dialog::{self, Closer};
 use crate::manage::notify_error;
 use crate::model::AppModel;
-use crate::ui::notify;
+use crate::ui::{notice, notify};
 
 #[derive(Clone)]
 pub struct HostItem {
@@ -195,7 +195,7 @@ impl Render for DeployForm {
 pub fn result_note(result: DeployResult, host: &str) -> Notification {
     if result.restricted {
         // Only lines with options (command=, restrict...) hold the key: it cannot log in normally.
-        return Notification::warning(tf(
+        return notice::warning(tf(
             "keys.actions.restrictedText",
             "Key present with restrictions (options) on {host}; not changed. Edit authorized_keys by hand to allow normal logins.",
             &[("host", host)],
@@ -246,7 +246,7 @@ async fn deploy_to(
     let Ok(Some((connecting, label))) = connecting else {
         cx.update(|cx| {
             notify(
-                Notification::error(t("keys.actions.hostGone", "The host no longer exists."))
+                notice::error(t("keys.actions.hostGone", "The host no longer exists."))
                     .title(failed()),
                 cx,
             )

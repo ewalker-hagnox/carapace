@@ -43,6 +43,7 @@ pub fn apply(window: Option<&mut Window>, cx: &mut App) {
         (s.palette.unwrap_or_default(), s.accent_color.clone())
     });
     palette::apply(set, accent.as_deref(), cx);
+    Theme::update(cx, crate::ui::notice::place);
 }
 
 /// Switches the theme and saves the choice. A failed save keeps the new theme for this run.
@@ -61,4 +62,40 @@ pub fn set(choice: Choice, window: Option<&mut Window>, cx: &mut App) {
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use carapace_core::config::Palette;
+    use gpui_kit::component::ActiveTheme as _;
+    use gpui_kit::{Anchor, TestAppContext, px};
+
+    use super::*;
+
+    #[gpui_kit::test]
+    fn notifications_keep_their_place_after_a_theme_or_color_change(cx: &mut TestAppContext) {
+        let home = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_global(crate::backend::Backend::for_tests(home.path().into()).0);
+            let check = |cx: &App| {
+                let settings = &cx.theme().notification;
+                assert_eq!(settings.placement, Anchor::BottomRight);
+                assert_eq!(settings.margins.right, px(16.));
+                assert_eq!(settings.margins.bottom, px(48.));
+                assert_eq!(settings.max_items, 10);
+            };
+            init(cx);
+            check(cx);
+            for choice in [Choice::Light, Choice::Dark, Choice::System] {
+                cx.set_global(ThemeChoice(choice));
+                apply(None, cx);
+                check(cx);
+            }
+            palette::apply(Palette::Plum, Some("#ff8800"), cx);
+            check(cx);
+            Theme::change(ThemeMode::Light, None, cx);
+            check(cx);
+        });
+    }
 }

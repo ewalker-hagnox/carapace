@@ -20,7 +20,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::ContextMenuExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
 use gpui_kit::{
     App, AppContext as _, Bounds, ClipboardItem, Context, Entity, EntityInputHandler, FocusHandle,
@@ -43,7 +42,7 @@ use crate::backend::BackendExt as _;
 use crate::i18n::{error_text, t, tf};
 use crate::model::AppModel;
 use crate::shell::workspace::{TabInfo, TabItem};
-use crate::ui::{ConnectionBar, DotStatus, EmptyState};
+use crate::ui::{ConnectionBar, DotStatus, EmptyState, notice};
 
 const BLINK: Duration = Duration::from_millis(530);
 
@@ -928,7 +927,7 @@ fn report_button(button: MouseButton) -> Option<MouseButtonCode> {
 }
 
 fn notify(title: SharedString, message: SharedString, cx: &mut App) {
-    crate::ui::notify(Notification::error(message).title(title), cx);
+    crate::ui::notify(notice::error(message).title(title), cx);
 }
 
 impl TabItem for TerminalView {

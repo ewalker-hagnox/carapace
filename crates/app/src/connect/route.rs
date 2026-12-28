@@ -10,13 +10,11 @@ use carapace_core::resolve::{self, Leg, Place, RouteFailure};
 use carapace_core::ssh::{ConnectionInfo, Hop, connection_id};
 use futures::channel::oneshot;
 use futures::{Future, FutureExt as _};
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, AsyncApp, AsyncWindowContext, Entity, Task, Window};
 
 use super::prompts::{self, HopContext};
 use super::registry::{Progress, SharedFlow, SharedLeg};
-use super::{ConnState, Connections, Flow, cancelled, notify_error};
+use super::{ConnState, Connections, Flow, cancelled, tell_failed};
 use crate::backend::BackendExt;
 use crate::i18n::{t, tf};
 use crate::model::AppModel;
@@ -452,7 +450,7 @@ impl Route {
                 Some(model.project(project)?.environment(env)?.name.clone())
             });
             let (title, body) = prompts::missing_text(&names, environment.as_deref());
-            window.push_notification(Notification::error(body).title(title).autohide(false), cx);
+            tell_failed(&self.connection_id, title, body, window, cx);
             return;
         }
         let title = if err.code == "missing_variables" {
@@ -460,7 +458,8 @@ impl Route {
         } else {
             t("hostConnection.connectionFailed", "Connection failed")
         };
-        notify_error(err, title, window, cx);
+        let body = prompts::error_text(err);
+        tell_failed(&self.connection_id, title, body, window, cx);
     }
 }
 

@@ -31,6 +31,7 @@ pub use page::EditedFilesPage;
 use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
 use crate::shell::workspace::{Route, Workspace};
+use crate::ui::notice;
 
 /// The external editor setting as last read or saved.
 struct EditorSetting(ExternalEditor);
@@ -100,7 +101,7 @@ pub fn pick_app(cx: &mut App) {
             Ok(Err(e)) => {
                 log::warn!("file picker failed: {e}");
                 cx.update(|cx| {
-                    crate::ui::notify(Notification::error(not_opened()).title(not_opened()), cx)
+                    crate::ui::notify(notice::error(not_opened()).title(not_opened()), cx)
                 });
                 None
             }
@@ -132,7 +133,7 @@ pub fn setting_not_saved(e: &CommandError, cx: &mut App) {
             "settings.externalEditor.notAnEditor",
             "This program runs scripts or commands; it is not an editor. Pick your editor's program file.",
         );
-        crate::ui::notify(Notification::error(text).title(title), cx);
+        crate::ui::notify(notice::error(text).title(title), cx);
     } else {
         notify_error(title, e, cx);
     }
@@ -242,13 +243,7 @@ impl EditedFiles {
                 let gone: Vec<String> = shown.difference(&live).cloned().collect();
                 for key in gone {
                     shown.remove(&key);
-                    cx.update(|cx| {
-                        if let Some(window) = crate::ui::any_window(cx) {
-                            let _ = window.update(cx, |_, window, cx| {
-                                window.remove_notification1::<FileAlert>(key, cx)
-                            });
-                        }
-                    });
+                    cx.update(|cx| notice::close::<FileAlert>(key, cx));
                 }
             }
         });
@@ -259,7 +254,7 @@ pub fn init(cx: &mut App) {
     let setting = setting::editor_setting(&cx.backend().store).unwrap_or_else(|e| {
         log::warn!("external editor setting not read: {}", e.code);
         let title = t("settings.externalEditor.notRead", "Setting not read");
-        let note = Notification::error(error_text(&e)).title(title);
+        let note = notice::error(error_text(&e)).title(title);
         cx.defer(move |cx| crate::ui::notify(note, cx));
         ExternalEditor::default()
     });
@@ -339,7 +334,7 @@ fn review_button(
 }
 
 fn alert_recovered(count: usize, cx: &mut App) {
-    let note = Notification::warning(t(
+    let note = notice::warning(t(
         "externalEditor.alerts.recoveredText",
         "Carapace closed before the changes reached the server.",
     ))
@@ -445,7 +440,7 @@ fn alert_file(file: &EditedFile, cx: &mut App) {
     let note = if file.state == State::Waiting {
         Notification::info(text)
     } else {
-        Notification::warning(text)
+        notice::warning(text)
     }
     .title(title)
     .id1::<FileAlert>(alert_key(file))
@@ -455,7 +450,7 @@ fn alert_file(file: &EditedFile, cx: &mut App) {
 
 /// A failure told to the user: `title` over the error's text.
 pub fn notify_error(title: SharedString, err: &CommandError, cx: &mut App) {
-    crate::ui::notify(Notification::error(error_text(err)).title(title), cx);
+    crate::ui::notify(notice::error(error_text(err)).title(title), cx);
 }
 
 /// A yes/no question; closing the dialog answers no.

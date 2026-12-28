@@ -14,12 +14,12 @@ use carapace_core::error::CommandError;
 use carapace_core::ssh::{ConnectionInfo, connection_id};
 use carapace_core::tunnel::{self, State, Status};
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, SharedString, Task, Window};
 
 use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
 use crate::model::AppModel;
+use crate::ui::notice;
 pub use form::{open_add, open_duplicate, open_edit};
 use state::{Pending, Row};
 pub use tab::open;
@@ -401,7 +401,7 @@ pub fn start_at_connect(info: &ConnectionInfo, began: std::time::Instant, cx: &m
             });
             if failed > 0 {
                 cx.update(|cx| {
-                    let note = Notification::warning(tf(
+                    let note = notice::warning(tf(
                         "tunnels.notStarted.text",
                         "{count, plural, one {# tunnel of {host} did not start.} other {# tunnels of {host} did not start.}} See its Tunnels tab.",
                         &[("count", &failed.to_string()), ("host", &host.name)],

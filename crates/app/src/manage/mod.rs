@@ -29,7 +29,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, SharedString, Window};
 
 pub use project_page::ProjectPage;
@@ -39,6 +38,7 @@ use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
 use crate::model::{AppModel, Scope};
 use crate::shell::workspace::{Route, Workspace};
+use crate::ui::notice;
 
 type Res<T> = Result<T, CommandError>;
 
@@ -84,7 +84,7 @@ pub fn apply<T: Send + 'static>(
 }
 
 pub fn notify_error(title: SharedString, error: &CommandError, cx: &mut App) {
-    crate::ui::notify(Notification::error(error_text(error)).title(title), cx);
+    crate::ui::notify(notice::error(error_text(error)).title(title), cx);
 }
 
 fn not_saved(noun: &str) -> SharedString {
