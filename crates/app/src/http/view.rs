@@ -27,6 +27,7 @@ use crate::backend::BackendExt as _;
 use crate::i18n::{error_text, t, tf};
 use crate::model::AppModel;
 use crate::shell::workspace::{TabInfo, TabItem, TabStatus, Work};
+use crate::ui::notice;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
@@ -1473,9 +1474,8 @@ impl RequestView {
 
 fn notify_save_failed(message: SharedString, window: &mut Window, cx: &mut App) {
     use gpui_kit::component::WindowExt as _;
-    use gpui_kit::component::notification::Notification;
     window.push_notification(
-        Notification::error(message).title(t("requests.response.saveFailed", "Body not saved")),
+        notice::error(message).title(t("requests.response.saveFailed", "Body not saved")),
         cx,
     );
 }

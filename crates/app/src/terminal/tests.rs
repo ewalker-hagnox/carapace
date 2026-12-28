@@ -354,6 +354,35 @@ fn new_terminal_shortcut_reaches_the_app_not_the_shell(cx: &mut TestAppContext) 
     assert!(sent(&f, cx).is_empty());
 }
 
+#[gpui_kit::test]
+fn the_notice_shortcut_leaves_the_shell_and_the_focus_alone(cx: &mut TestAppContext) {
+    use gpui_kit::component::WindowExt as _;
+    let f = open(cx);
+    cx.update(crate::ui::notice::init);
+    let key = if cfg!(target_os = "macos") {
+        "cmd-shift-x"
+    } else {
+        "ctrl-shift-x"
+    };
+    let notices = |cx: &mut TestAppContext| {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+        cx.update_window(f.window.into(), |_, window, cx| {
+            assert!(f.view.read(cx).focus.is_focused(window));
+            window.notifications(cx).len()
+        })
+        .unwrap()
+    };
+    cx.update(|cx| crate::ui::notify(crate::ui::notice::error("lost"), cx));
+    assert_eq!(notices(cx), 1);
+    press(&f, &[key], cx);
+    assert_eq!(notices(cx), 0);
+    press(&f, &[key], cx);
+    assert_eq!(notices(cx), 0);
+    assert!(sent(&f, cx).is_empty());
+}
+
 /// A layout whose 0 key types `à`, as GPUI's macOS table has it for AZERTY. Like GPUI's
 /// mappers, it maps only when asked to use key equivalents.
 struct AzertyMapper;

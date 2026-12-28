@@ -28,6 +28,7 @@ use gpui_kit::{
 use super::view::{RequestView, ResponseTab};
 use crate::backend::BackendExt as _;
 use crate::i18n::{t, tf};
+use crate::ui::notice;
 pub use settings::settings_group;
 
 actions!(
@@ -497,8 +498,9 @@ impl HistoryView {
                         Some(_) => this.entry = None,
                         None => cx.set_global(Emptied),
                     },
-                    Err(e) => window
-                        .push_notification(Notification::error(problem(e).1).title(failed()), cx),
+                    Err(e) => {
+                        window.push_notification(notice::error(problem(e).1).title(failed()), cx)
+                    }
                 }
                 this.reload(cx);
             });

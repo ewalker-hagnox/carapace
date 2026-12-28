@@ -45,12 +45,6 @@ fn server() -> u16 {
     port
 }
 
-/// A port nothing listens on.
-fn closed_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
-}
-
 struct Fixture {
     dir: tempfile::TempDir,
     keychain: Arc<MemoryBackend>,
@@ -586,7 +580,8 @@ fn a_send_shows_its_response_and_a_late_one_joins_the_list(cx: &mut TestAppConte
 
 #[gpui_kit::test]
 fn a_failed_send_is_listed_with_its_reason(cx: &mut TestAppContext) {
-    let f = Fixture::new(closed_port(), cx);
+    let port = carapace_core::ssh::test_server::free_port();
+    let f = Fixture::new(port, cx);
     f.send(cx);
     let rows = f.history(cx).list(&f.request.id).unwrap();
     let spoken = super::render::spoken(&rows[0]);

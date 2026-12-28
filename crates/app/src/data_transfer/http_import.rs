@@ -28,7 +28,7 @@ use crate::backend::BackendExt;
 use crate::i18n::{t, tf};
 use crate::manage::{call, location};
 use crate::model::AppModel;
-use crate::ui::notify;
+use crate::ui::{notice, notify};
 use carapace_core::data_transfer::plan::ItemKind;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -533,7 +533,7 @@ impl HttpImportView {
                     );
                     if done.credentials_too_long > 0 {
                         notify(
-                            Notification::warning(t(
+                            notice::warning(t(
                                 "httpImport.done.tooLong",
                                 "A credential is too long for the system keychain and was left empty.",
                             ))
@@ -708,7 +708,7 @@ pub fn import_postman(project_id: Option<String>, parent_id: Option<String>, cx:
                         Some(Ok(parsed)) => parsed,
                         Some(Err(())) => {
                             notify(
-                                Notification::error(t(
+                                notice::error(t(
                                     "httpImport.readFailed",
                                     "The file could not be read.",
                                 ))

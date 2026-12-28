@@ -14,7 +14,6 @@ use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Editor, EditorState, InputEvent, RopeExt as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, WindowExt as _, h_flex,
@@ -35,7 +34,7 @@ use crate::files::listing::format_size;
 use crate::i18n::{error_text, t, tf};
 use crate::model::AppModel;
 use crate::shell::workspace::{TabInfo, TabItem};
-use crate::ui::DotStatus;
+use crate::ui::{DotStatus, notice};
 
 /// Biggest file the editor opens (bytes on disk); larger ones are refused before reading.
 pub const MAX_EDIT_BYTES: u64 = carapace_core::sftp::MAX_TEXT_BYTES as u64;
@@ -589,7 +588,7 @@ impl EditorTab {
                     tab.phase = Phase::Ready;
                     cx.notify();
                     window.push_notification(
-                        Notification::error(error_text(&e))
+                        notice::error(error_text(&e))
                             .title(t("editor.docs.notReloaded", "File not reloaded")),
                         cx,
                     );

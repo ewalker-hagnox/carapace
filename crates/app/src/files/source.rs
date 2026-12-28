@@ -24,8 +24,13 @@ pub enum Source {
     Remote { connection_id: String },
 }
 
-fn interrupted() -> CommandError {
+pub fn interrupted() -> CommandError {
     CommandError::from(FsError::NotConnected)
+}
+
+/// What a remote call answers without a connection, without asking the server.
+pub fn not_connected<T: 'static>() -> Op<T> {
+    futures::future::ready(Err(interrupted())).boxed_local()
 }
 
 impl Source {

@@ -5,11 +5,11 @@ mod page;
 pub use page::page;
 
 use carapace_core::config::{Settings, SettingsPatch};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Global};
 
 use crate::backend::BackendExt;
 use crate::i18n::{error_text, t};
+use crate::ui::notice;
 
 /// The last settings read or saved.
 struct Saved(Settings);
@@ -70,6 +70,6 @@ pub fn update(patch: SettingsPatch, cx: &mut App) {
 }
 
 pub(super) fn notify_failure(message: gpui_kit::SharedString, cx: &mut App) {
-    let note = Notification::error(message).title(t("settings.notSaved", "Setting not saved"));
+    let note = notice::error(message).title(t("settings.notSaved", "Setting not saved"));
     crate::ui::notify(note, cx);
 }

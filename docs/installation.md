@@ -45,11 +45,11 @@ Without a provider, saving or using a stored secret fails with a message asking 
 
 ## Updating
 
-Carapace checks for a new release about 10 seconds after it starts, then once a day while it runs. When one exists, a notice offers **Update**, **Later** or **Skip this version**; nothing is installed until you choose **Update**. You can also check from **Settings > Updates** and turn the automatic check off there.
+Carapace checks for a new release about 10 seconds after it starts, then once a day while it runs. When one exists, a notification offers **Update**, which opens a dialog with the release notes and the choices **Update**, **Later** and **Skip this version**; nothing is installed until you choose **Update** in that dialog. You can also check from **Settings > Updates** and turn the automatic check off there.
 
 **Update** downloads the new version, checks its signature and replaces the running program, then Carapace restarts. A download whose signature does not match the key built into Carapace is refused. If transfers are running, editors hold unsaved changes or edited files were not uploaded, Carapace asks first.
 
-The update replaces the program file in place on Windows and Linux, so its folder must be writable by you. On macOS, and when the folder is not writable, the notice offers **Download** instead, which opens the release page.
+The update replaces the program file in place on Windows and Linux, so its folder must be writable by you. On macOS, and when the folder is not writable, the dialog offers **Download** instead, which opens the release page.
 
 Your hosts, keys and settings live in the data folder, not in the app, so replacing the program by hand keeps them too.
 

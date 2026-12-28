@@ -17,14 +17,15 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::dialog::DialogId;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, Global, SharedString, Task, Window,
 };
 
+use super::dialogs::file_names;
 use super::path::Side;
 use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
+use crate::ui::notice;
 
 /// A conflict the core waits on: the destination exists.
 #[derive(Debug, Clone, PartialEq)]
@@ -38,11 +39,33 @@ pub struct Conflict {
     pub incoming_modified: Option<i64>,
 }
 
+/// Events taken at once from the core.
+const MAX_EVENTS: usize = 256;
+
 struct Prompt {
     conflict: Conflict,
     window: AnyWindowHandle,
     dialog: Option<DialogId>,
 }
+
+/// The failed transfers of a connection since it last had none active.
+#[derive(Default)]
+struct Batch {
+    failed: Vec<Failed>,
+    /// Failures the notice does not show yet.
+    untold: bool,
+    /// The connection has no active transfer left: its next failure starts a new batch.
+    over: bool,
+}
+
+struct Failed {
+    job_id: String,
+    name: String,
+    reason: SharedString,
+}
+
+/// The notice of the failed transfers of a connection, by connection id.
+struct FailedTransfers;
 
 pub struct TransferQueue {
     jobs: Vec<TransferView>,
@@ -52,6 +75,8 @@ pub struct TransferQueue {
     prompt: Option<Prompt>,
     /// Jobs whose top-level item is written, unless a conflict on it is skipped.
     keeps_name: HashSet<String>,
+    /// The failures told by the notice of each connection, by connection id.
+    batches: HashMap<String, Batch>,
     _listen: Task<()>,
 }
 
@@ -83,9 +108,38 @@ fn newer(previous: Option<&TransferView>, next: TransferView) -> Option<Transfer
     }
 }
 
+/// Title and body of the notice for `failed`. Files that failed for the same reason share a line.
+fn failed_text(failed: &[Failed]) -> (SharedString, SharedString) {
+    const NAMES: usize = 3;
+    let title = match failed {
+        [_] => t("transfers.queue.failedOneTitle", "Transfer failed"),
+        _ => tf(
+            "transfers.queue.failedManyTitle",
+            "{count, plural, one {1 transfer failed} other {# transfers failed}}",
+            &[("count", &failed.len().to_string())],
+        ),
+    };
+    let mut reasons: Vec<(&SharedString, Vec<&str>)> = Vec::new();
+    for f in failed {
+        match reasons.iter_mut().find(|(reason, _)| *reason == &f.reason) {
+            Some((_, names)) => names.push(&f.name),
+            None => reasons.push((&f.reason, vec![&f.name])),
+        }
+    }
+    let lines: Vec<String> = reasons
+        .into_iter()
+        .map(|(reason, names)| {
+            let names = file_names(&names, NAMES);
+            let args = [("name", names.as_str()), ("reason", reason.as_ref())];
+            tf("transfers.queue.failedOne", "{name}: {reason}", &args).to_string()
+        })
+        .collect();
+    (title, lines.join("\n").into())
+}
+
 /// Shows an error notification in the main window.
 pub fn notify_error(title: SharedString, message: SharedString, cx: &mut App) {
-    crate::ui::notify(Notification::error(message).title(title), cx);
+    crate::ui::notify(notice::error(message).title(title), cx);
 }
 
 impl TransferQueue {
@@ -103,17 +157,20 @@ impl TransferQueue {
     }
 
     fn new(cx: &mut Context<Self>) -> Self {
-        let (tx, mut rx) = mpsc::unbounded();
+        let (tx, rx) = mpsc::unbounded();
+        let mut rx = rx.ready_chunks(MAX_EVENTS);
         let snapshot = cx
             .backend()
             .transfers
             .subscribe(Arc::new(move |event| tx.unbounded_send(event).is_ok()));
         let listen = cx.spawn(async move |this, cx| {
-            while let Some(event) = rx.next().await {
-                if this
-                    .update(cx, |queue, cx| queue.on_event(event, cx))
-                    .is_err()
-                {
+            // Events that came together are applied before their failures are told, so that a
+            // lost connection is announced once and not once per transfer.
+            while let Some(events) = rx.next().await {
+                for event in events {
+                    let _ = this.update(cx, |queue, cx| queue.on_event(event, cx));
+                }
+                if this.update(cx, |q, cx| q.tell_failures(cx)).is_err() {
                     break;
                 }
             }
@@ -124,6 +181,7 @@ impl TransferQueue {
             conflicts: VecDeque::new(),
             prompt: None,
             keeps_name: HashSet::new(),
+            batches: HashMap::new(),
             _listen: listen,
         }
     }
@@ -156,6 +214,7 @@ impl TransferQueue {
                 for id in &job_ids {
                     self.keeps_name.remove(id);
                 }
+                self.forget_failures(&job_ids, cx);
             }
             TransferEvent::Conflict {
                 job_id,
@@ -206,13 +265,19 @@ impl TransferQueue {
                 .filter(|_| merged.state == carapace_core::transfer::TransferState::Failed)
             {
                 let reason = error_text(&CommandError::new(error.code, error.text.clone()));
-                let message = tf(
-                    "transfers.queue.failedOne",
-                    "{name}: {reason}",
-                    &[("name", &merged.name), ("reason", &reason)],
-                );
-                let title = t("transfers.queue.failedOneTitle", "Transfer failed");
-                cx.defer(move |cx| notify_error(title, message, cx));
+                let batch = self
+                    .batches
+                    .entry(merged.connection_id.clone())
+                    .or_default();
+                if batch.over {
+                    *batch = Batch::default();
+                }
+                batch.untold = true;
+                batch.failed.push(Failed {
+                    job_id: merged.id.clone(),
+                    name: merged.name.clone(),
+                    reason,
+                });
             }
             if self
                 .prompt
@@ -223,6 +288,35 @@ impl TransferQueue {
                 self.prompt_next(cx);
             }
         }
+    }
+
+    /// Shows the new failures, one notice per connection, and ends the batches of the
+    /// connections with no active transfer left.
+    fn tell_failures(&mut self, cx: &mut Context<Self>) {
+        for (connection_id, batch) in &mut self.batches {
+            if std::mem::take(&mut batch.untold) {
+                let (title, body) = failed_text(&batch.failed);
+                let note = notice::error(body)
+                    .title(title)
+                    .id1::<FailedTransfers>(connection_id.clone());
+                crate::ui::notify(note, cx);
+            }
+            batch.over = !self
+                .jobs
+                .iter()
+                .any(|j| j.connection_id == *connection_id && !j.state.finished());
+        }
+    }
+
+    /// Transfers left the list: the notice of a connection goes with the last failure it tells.
+    fn forget_failures(&mut self, job_ids: &[String], cx: &mut Context<Self>) {
+        self.batches.retain(|connection_id, batch| {
+            batch.failed.retain(|f| !job_ids.contains(&f.job_id));
+            if batch.failed.is_empty() {
+                notice::close::<FailedTransfers>(connection_id.clone(), cx);
+            }
+            !batch.failed.is_empty()
+        });
     }
 
     /// Queues `sources` for copy into `target_dir` and asks about conflicts.
@@ -357,7 +451,7 @@ impl TransferQueue {
                 }
             }
             Err(e) => window.push_notification(
-                Notification::error(error_text(&CommandError::from(e))).title(t(
+                notice::error(error_text(&CommandError::from(e))).title(t(
                     "transfers.queue.answerNotSent",
                     "Conflict answer not sent",
                 )),
@@ -447,6 +541,125 @@ mod tests {
         assert!(!skips_item(Decision::Skip, false));
         assert!(!skips_item(Decision::Rename, true));
         assert!(!skips_item(Decision::Overwrite, true));
+    }
+
+    fn failed(name: &str, reason: &str) -> Failed {
+        Failed {
+            job_id: name.into(),
+            name: name.into(),
+            reason: reason.to_owned().into(),
+        }
+    }
+
+    #[test]
+    fn failures_with_one_reason_share_a_line() {
+        let text = |failed: &[Failed]| {
+            let (title, body) = failed_text(failed);
+            (title.to_string(), body.to_string())
+        };
+        let lost = "The host is not connected";
+        assert_eq!(
+            text(&[failed("a.log", lost)]),
+            (
+                "Transfer failed".into(),
+                "a.log: The host is not connected".into()
+            )
+        );
+        let many = ["a.log", "b.log", "c.log", "d.log", "e.log", "f.log"].map(|n| failed(n, lost));
+        assert_eq!(
+            text(&many),
+            (
+                "6 transfers failed".into(),
+                "a.log, b.log, c.log and 3 more: The host is not connected".into()
+            )
+        );
+        let mixed = [
+            failed("a.log", "Permission denied"),
+            failed("b.log", lost),
+            failed("c.log", "Permission denied"),
+        ];
+        assert_eq!(
+            text(&mixed).1,
+            "a.log, c.log: Permission denied\nb.log: The host is not connected"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_batch_of_failures_has_one_notice_per_connection(cx: &mut gpui_kit::TestAppContext) {
+        use carapace_core::files::FsError;
+        use gpui_kit::component::WindowExt as _;
+
+        let home = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            cx.set_global(crate::backend::Backend::for_tests(home.path().into()).0);
+        });
+        let window = cx.add_window(|window, cx| {
+            let view = cx.new(|_| gpui_kit::Empty);
+            gpui_kit::base::Root::new(view, window, cx)
+        });
+        let queue = cx.update(TransferQueue::global);
+        let set = |id: &str, connection: &str, state: TransferState, cx: &mut App| {
+            let error = FsError::invalid("refused");
+            let transfer = TransferView {
+                connection_id: connection.into(),
+                name: format!("{id}.log"),
+                error: (state == TransferState::Failed).then(|| (&error).into()),
+                ..job(id, state)
+            };
+            let transfer = Box::new(transfer);
+            queue.update(cx, |q, cx| {
+                q.on_event(TransferEvent::Updated { transfer }, cx);
+                q.tell_failures(cx);
+            });
+        };
+        let removed = |ids: &[&str], cx: &mut App| {
+            let job_ids = ids.iter().map(|id| (*id).to_owned()).collect();
+            queue.update(cx, |q, cx| {
+                q.on_event(TransferEvent::Removed { job_ids }, cx);
+                q.tell_failures(cx);
+            });
+        };
+        let notices = |cx: &mut gpui_kit::TestAppContext| {
+            for _ in 0..5 {
+                cx.run_until_parked();
+                cx.executor()
+                    .advance_clock(std::time::Duration::from_millis(200));
+            }
+            cx.run_until_parked();
+            cx.update_window(window.into(), |_, window, cx| {
+                window.notifications(cx).len()
+            })
+            .unwrap()
+        };
+        let told = |connection: &str, cx: &mut gpui_kit::TestAppContext| {
+            queue.read_with(cx, |q, _| {
+                q.batches.get(connection).map_or(0, |b| b.failed.len())
+            })
+        };
+
+        let ids: Vec<String> = (0..20).map(|i| i.to_string()).collect();
+        for state in [TransferState::Queued, TransferState::Failed] {
+            ids.iter()
+                .for_each(|id| cx.update(|cx| set(id, "a", state, cx)));
+        }
+        assert_eq!((notices(cx), told("a", cx)), (1, 20));
+
+        cx.update(|cx| set("other", "b", TransferState::Failed, cx));
+        assert_eq!((notices(cx), told("a", cx), told("b", cx)), (2, 20, 1));
+
+        // The connection had no active transfer left: this one is not added to the 20.
+        cx.update(|cx| set("later", "a", TransferState::Failed, cx));
+        assert_eq!((notices(cx), told("a", cx)), (2, 1));
+
+        cx.update(|cx| set("stopped", "c", TransferState::Cancelled, cx));
+        assert_eq!((notices(cx), told("c", cx)), (2, 0));
+
+        cx.update(|cx| removed(&["later"], cx));
+        assert_eq!((notices(cx), told("a", cx)), (1, 0));
+        cx.update(|cx| removed(&["other"], cx));
+        assert_eq!(notices(cx), 0);
     }
 
     #[test]

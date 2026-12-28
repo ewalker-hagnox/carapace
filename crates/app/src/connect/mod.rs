@@ -27,15 +27,15 @@ use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, AsyncWindowContext, Entity, SharedString, Task, Window};
 
 use crate::backend::BackendExt;
 use crate::i18n::t;
 use crate::model::AppModel;
-use crate::ui::DotStatus;
+use crate::ui::{DotStatus, notice};
 use dialogs::{ChangedKey, CloseOnDrop, SecretAsk};
 use prompts::{HopContext, Next};
+use registry::ConnectFailed;
 use route::{Failure, LegResult};
 
 pub use dialogs::{HostKeyQuestion, ask_test_host_key, ask_test_secret};
@@ -196,10 +196,21 @@ fn cancelled() -> CommandError {
 }
 
 fn notify_error(err: &CommandError, title: SharedString, window: &mut Window, cx: &mut App) {
-    window.push_notification(
-        Notification::error(prompts::error_text(err)).title(title),
-        cx,
-    );
+    window.push_notification(notice::error(prompts::error_text(err)).title(title), cx);
+}
+
+/// Tells why the connect of `connection_id` failed, in place of its previous failure.
+fn tell_failed(
+    connection_id: &str,
+    title: SharedString,
+    body: impl Into<SharedString>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let note = notice::error(body)
+        .title(title)
+        .id1::<ConnectFailed>(connection_id.to_owned());
+    window.push_notification(note, cx);
 }
 
 /// The connect of one host, with its jump hosts already up.
@@ -517,9 +528,10 @@ impl Flow {
             Err(e) => {
                 let err = CommandError::from(e);
                 let _ = cx.update(|window, cx| {
-                    notify_error(
-                        &err,
+                    tell_failed(
+                        &self.connection_id,
                         t("hostConnection.keyNotReplaced", "Host key not replaced"),
+                        prompts::error_text(&err),
                         window,
                         cx,
                     )

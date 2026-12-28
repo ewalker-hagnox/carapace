@@ -5,12 +5,12 @@ use carapace_core::error::CommandError;
 use carapace_core::resolve;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{App, IntoElement as _, ParentElement as _, Styled as _, Window, div};
 
 use crate::backend::BackendExt as _;
 use crate::i18n::{error_text, t};
+use crate::ui::notice;
 
 /// The entry for a host's menu. Its second line says that `ssh` does its own authentication
 /// and host key checks, since Carapace's own prompts and known_hosts do not apply there.
@@ -74,7 +74,7 @@ pub fn open(host_id: String, environment_id: Option<String>, window: &mut Window
             if let Err(e) = result {
                 let _ = cx.update(|window, cx| {
                     window.push_notification(
-                        Notification::error(error_text(&e)).title(t(
+                        notice::error(error_text(&e)).title(t(
                             "projectTree.actions.systemTerminalFailed",
                             "System terminal not opened",
                         )),

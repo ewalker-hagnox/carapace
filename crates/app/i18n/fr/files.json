@@ -6,6 +6,12 @@
     "connectHint": "Connectez-vous pour parcourir les fichiers de cet hôte.",
     "connect": "Connecter"
   },
+  "banner": {
+    "stale": "Cette liste n’est peut-être plus à jour.",
+    "ended": "Déconnecté.",
+    "failed": "La reconnexion a échoué.",
+    "failedWhy": "La reconnexion a échoué. {reason}"
+  },
   "pane": {
     "selected": "{count, plural, one {# sélectionné} other {# sélectionnés}}",
     "upload": "Envoyer vers l’hôte distant",

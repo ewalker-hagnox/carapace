@@ -40,6 +40,7 @@ actions!(
 
 pub fn init(cx: &mut App) {
     workspace::init(cx);
+    crate::ui::notice::init(cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),

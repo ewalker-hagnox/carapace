@@ -9,7 +9,7 @@ use carapace_core::resolve;
 use carapace_core::secrets::{MemoryBackend, SecretKind};
 use carapace_core::ssh::ConnectionInfo;
 use carapace_core::ssh::test_server::{
-    SERVER_PASSWORD, TestServer, isolated_manager_with, start_server, trust_in,
+    SERVER_PASSWORD, TestServer, free_port, isolated_manager_with, start_server, trust_in,
 };
 use carapace_core::terminal::CloseReason;
 use gpui_kit::base::Root;
@@ -404,6 +404,7 @@ fn losing_a_jump_host_is_told_once_and_named(cx: &mut TestAppContext) {
     let again = c.connect(2, cx);
     finish(again, cx).unwrap();
     assert_eq!(c.dot(0, cx), DotStatus::Connected);
+    poll(cx, "the notification gone", |cx| c.notifications(cx) == 0);
 }
 
 #[gpui_kit::test]
@@ -534,6 +535,42 @@ fn a_missing_jump_host_never_connects_directly(cx: &mut TestAppContext) {
     let connect = c.connect(1, cx);
     assert_eq!(finish(connect, cx).unwrap_err().code, "jump_missing");
     assert_eq!(c.servers[1].accepted(), 0);
+}
+
+#[gpui_kit::test]
+fn a_failed_connect_is_told_once_until_the_host_connects(cx: &mut TestAppContext) {
+    let c = Chain::new(cx, 158, &["db", "web"]);
+    let save = |i: usize, port: u16, cx: &mut TestAppContext| {
+        let input = HostInput {
+            name: format!("host {i}"),
+            hostname: "127.0.0.1".into(),
+            port: port.to_string(),
+            username: "me".into(),
+            auth: AuthMethod::Password { password: None },
+            jump_host_id: None,
+        };
+        cx.read(|cx| cx.backend().store.update_host(&c.hosts[i], &input))
+            .unwrap();
+        c.save_password(i, cx);
+    };
+    let port = free_port();
+    let fail = |i: usize, cx: &mut TestAppContext| {
+        let connect = c.connect(i, cx);
+        let code = finish(connect, cx).unwrap_err().code;
+        assert_ne!(code, "cancelled");
+    };
+    (0..2).for_each(|i| save(i, port, cx));
+    fail(0, cx);
+    fail(0, cx);
+    stays(cx, "one notification", |cx| c.notifications(cx) == 1);
+    fail(1, cx);
+    stays(cx, "one per host", |cx| c.notifications(cx) == 2);
+
+    save(0, c.servers[0].port, cx);
+    let connect = c.connect(0, cx);
+    finish(connect, cx).unwrap();
+    poll(cx, "the other host's only", |cx| c.notifications(cx) == 1);
+    stays(cx, "the other host's", |cx| c.notifications(cx) == 1);
 }
 
 /// The tab of a request sent through host `i`.

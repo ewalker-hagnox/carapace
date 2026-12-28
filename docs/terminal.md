@@ -25,8 +25,9 @@ Right-click in a terminal (or press the Menu key) for **Copy**, **Paste**, **Sel
 | Ctrl+Shift+A | Select all |
 | Ctrl+Shift+F or Ctrl+Shift+R | Find in the scrollback |
 | Ctrl+Shift+K | Clear scrollback |
+| Ctrl+Shift+X | Close the newest notification |
 
-On macOS these are Cmd+C, Cmd+V, Cmd+A, Cmd+F and Cmd+K. Ctrl+C is not copy: the shell receives it, as an interrupt. Ctrl+R (without Shift) still goes to the shell, for its history search.
+On macOS these are Cmd+C, Cmd+V, Cmd+A, Cmd+F, Cmd+K and Cmd+Shift+X. Ctrl+C is not copy: the shell receives it, as an interrupt. Ctrl+R (without Shift) still goes to the shell, for its history search.
 
 ## Find
 

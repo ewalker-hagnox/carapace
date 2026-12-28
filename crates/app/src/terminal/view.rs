@@ -20,14 +20,13 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::ContextMenuExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
 use gpui_kit::{
     App, AppContext as _, Bounds, ClipboardItem, Context, Entity, EntityInputHandler, FocusHandle,
     Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollEvent,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, UTF16Selection,
-    Window, div, font, prelude::FluentBuilder as _, px,
+    SharedString, Styled as _, Subscription, Task, UTF16Selection, Window, div, font,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::element::{TerminalElement, cell_at};
@@ -43,7 +42,7 @@ use crate::backend::BackendExt as _;
 use crate::i18n::{error_text, t, tf};
 use crate::model::AppModel;
 use crate::shell::workspace::{TabInfo, TabItem};
-use crate::ui::{DotStatus, EmptyState};
+use crate::ui::{ConnectionBar, DotStatus, EmptyState, notice};
 
 const BLINK: Duration = Duration::from_millis(530);
 
@@ -853,39 +852,23 @@ impl TerminalView {
     }
 
     /// The bar above the old scrollback while an ended tab connects again.
-    fn render_reconnecting(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    fn render_reconnecting(&self, cx: &mut Context<Self>) -> Option<ConnectionBar> {
         if !self.started || self.phase != Phase::Connecting {
             return None;
         }
         let environment = self.environment.as_deref();
         let word = crate::connect::progress(&self.host_id, environment, cx)
             .unwrap_or_else(|| t("workspace.status.connecting", "Connecting…"));
-        let theme = cx.theme();
         Some(
-            div()
-                .id("terminal-reconnecting")
-                .role(gpui_kit::Role::Status)
-                .aria_label(word.clone())
-                .flex()
-                .items_center()
-                .gap_3()
-                .px_3()
-                .py_1()
-                .border_b_1()
-                .border_color(theme.border)
-                .bg(theme.muted)
-                .text_sm()
-                .child(div().flex_1().child(word))
-                .child(crate::connect::cancel_button(&self.host_id, environment))
-                .into_any_element(),
+            ConnectionBar::new("terminal-reconnecting", word)
+                .child(crate::connect::cancel_button(&self.host_id, environment)),
         )
     }
 
-    fn render_banner(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    fn render_banner(&self, cx: &mut Context<Self>) -> Option<ConnectionBar> {
         let Phase::Ended(reason) = &self.phase else {
             return self.render_reconnecting(cx);
         };
-        let theme = cx.theme();
         let lost = *reason == CloseReason::ConnectionLost;
         let text = if let Some(jump) = self.lost_jump.as_deref().filter(|_| lost) {
             crate::connect::jump_ended_text(jump)
@@ -909,19 +892,8 @@ impl TerminalView {
             )
         };
         Some(
-            div()
-                .id("terminal-ended")
-                .flex()
-                .items_center()
-                .gap_3()
-                .px_3()
-                .py_1()
-                .border_b_1()
-                .border_color(theme.border)
-                .text_sm()
-                .when(lost, |d| d.bg(theme.warning.opacity(0.15)))
-                .when(!lost, |d| d.bg(theme.muted))
-                .child(div().flex_1().child(text))
+            ConnectionBar::new("terminal-ended", text)
+                .warning(lost)
                 .child(
                     Button::new("terminal-reopen")
                         .small()
@@ -931,8 +903,7 @@ impl TerminalView {
                             v.start(window, cx);
                             window.focus(&v.focus, cx);
                         })),
-                )
-                .into_any_element(),
+                ),
         )
     }
 }
@@ -956,7 +927,7 @@ fn report_button(button: MouseButton) -> Option<MouseButtonCode> {
 }
 
 fn notify(title: SharedString, message: SharedString, cx: &mut App) {
-    crate::ui::notify(Notification::error(message).title(title), cx);
+    crate::ui::notify(notice::error(message).title(title), cx);
 }
 
 impl TabItem for TerminalView {

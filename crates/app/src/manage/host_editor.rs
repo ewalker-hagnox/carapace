@@ -1277,11 +1277,7 @@ mod tests {
                 cx.set_global(backend);
                 crate::model::init(cx);
             });
-            let port = std::net::TcpListener::bind("127.0.0.1:0")
-                .unwrap()
-                .local_addr()
-                .unwrap()
-                .port();
+            let port = carapace_core::ssh::test_server::free_port();
             let (editor, cx) = cx.add_window_view(|window, cx| {
                 HostEditor::new("tab".into(), None, None, None, window, cx)
             });

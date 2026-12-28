@@ -8,7 +8,6 @@ pub mod language;
 mod tab;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::{AnyView, App, AppContext as _, Entity, KeyBinding, SharedString, Window, actions};
 
 pub use tab::{EditorTab, FileRef, MAX_EDIT_BYTES, OpenFailed};
@@ -20,6 +19,7 @@ use crate::i18n::{t, tf};
 use crate::manage::host_editor::HostEditor;
 use crate::manage::variables::OpenEditors;
 use crate::shell::workspace::Workspace;
+use crate::ui::notice;
 use choice::{Choice, ChoiceKind};
 
 actions!(
@@ -51,7 +51,7 @@ pub fn init(cx: &mut App) {
 
 fn not_opened(message: SharedString, window: &mut Window, cx: &mut App) {
     window.push_notification(
-        Notification::error(message).title(t("editor.docs.notOpened", "File not opened")),
+        notice::error(message).title(t("editor.docs.notOpened", "File not opened")),
         cx,
     );
 }

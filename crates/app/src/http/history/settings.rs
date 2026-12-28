@@ -4,7 +4,6 @@
 use carapace_core::config::{HistoryMode, SettingsPatch};
 use carapace_core::http::history::{HistoryError, MAX_PER_REQUEST, MAX_STORED_BODY, Usage};
 use gpui_kit::component::button::Button;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::setting::{SettingField, SettingGroup, SettingItem};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex,
@@ -18,6 +17,7 @@ use super::super::format;
 use super::{Emptied, confirm, mode, problem};
 use crate::backend::BackendExt as _;
 use crate::i18n::{t, tf};
+use crate::ui::notice;
 
 const MODES: [(HistoryMode, &str); 3] = [
     (HistoryMode::Off, "off"),
@@ -167,7 +167,7 @@ pub(super) fn clear_all(window: &mut Window, cx: &mut App) {
             let _ = cx.update(|window, cx| match result {
                 Ok(()) => cx.set_global(Emptied),
                 Err(e) => window.push_notification(
-                    Notification::error(problem(e).1)
+                    notice::error(problem(e).1)
                         .title(t("history.clearFailed", "History not cleared")),
                     cx,
                 ),

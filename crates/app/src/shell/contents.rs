@@ -186,16 +186,29 @@ fn auth_label(auth: &AuthMethod) -> SharedString {
     }
 }
 
+/// How a host connects, for its card. The jump host comes before the tunnels: it matters more
+/// when the line is cut.
+fn details(
+    auth: &AuthMethod,
+    jump: Option<&str>,
+    tunnels: Option<SharedString>,
+) -> Vec<SharedString> {
+    let mut details = vec![auth_label(auth)];
+    details.extend(jump.map(|jump| tf("jumpHost.via", "via {jump}", &[("jump", jump)])));
+    details.extend(tunnels);
+    details
+}
+
 fn host_card(host: &Host, cx: &App) -> AnyElement {
     let status = connect::connection_status(&host.id, cx);
     let connected = status.dot == DotStatus::Connected;
     let node = Node::Host(host.clone());
     let jump = AppModel::global(cx).read(cx).jump_of(host);
-    let mut details = vec![auth_label(&host.auth)];
-    details.extend(crate::tunnels::card_details(&host.id, cx));
-    if let Some(Some(jump)) = &jump {
-        details.push(tf("jumpHost.via", "via {jump}", &[("jump", jump)]));
-    }
+    let details = details(
+        &host.auth,
+        jump.as_ref().and_then(|jump| jump.as_deref()),
+        crate::tunnels::card_details(&host.id, cx),
+    );
     let card = HostCard::new(
         SharedString::from(format!("card-{}", host.id)),
         host.name.clone(),
@@ -205,7 +218,7 @@ fn host_card(host: &Host, cx: &App) -> AnyElement {
     .min_w(px(CARD_MIN_WIDTH))
     .max_w(px(CARD_MAX_WIDTH))
     .status(status.dot, status.word.clone())
-    .details(details.join(" · "))
+    .details(details)
     .problem((jump == Some(None)).then(|| t("jumpHost.missingOnCard", "Jump host missing")))
     .menu(
         tf(
@@ -352,12 +365,134 @@ pub fn sections(
 mod tests {
     use std::time::Duration;
 
-    use carapace_core::config::model::RequestDefinition;
-    use gpui_kit::TestAppContext;
+    use carapace_core::config::HostInput;
+    use carapace_core::config::model::{AuthMethod, RequestDefinition};
+    use carapace_core::ssh::{EndReason, connection_id};
+    use gpui_kit::base::Root;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{
+        AnyWindowHandle, AppContext as _, Context, IntoElement, ParentElement as _, Pixels, Render,
+        Role, Styled as _, TestAppContext, Window, div, px,
+    };
 
-    use super::{Filter, Show, descendants, groups};
+    use super::{CARD_MIN_WIDTH, Filter, Show, descendants, details, groups, sections};
     use crate::backend::Backend;
+    use crate::connect::{ConnState, Connections};
     use crate::model::AppModel;
+
+    /// The cards of Home, in a column as narrow as a card gets.
+    struct Cards;
+
+    impl Render for Cards {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let model = AppModel::global(cx);
+            let filter = Filter::default();
+            div().w(px(CARD_MIN_WIDTH)).children(sections(
+                model.read(cx),
+                None,
+                None,
+                "Home".into(),
+                &filter,
+                cx,
+            ))
+        }
+    }
+
+    /// The height of a host's card and what its status block says.
+    fn card(id: &str, window: AnyWindowHandle, cx: &mut TestAppContext) -> (Pixels, String) {
+        cx.update_window(window, |_, w, cx| {
+            w.render_frame(cx);
+            let id = format!("card-{id}");
+            let height = w.find(id.clone()).bounds().size.height;
+            let state = w.within(id).find("host-card-state");
+            assert_eq!(state.role(), Some(Role::Label));
+            (height, state.value().unwrap().to_owned())
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn the_jump_host_comes_before_the_tunnels() {
+        let line = |jump, tunnels: Option<&'static str>| {
+            details(&AuthMethod::Agent, jump, tunnels.map(Into::into)).join(" · ")
+        };
+        assert_eq!(line(None, None), "SSH agent");
+        assert_eq!(line(None, Some("2 tunnels")), "SSH agent · 2 tunnels");
+        assert_eq!(
+            line(Some("bastion"), Some("2 tunnels")),
+            "SSH agent · via bastion · 2 tunnels"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_host_card_keeps_its_height_in_every_state(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let (backend, _memory) = Backend::for_tests(dir.path().to_path_buf());
+        let create = |name: &str, jump: Option<&str>| {
+            let input = HostInput {
+                name: name.into(),
+                hostname: "a-long-host-name.internal.example.test".into(),
+                port: "22".into(),
+                username: "deploy".into(),
+                auth: AuthMethod::Password { password: None },
+                jump_host_id: jump.map(str::to_owned),
+            };
+            backend.store.create_host(None, None, &input).unwrap().id
+        };
+        let jump = create("bastion-of-the-production-network", None);
+        let host = create("db-1", Some(&jump));
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            cx.set_global(backend);
+            crate::model::init(cx);
+            crate::connect::init(cx);
+        });
+        for _ in 0..500 {
+            cx.run_until_parked();
+            if cx.read(|cx| AppModel::global(cx).read(cx).config.is_some()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let window: AnyWindowHandle = cx
+            .add_window(|window, cx| {
+                let view = cx.new(|_| Cards);
+                Root::new(view, window, cx)
+            })
+            .into();
+        cx.run_until_parked();
+
+        let how = "Password, via bastion-of-the-production-network";
+        let (idle, spoken) = card(&host, window, cx);
+        assert_eq!(spoken, format!("Not connected. {how}"));
+        let id = connection_id(&host, None);
+        let connections = cx.read(|cx| Connections::global(cx).unwrap());
+        for (state, word) in [
+            (ConnState::Connecting, "Connecting"),
+            (ConnState::AwaitingHostKey, "Verify host key"),
+            (ConnState::Authenticating, "Authenticating"),
+            (ConnState::Connected, "Connected"),
+            (ConnState::Failed, "Connection failed"),
+        ] {
+            connections.update(cx, |c, cx| {
+                c.update_registry(cx, |r| r.set_state(&id, state));
+            });
+            let (height, spoken) = card(&host, window, cx);
+            assert_eq!(spoken, format!("{word}. {how}"));
+            assert_eq!(height, idle, "{state:?}");
+        }
+        connections.update(cx, |c, cx| {
+            c.update_registry(cx, |r| r.ended(&id, EndReason::Lost, None));
+        });
+        assert_eq!(
+            card(&host, window, cx),
+            (idle, format!("Connection lost. {how}"))
+        );
+        // A host without a jump host has a card of the same height.
+        assert_eq!(card(&jump, window, cx).0, idle);
+    }
 
     #[gpui_kit::test]
     fn a_collection_groups_its_hosts_and_requests_with_its_sub_collections(

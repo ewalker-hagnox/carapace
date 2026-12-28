@@ -11,7 +11,6 @@ use carapace_core::error::CommandError;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::setting::{SettingField, SettingGroup, SettingItem};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tag::Tag;
@@ -24,7 +23,7 @@ use gpui_kit::{
 
 use crate::backend::BackendExt;
 use crate::i18n::{error_text, t};
-use crate::ui::notify;
+use crate::ui::{notice, notify};
 
 /// The last state read or returned by a change.
 struct Current(Option<AnalyticsState>);
@@ -151,7 +150,7 @@ pub fn open_privacy_page(cx: &mut App) {
         if let Some(Err(e)) = open.await {
             cx.update(|cx| {
                 notify(
-                    Notification::error(error_text(&e))
+                    notice::error(error_text(&e))
                         .title(t("analytics.linkNotOpened", "Link not opened")),
                     cx,
                 )
@@ -176,13 +175,13 @@ fn after_save(result: Option<Result<AnalyticsState, CommandError>>, cx: &mut App
         && state.persisted
     {
         notify(
-            Notification::error(error_text(e)).title(t("analytics.notSaved", "Setting not saved")),
+            notice::error(error_text(e)).title(t("analytics.notSaved", "Setting not saved")),
             cx,
         );
     }
     if !state.persisted {
         notify(
-            Notification::warning(t(
+            notice::warning(t(
                 "analytics.unsavedDenial",
                 "Off for this session. The setting could not be saved; Carapace will try again.",
             ))

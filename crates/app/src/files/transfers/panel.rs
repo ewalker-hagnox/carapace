@@ -133,12 +133,16 @@ impl TransferPanel {
                             .on_click(move |_, _, cx| queue.update(cx, |q, cx| q.cancel(&id, cx))),
                     );
                 } else if job.state != TransferState::Done {
-                    let (queue, job) = (queue.clone(), job.clone());
+                    let (queue, job, panel) = (queue.clone(), job.clone(), panel.clone());
                     menu = menu.item(
                         PopupMenuItem::new(t("transfers.menu.retry", "Retry"))
                             .icon(IconName::RotateCcw)
                             .disabled(!connected)
                             .on_click(move |_, _, cx| {
+                                // The connection may have ended since the menu opened.
+                                if !panel.read(cx).connected {
+                                    return;
+                                }
                                 queue.update(cx, |q, cx| {
                                     q.enqueue(
                                         job.connection_id.clone(),

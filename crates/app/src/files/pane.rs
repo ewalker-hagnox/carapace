@@ -26,10 +26,10 @@ use super::dialogs;
 use super::listing::{self, SortDirection, SortKey};
 use super::path::{Side, crumbs, up_target};
 use super::selection::Selection;
-use super::source::Source;
+use super::source::{self, Source};
 use super::transfers::{TransferQueue, dir_key};
 use crate::i18n::{error_text, t, tf};
-use crate::ui::{FileHeader, FileRow, PathBar};
+use crate::ui::{FileHeader, FileRow, PathBar, notice};
 
 actions!(
     files,
@@ -140,10 +140,25 @@ struct Load {
     fallback_home: bool,
     /// Shown above the listing once it loads: why another folder than the asked one is listed.
     notice: Option<SharedString>,
+    keep_scroll: bool,
+}
+
+/// The connection of a remote pane ended: what is listed can be read, nothing is asked of the
+/// server.
+struct Offline {
+    /// The button to connect again, focused by an action that cannot run; `None` while
+    /// connecting.
+    reconnect: Option<FocusHandle>,
 }
 
 pub struct FilePane {
     source: Source,
+    offline: Option<Offline>,
+    /// Counts the connections the pane went through: what an older one answers late says
+    /// nothing about this one.
+    epoch: u64,
+    /// The directory asked for first, until one is listed.
+    start: Option<String>,
     queue: Option<Entity<TransferQueue>>,
     label: SharedString,
     focus: FocusHandle,
@@ -192,6 +207,9 @@ impl FilePane {
         }
         let mut pane = Self {
             source,
+            offline: None,
+            epoch: 0,
+            start: start.clone(),
             queue,
             label,
             focus: cx.focus_handle(),
@@ -261,8 +279,63 @@ impl FilePane {
     }
 
     #[cfg(test)]
+    pub fn scroll_to(&self, ix: usize) {
+        self.scroll.scroll_to_item(ix, ScrollStrategy::Top);
+    }
+
+    #[cfg(test)]
+    pub fn offset(&self) -> gpui_kit::Pixels {
+        self.scroll.0.borrow().base_handle.offset().y
+    }
+
+    #[cfg(test)]
     pub fn is_busy(&self) -> bool {
         self.busy
+    }
+
+    /// The connection ended, or an attempt to open it again started or stopped.
+    pub fn set_offline(&mut self, reconnect: Option<FocusHandle>, cx: &mut Context<Self>) {
+        if self.offline.is_none() {
+            self.epoch += 1;
+            self.load_task = Task::ready(());
+            self.loading = false;
+        }
+        self.offline = Some(Offline { reconnect });
+        cx.notify();
+    }
+
+    /// The connection is open again: lists the same directory.
+    pub fn set_online(&mut self, cx: &mut Context<Self>) {
+        self.offline = None;
+        self.epoch += 1;
+        match self.path().map(str::to_owned).or(self.start.clone()) {
+            Some(path) => self.load(
+                path,
+                Load {
+                    fallback_home: true,
+                    keep_scroll: true,
+                    ..Load::default()
+                },
+                cx,
+            ),
+            None => self.load_home(None, cx),
+        }
+    }
+
+    pub fn is_offline(&self) -> bool {
+        self.offline.is_some()
+    }
+
+    /// Whether an action that needs the server cannot run; the focus then goes to what can fix
+    /// it.
+    fn refuse(&self, window: &mut Window, cx: &mut App) -> bool {
+        let Some(offline) = &self.offline else {
+            return false;
+        };
+        if let Some(reconnect) = &offline.reconnect {
+            reconnect.focus(window, cx);
+        }
+        true
     }
 
     pub fn set_transfer_target(&mut self, target: Option<String>, cx: &mut Context<Self>) {
@@ -273,6 +346,9 @@ impl FilePane {
     }
 
     fn load_home(&mut self, notice: Option<SharedString>, cx: &mut Context<Self>) {
+        if self.is_offline() {
+            return;
+        }
         let source = self.source.clone();
         let home = source.home(cx);
         self.loading = true;
@@ -295,6 +371,9 @@ impl FilePane {
     }
 
     fn load(&mut self, path: String, load: Load, cx: &mut Context<Self>) {
+        if self.is_offline() {
+            return;
+        }
         let list = self.source.list(path, cx);
         self.loading = true;
         cx.notify();
@@ -332,7 +411,9 @@ impl FilePane {
                 let listed = self.ordered();
                 let listed: Vec<&str> = listed.iter().map(String::as_str).collect();
                 self.selection.retain(&listed);
-                self.scroll_to_primary();
+                if !load.keep_scroll {
+                    self.scroll_to_primary();
+                }
                 self.seen_revision = Some((path.clone(), self.revision_of(&path, cx)));
                 cx.emit(PaneEvent::PathChanged(path));
             }
@@ -372,6 +453,9 @@ impl FilePane {
 
     /// Lists the directory again when a finished transfer wrote into it.
     fn on_queue(&mut self, cx: &mut Context<Self>) {
+        if self.is_offline() {
+            return;
+        }
         let Some(path) = self.path().map(str::to_owned) else {
             return;
         };
@@ -491,6 +575,9 @@ impl FilePane {
 
     /// Directories (and links, tried as directories) are listed; files open in the editor.
     pub fn open(&mut self, entry: &FileEntry, window: &mut Window, cx: &mut Context<Self>) {
+        if self.refuse(window, cx) {
+            return;
+        }
         if listing::is_openable(entry) {
             self.navigate(entry.path.clone(), cx);
         } else if entry.kind == EntryKind::File {
@@ -500,6 +587,9 @@ impl FilePane {
 
     /// Opens `entry` in the built-in editor, or in the external one (remote files only).
     pub fn edit(&self, entry: &FileEntry, external: bool, window: &mut Window, cx: &mut App) {
+        if self.refuse(window, cx) {
+            return;
+        }
         let (path, size) = (entry.path.clone(), entry.size);
         match (&self.source, &self.host) {
             (Source::Local, _) if !external => crate::editor::open_local(path, size, window, cx),
@@ -602,6 +692,7 @@ impl FilePane {
     fn send(&mut self, sources: Vec<String>, cx: &mut Context<Self>) {
         if let Some(target_dir) = self.transfer_target.clone()
             && !sources.is_empty()
+            && !self.is_offline()
         {
             cx.emit(PaneEvent::Send(PaneTransfer {
                 sources,
@@ -611,7 +702,7 @@ impl FilePane {
     }
 
     fn receive(&mut self, dragged: &DraggedFiles, target_dir: String, cx: &mut Context<Self>) {
-        if dragged.side != self.side() && !target_dir.is_empty() {
+        if dragged.side != self.side() && !target_dir.is_empty() && !self.is_offline() {
             cx.emit(PaneEvent::Receive(PaneTransfer {
                 sources: dragged.paths.clone(),
                 target_dir,
@@ -623,16 +714,20 @@ impl FilePane {
         &mut self,
         title: SharedString,
         e: &CommandError,
+        epoch: u64,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if e.code == "not_connected" && self.side() == Side::Remote {
+        if e.code == "not_connected" && self.side() == Side::Remote && epoch == self.epoch {
             cx.emit(PaneEvent::NotConnected);
         }
-        window.push_notification(Notification::error(error_text(e)).title(title), cx);
+        window.push_notification(notice::error(error_text(e)).title(title), cx);
     }
 
     pub fn new_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.refuse(window, cx) {
+            return;
+        }
         let Some(parent) = self.path().filter(|p| !p.is_empty()).map(str::to_owned) else {
             return;
         };
@@ -643,6 +738,9 @@ impl FilePane {
             "",
             t("common.create", "Create"),
             move |name, _, cx| {
+                if pane.read(cx).is_offline() {
+                    return source::not_connected();
+                }
                 let (source, parent) = (pane.read(cx).source.clone(), parent.clone());
                 let mkdir = source.mkdir(parent.clone(), name, cx);
                 let pane = pane.clone();
@@ -659,6 +757,9 @@ impl FilePane {
     }
 
     pub fn rename(&mut self, entry: FileEntry, window: &mut Window, cx: &mut Context<Self>) {
+        if self.refuse(window, cx) {
+            return;
+        }
         let Some(parent) = self.path().map(str::to_owned) else {
             return;
         };
@@ -674,6 +775,9 @@ impl FilePane {
             &entry.name,
             t("common.rename", "Rename"),
             move |name, _, cx| {
+                if pane.read(cx).is_offline() {
+                    return source::not_connected();
+                }
                 let source = pane.read(cx).source.clone();
                 let rename = source.rename(path.clone(), name, cx);
                 let (pane, parent) = (pane.clone(), parent.clone());
@@ -690,7 +794,7 @@ impl FilePane {
     }
 
     pub fn delete(&mut self, entries: Vec<FileEntry>, window: &mut Window, cx: &mut Context<Self>) {
-        if entries.is_empty() {
+        if entries.is_empty() || self.refuse(window, cx) {
             return;
         }
         if self.busy {
@@ -717,10 +821,28 @@ impl FilePane {
     }
 
     /// Deletes one after the other, then lists the folder again and reports what failed.
-    fn delete_now(&mut self, entries: Vec<FileEntry>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn delete_now(
+        &mut self,
+        entries: Vec<FileEntry>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(parent) = self.path().map(str::to_owned) else {
             return;
         };
+        let epoch = self.epoch;
+        // The connection ended while the question was open.
+        if self.is_offline() {
+            let e = source::interrupted();
+            self.fail(
+                t("files.menu.notDeleted", "Not deleted"),
+                &e,
+                epoch,
+                window,
+                cx,
+            );
+            return;
+        }
         self.busy = true;
         cx.notify();
         let ops: Vec<_> = entries
@@ -751,7 +873,7 @@ impl FilePane {
                     } else {
                         t("files.pane.fileNotDeleted", "File not deleted")
                     };
-                    this.fail(title, e, window, cx);
+                    this.fail(title, e, epoch, window, cx);
                 } else if let Some((_, first)) = failed.first() {
                     let names: Vec<&str> = failed.iter().map(|(e, _)| e.name.as_str()).collect();
                     let text = tf(
@@ -765,7 +887,7 @@ impl FilePane {
                         ],
                     );
                     window.push_notification(
-                        Notification::error(text).title(t("files.menu.notDeleted", "Not deleted")),
+                        notice::error(text).title(t("files.menu.notDeleted", "Not deleted")),
                         cx,
                     );
                 }
@@ -827,8 +949,10 @@ impl FilePane {
             self.edit(&entry, true, window, cx);
         }
     }
-    fn on_go_up(&mut self, _: &GoUp, _: &mut Window, cx: &mut Context<Self>) {
-        self.go_up(cx);
+    fn on_go_up(&mut self, _: &GoUp, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.refuse(window, cx) {
+            self.go_up(cx);
+        }
     }
     fn on_rename(&mut self, _: &RenameSelected, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(entry) = self.selection_target() {
@@ -842,8 +966,10 @@ impl FilePane {
     fn on_select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
         self.select_all(cx);
     }
-    fn on_refresh(&mut self, _: &Refresh, _: &mut Window, cx: &mut Context<Self>) {
-        self.refresh(cx);
+    fn on_refresh(&mut self, _: &Refresh, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.refuse(window, cx) {
+            self.refresh(cx);
+        }
     }
 
     fn transfer_label(&self) -> SharedString {
@@ -863,6 +989,7 @@ impl FilePane {
     /// The menu of the right-clicked rows, or of the listed folder.
     fn context_menu(&self, menu: PopupMenu, pane: Entity<Self>) -> PopupMenu {
         let item = |label: SharedString, icon: IconName| PopupMenuItem::new(label).icon(icon);
+        let offline = self.is_offline();
         let run = |f: fn(&mut FilePane, &mut Window, &mut Context<FilePane>)| {
             let pane = pane.clone();
             move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
@@ -877,12 +1004,14 @@ impl FilePane {
                         t("files.pane.newFolder", "New folder"),
                         IconName::FolderPlus,
                     )
+                    .disabled(offline)
                     .on_click(run(|p, w, cx| p.new_folder(w, cx))),
                 );
             }
             if self.path().is_some() {
                 menu = menu.item(
                     item(t("files.pane.refresh", "Refresh"), IconName::RefreshCw)
+                        .disabled(offline)
                         .on_click(run(|p, _, cx| p.refresh(cx))),
                 );
             }
@@ -923,7 +1052,7 @@ impl FilePane {
         let entries = self.selected_entries();
         let paths = self.selected_paths();
         let mut menu = menu;
-        let no_target = self.transfer_target.is_none();
+        let no_target = self.transfer_target.is_none() || offline;
         let transfer = {
             let (pane, paths) = (pane.clone(), paths.clone());
             item(self.transfer_label(), self.transfer_icon())
@@ -944,7 +1073,7 @@ impl FilePane {
         let delete = {
             let (pane, entries) = (pane.clone(), entries.clone());
             item(t("common.delete", "Delete"), IconName::Trash)
-                .disabled(self.busy)
+                .disabled(self.busy || offline)
                 .on_click(move |_, window, cx| {
                     pane.update(cx, |p, cx| p.delete(entries.clone(), window, cx))
                 })
@@ -953,9 +1082,11 @@ impl FilePane {
             if listing::is_openable(entry) {
                 let (pane, entry) = (pane.clone(), entry.clone());
                 menu = menu.item(
-                    item(t("files.menu.open", "Open"), IconName::FolderOpen).on_click(
-                        move |_, window, cx| pane.update(cx, |p, cx| p.open(&entry, window, cx)),
-                    ),
+                    item(t("files.menu.open", "Open"), IconName::FolderOpen)
+                        .disabled(offline)
+                        .on_click(move |_, window, cx| {
+                            pane.update(cx, |p, cx| p.open(&entry, window, cx))
+                        }),
                 );
             }
             if matches!(entry.kind, EntryKind::File | EntryKind::Symlink) {
@@ -963,11 +1094,11 @@ impl FilePane {
             }
             let rename = {
                 let (pane, entry) = (pane.clone(), entry.clone());
-                item(t("common.rename", "Rename"), IconName::Pencil).on_click(
-                    move |_, window, cx| {
+                item(t("common.rename", "Rename"), IconName::Pencil)
+                    .disabled(offline)
+                    .on_click(move |_, window, cx| {
                         pane.update(cx, |p, cx| p.rename(entry.clone(), window, cx))
-                    },
-                )
+                    })
             };
             menu.item(transfer)
                 .separator()
@@ -992,6 +1123,7 @@ impl FilePane {
     /// "Edit", and "Open in external editor" on the remote side, with why they are disabled.
     fn edit_items(&self, menu: PopupMenu, entry: &FileEntry, pane: &Entity<Self>) -> PopupMenu {
         let size = entry.size.unwrap_or(0);
+        let offline = self.is_offline();
         let entry_item = |label: SharedString, reason: Option<SharedString>, icon, external| {
             let (pane, entry) = (pane.clone(), entry.clone());
             let label = match &reason {
@@ -1000,7 +1132,7 @@ impl FilePane {
             };
             PopupMenuItem::new(label)
                 .icon(icon)
-                .disabled(reason.is_some())
+                .disabled(reason.is_some() || offline)
                 .on_click(move |_, window, cx| {
                     pane.update(cx, |p, cx| p.edit(&entry, external, window, cx));
                 })
@@ -1036,6 +1168,7 @@ impl FilePane {
     ) -> Vec<gpui_kit::AnyElement> {
         let side = self.side();
         let remote = side == Side::Remote;
+        let offline = self.is_offline();
         let drop_bg = cx.theme().drop_target;
         let selected_paths = self.selected_paths();
         let count = self.rows.len();
@@ -1086,18 +1219,20 @@ impl FilePane {
                         MouseButton::Right,
                         cx.listener(move |this, _, _, cx| this.target_row(ix, cx)),
                     )
-                    .on_drag(dragged, |dragged, _, _, cx| {
-                        let label: SharedString = match dragged.paths.as_slice() {
-                            [one] => super::path::file_name(one).to_owned().into(),
-                            many => tf(
-                                "files.pane.selected",
-                                "{count, plural, other {# selected}}",
-                                &[("count", &many.len().to_string())],
-                            ),
-                        };
-                        cx.new(|_| DragPreview(label))
+                    .when(!offline, |row| {
+                        row.on_drag(dragged, |dragged, _, _, cx| {
+                            let label: SharedString = match dragged.paths.as_slice() {
+                                [one] => super::path::file_name(one).to_owned().into(),
+                                many => tf(
+                                    "files.pane.selected",
+                                    "{count, plural, other {# selected}}",
+                                    &[("count", &many.len().to_string())],
+                                ),
+                            };
+                            cx.new(|_| DragPreview(label))
+                        })
                     })
-                    .when(is_dir, |row| {
+                    .when(is_dir && !offline, |row| {
                         row.drag_over::<DraggedFiles>(move |style, dragged, _, _| {
                             if dragged.side != side {
                                 style.bg(drop_bg)
@@ -1123,8 +1258,9 @@ impl FilePane {
     fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let count = self.selection.len();
-        let can_send = self.transfer_target.is_some() && count > 0;
-        let can_create = self.path().is_some_and(|p| !p.is_empty());
+        let offline = self.is_offline();
+        let can_send = self.transfer_target.is_some() && count > 0 && !offline;
+        let can_create = self.path().is_some_and(|p| !p.is_empty()) && !offline;
         let hidden_label = if self.show_hidden {
             t("files.pane.hideHidden", "Hide hidden files")
         } else {
@@ -1166,7 +1302,7 @@ impl FilePane {
                     .xsmall()
                     .icon(IconName::ArrowUp)
                     .tooltip(t("files.pane.upHint", "Up one level"))
-                    .disabled(self.up_path().is_none())
+                    .disabled(self.up_path().is_none() || offline)
                     .on_click(cx.listener(|this, _, _, cx| this.go_up(cx))),
             )
             .child(
@@ -1175,7 +1311,7 @@ impl FilePane {
                     .xsmall()
                     .icon(IconName::RefreshCw)
                     .tooltip(t("files.pane.refresh", "Refresh"))
-                    .disabled(self.path().is_none())
+                    .disabled(self.path().is_none() || offline)
                     .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
             )
             .child(
@@ -1206,6 +1342,7 @@ impl FilePane {
 impl Render for FilePane {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let side = self.side();
+        let offline = self.is_offline();
         let pane = cx.entity();
         let crumbs: Vec<(SharedString, String)> = self
             .path()
@@ -1221,9 +1358,11 @@ impl Render for FilePane {
             },
             crumbs,
         )
-        .on_navigate({
+        .when(!offline, |bar| {
             let pane = pane.clone();
-            move |path, _, cx| pane.update(cx, |p, cx| p.navigate(path.to_owned(), cx))
+            bar.on_navigate(move |path, _, cx| {
+                pane.update(cx, |p, cx| p.navigate(path.to_owned(), cx))
+            })
         });
         let header = FileHeader::new("file-header", self.sort, self.direction)
             .permissions(side == Side::Remote)
@@ -1344,7 +1483,7 @@ impl Render for FilePane {
                         }),
                     )
                     .drag_over::<DraggedFiles>(move |style, dragged, _, _| {
-                        if dragged.side != side {
+                        if dragged.side != side && !offline {
                             style.bg(drop_bg)
                         } else {
                             style

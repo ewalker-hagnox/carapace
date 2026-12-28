@@ -6,6 +6,12 @@
     "connectHint": "Verbinden Sie sich, um die Dateien dieses Hosts zu durchsuchen.",
     "connect": "Verbinden"
   },
+  "banner": {
+    "stale": "Diese Liste ist möglicherweise nicht mehr aktuell.",
+    "ended": "Getrennt.",
+    "failed": "Die Verbindung konnte nicht wiederhergestellt werden.",
+    "failedWhy": "Die Verbindung konnte nicht wiederhergestellt werden. {reason}"
+  },
   "pane": {
     "selected": "{count, plural, other {# ausgewählt}}",
     "upload": "Auf den Remote-Host hochladen",

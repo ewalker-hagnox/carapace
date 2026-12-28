@@ -10,7 +10,6 @@ use futures::channel::oneshot;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::{App, ParentElement as _, SharedString, Styled as _, Window, div};
 
@@ -21,18 +20,18 @@ use crate::editor::FileRef;
 use crate::files::listing::format_size;
 use crate::i18n::{error_text, t, tf};
 use crate::shell::workspace::Workspace;
-use crate::ui::notify;
+use crate::ui::{notice, notify};
 
 fn fail(message: SharedString, cx: &mut App) {
     notify(
-        Notification::error(message).title(t("externalEditor.opener.notOpened", "File not opened")),
+        notice::error(message).title(t("externalEditor.opener.notOpened", "File not opened")),
         cx,
     );
 }
 
 /// A refusal the Settings page can fix.
 fn fail_with_settings(message: SharedString, cx: &mut App) {
-    let note = Notification::error(message)
+    let note = notice::error(message)
         .title(t("externalEditor.opener.notOpened", "File not opened"))
         .action(|_, _, _| {
             Button::new("edited-open-settings")

@@ -26,7 +26,7 @@ use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
 use crate::manage::call;
 use crate::model::AppModel;
-use crate::ui::notify;
+use crate::ui::{notice, notify};
 
 pub struct ImportView {
     preview: ImportPreview,
@@ -740,7 +740,7 @@ fn undo(view: Entity<ImportView>, window: &mut Window, cx: &mut App) {
                 cx,
             ),
             Err(e) => notify(
-                Notification::error(format!(
+                notice::error(format!(
                     "{} {}",
                     error_text(&e),
                     tf(
