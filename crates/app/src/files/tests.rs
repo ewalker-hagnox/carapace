@@ -761,3 +761,23 @@ fn the_button_goes_under_the_text_in_a_narrow_pane(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn a_narrow_list_shows_the_names_only(cx: &mut TestAppContext) {
+    let f = Fixture::new(cx, 210, &["db"]);
+    let titles = |cx: &mut TestAppContext| {
+        cx.update_window(f.window, |_, w, cx| {
+            w.render_frame(cx);
+            [SortKey::Name, SortKey::Size, SortKey::Modified].map(|key| {
+                w.within("pane-remote")
+                    .try_find(("file-header", key as usize))
+                    .is_some()
+            })
+        })
+        .unwrap()
+    };
+    poll(cx, "all titles", |cx| titles(cx) == [true; 3]);
+    gpui_kit::VisualTestContext::from_window(f.window, cx)
+        .simulate_resize(size(px(460.), px(480.)));
+    poll(cx, "the name only", |cx| titles(cx) == [true, false, false]);
+}

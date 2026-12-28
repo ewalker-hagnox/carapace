@@ -4,11 +4,11 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::{
     App, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, TestSupportExt as _, Window, div,
     prelude::FluentBuilder as _,
 };
 
-use super::file_row::{modified_column, permissions_column, size_column};
+use super::file_row::{FileColumns, modified_column, permissions_column, size_column};
 use crate::files::listing::{SortDirection, SortKey};
 use crate::i18n::t;
 
@@ -21,7 +21,7 @@ pub struct FileHeader {
     id: SharedString,
     key: SortKey,
     direction: SortDirection,
-    permissions: bool,
+    columns: FileColumns,
     on_sort: Option<OnSort>,
     style: StyleRefinement,
 }
@@ -32,14 +32,18 @@ impl FileHeader {
             id: id.into(),
             key,
             direction,
-            permissions: false,
+            columns: FileColumns {
+                size: true,
+                modified: true,
+                permissions: false,
+            },
             on_sort: None,
             style: StyleRefinement::default(),
         }
     }
 
-    pub fn permissions(mut self, permissions: bool) -> Self {
-        self.permissions = permissions;
+    pub fn columns(mut self, columns: FileColumns) -> Self {
+        self.columns = columns;
         self
     }
 
@@ -57,6 +61,7 @@ impl FileHeader {
         let on_sort = self.on_sort.clone();
         div()
             .id((self.id.clone(), key as usize))
+            .test_support()
             .flex()
             .items_center()
             .gap_1()
@@ -99,9 +104,13 @@ impl RenderOnce for FileHeader {
             // The kind icon's slot, so titles sit above their cells.
             .child(div().size_4().flex_none())
             .child(div().flex_1().min_w_0().child(name))
-            .child(size_column(div().flex()).child(size))
-            .child(modified_column(div()).child(modified))
-            .when(self.permissions, |d| {
+            .when(self.columns.size, |d| {
+                d.child(size_column(div().flex()).child(size))
+            })
+            .when(self.columns.modified, |d| {
+                d.child(modified_column(div()).child(modified))
+            })
+            .when(self.columns.permissions, |d| {
                 d.child(permissions_column(div()).child(t("files.pane.permissions", "Permissions")))
             })
     }

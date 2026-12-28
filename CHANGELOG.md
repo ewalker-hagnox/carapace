@@ -19,6 +19,9 @@
 - Files: a failed upload when the connection drops no longer replaces the remote list with "Not connected".
 - Files: the dot of the tab follows the tab's own connection. Before, it stayed green after a disconnect and could show the connection of another environment.
 - Terminal: screen readers announce that the connection ended.
+- Files: in a narrow window, the lists drop the permissions, then the date, then the size, so that the names stay readable. Before, the names disappeared.
+- Home: in a narrow window, the add buttons go under the title instead of squeezing it to one letter per line.
+- The notification about a failed connection names the host.
 
 ## 0.5.0 (2026-12-26)
 

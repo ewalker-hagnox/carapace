@@ -17,7 +17,7 @@ mod transfer_row;
 pub use connection_bar::ConnectionBar;
 pub use empty_state::EmptyState;
 pub use file_header::FileHeader;
-pub use file_row::FileRow;
+pub use file_row::{FileColumns, FileRow};
 pub use host_card::HostCard;
 pub use kv_table::{KvRow, KvTable};
 pub use method_badge::{MethodBadge, method_label};
