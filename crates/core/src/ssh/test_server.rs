@@ -405,6 +405,25 @@ pub fn prohibited() -> russh::ChannelOpenFailure {
     russh::ChannelOpenFailure::AdministrativelyProhibited
 }
 
+/// A port nothing listens on right now, never the same twice in this run. Taken below the
+/// ephemeral ranges (Windows and macOS 49152+, Linux 32768+), so another test binding port 0
+/// cannot be given it.
+pub fn free_port() -> u16 {
+    use std::sync::atomic::{AtomicU16, Ordering};
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    // Spread test processes running at the same time apart.
+    let offset = (std::process::id() % 100) as u16 * 100;
+    loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        assert!(n < 10_000, "no free test port");
+        let port = 20_000 + (offset + n) % 10_000;
+        let free = |ip: &str| std::net::TcpListener::bind((ip, port)).is_ok();
+        if free("127.0.0.1") && free("0.0.0.0") {
+            return port;
+        }
+    }
+}
+
 pub async fn start_server(seed: u8) -> TestServer {
     let key = ed25519(seed);
     let host_key = Arc::new(Mutex::new(key.clone()));

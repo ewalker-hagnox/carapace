@@ -637,10 +637,7 @@ fn unreadable_and_garbage_key_files() {
 
 #[tokio::test]
 async fn refused_connection_maps_to_network() {
-    let port = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
+    let port = free_port();
     let env = env(port, Duration::from_secs(1), key_auth);
     let emit: Emit = Arc::new(|_| {});
     let err = env

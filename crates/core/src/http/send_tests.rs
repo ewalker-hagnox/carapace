@@ -805,9 +805,8 @@ async fn sends_that_reach_the_network_are_recorded_and_refusals_are_not() {
     assert_eq!(sent.result.unwrap().status, 200);
     assert_eq!(sent.recording.unwrap().await.unwrap(), Ok(()));
 
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let refused = format!("http://{}/", closed.local_addr().unwrap());
-    drop(closed);
+    let refusing = crate::ssh::test_server::free_port();
+    let refused = format!("http://127.0.0.1:{refusing}/");
     let sent = r.send(&draft(&refused, "${tok}")).await;
     assert_eq!(sent.result.unwrap_err().code, "network");
     assert_eq!(sent.recording.unwrap().await.unwrap(), Ok(()));

@@ -709,9 +709,7 @@ async fn hosts_named_by_a_redirect_are_masked() {
     assert_eq!(result.dropped_auth_hosts, vec![MASK.to_owned()]);
     assert_no_secret(&result);
 
-    let free = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = free.local_addr().unwrap().port();
-    drop(free);
+    let port = crate::ssh::test_server::free_port();
     let start = serve(redirect(
         "302 Found",
         format!("http://t0ken-value-123:{port}/"),
@@ -793,9 +791,7 @@ async fn times_out_and_reports_refused_connections() {
     d.settings.timeout_secs = 1;
     assert_eq!(send(&d).await.unwrap_err(), HttpError::Timeout(1));
 
-    let free = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = free.local_addr().unwrap().port();
-    drop(free);
+    let port = crate::ssh::test_server::free_port();
     let err = send(&get(&format!("http://127.0.0.1:{port}/")))
         .await
         .unwrap_err();

@@ -9,7 +9,7 @@ use carapace_core::resolve;
 use carapace_core::secrets::{MemoryBackend, SecretKind};
 use carapace_core::ssh::ConnectionInfo;
 use carapace_core::ssh::test_server::{
-    SERVER_PASSWORD, TestServer, isolated_manager_with, start_server, trust_in,
+    SERVER_PASSWORD, TestServer, free_port, isolated_manager_with, start_server, trust_in,
 };
 use carapace_core::terminal::CloseReason;
 use gpui_kit::base::Root;
@@ -553,10 +553,7 @@ fn a_failed_connect_is_told_once_until_the_host_connects(cx: &mut TestAppContext
             .unwrap();
         c.save_password(i, cx);
     };
-    // A port nothing listens on any more.
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = closed.local_addr().unwrap().port();
-    drop(closed);
+    let port = free_port();
     let fail = |i: usize, cx: &mut TestAppContext| {
         let connect = c.connect(i, cx);
         let code = finish(connect, cx).unwrap_err().code;
