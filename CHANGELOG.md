@@ -22,6 +22,7 @@
 - Files: in a narrow window, the lists drop the permissions, then the date, then the size, so that the names stay readable. Before, the names disappeared.
 - Home: in a narrow window, the add buttons go under the title instead of squeezing it to one letter per line.
 - The notification about a failed connection names the host.
+- HTTP responses: HTML with unquoted attribute values (`<html lang=en>`, `href=/a?b=c`) is formatted. Before, it was shown as received. Attribute values are still shown exactly as the server sent them.
 
 ## 0.5.0 (2026-12-26)
 
