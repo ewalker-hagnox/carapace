@@ -46,7 +46,7 @@ pub(crate) enum Mode {
     Plain,
     /// Strings are kept character for character, and a `;` may close a block.
     Css,
-    /// Quoted attribute values are kept character for character.
+    /// Attribute values are kept character for character.
     Html,
 }
 
@@ -293,13 +293,17 @@ fn is_break(c: char) -> bool {
 
 /// The same characters but ASCII whitespace, every place where the input separated two
 /// characters with whitespace still separated, and new whitespace only next to punctuation
-/// (never inside a word, a number, a CSS string or a quoted HTML attribute value). In CSS
+/// (never inside a word, a number, a CSS string or an HTML attribute value). In CSS
 /// a `;` may also close the last declaration of a block (`a{b:c}` -> `a { b: c; }`),
 /// which CSS reads the same.
 pub(crate) fn only_whitespace_added(input: &str, output: &str, mode: Mode) -> bool {
     let css = mode == Mode::Css;
     let exact = if mode == Mode::Html {
+        // The first character of a value may follow whitespace; the rest is exact.
         markup::html_attribute_values(input)
+            .into_iter()
+            .map(|r| r.start + 1..r.end)
+            .collect()
     } else {
         Vec::new()
     };

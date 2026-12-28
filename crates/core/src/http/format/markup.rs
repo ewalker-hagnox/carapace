@@ -3,6 +3,7 @@
 //! the caller still refuses any output that changes more than whitespace.
 
 use std::borrow::Cow;
+use std::ops::Range;
 
 const WIDTH: usize = 100;
 
@@ -35,10 +36,58 @@ pub(super) fn html(text: &str) -> Option<String> {
         },
     };
     // Scripts and styles are not reformatted; markup_fmt still re-indents their lines.
-    markup_fmt::format_text(text, markup_fmt::Language::Html, &options, |code, _| {
-        Ok(Cow::Borrowed(code))
-    })
+    markup_fmt::format_text(
+        &with_quoted_values(text)?,
+        markup_fmt::Language::Html,
+        &options,
+        |code, _| Ok(Cow::Borrowed(code)),
+    )
     .ok()
+    .map(|out| with_received_values(text, out))
+}
+
+/// `text` with quotes around every unquoted attribute value: `markup_fmt` fails on those holding
+/// a `=`, which browsers read (`href=/a?b=c`). `None` when a value holds both kinds of quotes.
+fn with_quoted_values(text: &str) -> Option<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    for range in html_attribute_values(text) {
+        let value = &text[range.clone()];
+        if value.starts_with(['"', '\'']) {
+            continue;
+        }
+        let quote = match (value.contains('"'), value.contains('\'')) {
+            (false, _) => '"',
+            (true, false) => '\'',
+            (true, true) => return None,
+        };
+        out.push_str(&text[from..range.start]);
+        out.push(quote);
+        out.push_str(value);
+        out.push(quote);
+        from = range.end;
+    }
+    out.push_str(&text[from..]);
+    Some(out)
+}
+
+/// `markup_fmt` always quotes attribute values and rewrites some (`class`, `srcset`...): puts
+/// each one back as `text` has it. The caller's check still covers the whole result.
+fn with_received_values(text: &str, output: String) -> String {
+    let received = html_attribute_values(text);
+    let written = html_attribute_values(&output);
+    if received.len() != written.len() {
+        return output;
+    }
+    let mut out = String::with_capacity(output.len());
+    let mut from = 0;
+    for (received, written) in received.into_iter().zip(written) {
+        out.push_str(&output[from..written.start]);
+        out.push_str(&text[received]);
+        from = written.end;
+    }
+    out.push_str(&output[from..]);
+    out
 }
 
 pub(super) fn css(text: &str) -> Option<String> {
@@ -97,9 +146,19 @@ fn tag_name_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':' | b'\\') || b >= 0x80
 }
 
+/// Where the name of the start tag at `at` ends.
+fn tag_name_end(b: &[u8], at: usize) -> usize {
+    let mut end = at + 1;
+    while b.get(end).copied().is_some_and(tag_name_byte) {
+        end += 1;
+    }
+    end
+}
+
 /// The end of a start tag whose name ends at `at`, and whether it closes itself. Attribute
-/// values are quoted only right after `=`, as in `markup_fmt`.
-fn start_tag_end(b: &[u8], mut at: usize) -> (usize, bool) {
+/// values are quoted only right after `=`, as in `markup_fmt`; an unquoted one runs to the next
+/// whitespace or `>`, as in browsers. Each one goes to `on_value`, its quotes included.
+fn start_tag_end(b: &[u8], mut at: usize, mut on_value: impl FnMut(Range<usize>)) -> (usize, bool) {
     let skip_ws = |at: &mut usize| {
         while b.get(*at).is_some_and(u8::is_ascii_whitespace) {
             *at += 1;
@@ -130,6 +189,7 @@ fn start_tag_end(b: &[u8], mut at: usize) -> (usize, bool) {
                 }
                 at += 1;
                 skip_ws(&mut at);
+                let value = at;
                 match b.get(at) {
                     Some(&q @ (b'"' | b'\'')) => {
                         at = b[at + 1..]
@@ -140,11 +200,14 @@ fn start_tag_end(b: &[u8], mut at: usize) -> (usize, bool) {
                     _ => {
                         while b
                             .get(at)
-                            .is_some_and(|c| !c.is_ascii_whitespace() && !b"\"'=<>`".contains(c))
+                            .is_some_and(|c| !c.is_ascii_whitespace() && *c != b'>')
                         {
                             at += 1;
                         }
                     }
+                }
+                if at > value {
+                    on_value(value..at);
                 }
             }
         }
@@ -217,12 +280,9 @@ pub(super) fn html_pieces(text: &str) -> Vec<Piece<'_>> {
             let end = find(b, at, b">").map_or(b.len(), |e| e + 1);
             (Piece::End(&text[at..end]), end, None)
         } else if next.is_some_and(tag_name_byte) {
-            let mut name_end = at + 1;
-            while b.get(name_end).copied().is_some_and(tag_name_byte) {
-                name_end += 1;
-            }
+            let name_end = tag_name_end(b, at);
             let name = text[at + 1..name_end].to_ascii_lowercase();
-            let (end, self_closed) = start_tag_end(b, name_end);
+            let (end, self_closed) = start_tag_end(b, name_end, |_| {});
             let open = !self_closed && !VOID.contains(&name.as_str());
             let raw = (open && RAW.contains(&name.as_str())).then_some(name);
             (
@@ -348,8 +408,8 @@ fn url_before(before: &[u8]) -> bool {
     name.eq_ignore_ascii_case(b"url") || name.contains(&b'\\')
 }
 
-/// The byte ranges of quoted attribute values in the start tags of `text`, quotes left out.
-pub(super) fn html_attribute_values(text: &str) -> Vec<std::ops::Range<usize>> {
+/// The byte ranges of the attribute values in the start tags of `text`, quotes included.
+pub(super) fn html_attribute_values(text: &str) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
     for piece in html_pieces(text) {
         let Piece::Start { tag, .. } = piece else {
@@ -357,25 +417,9 @@ pub(super) fn html_attribute_values(text: &str) -> Vec<std::ops::Range<usize>> {
         };
         let base = tag.as_ptr() as usize - text.as_ptr() as usize;
         let b = tag.as_bytes();
-        let mut at = 0;
-        let mut after_eq = false;
-        while at < b.len() {
-            match b[at] {
-                q @ (b'"' | b'\'') if after_eq => {
-                    let end = b[at + 1..]
-                        .iter()
-                        .position(|&c| c == q)
-                        .map_or(b.len(), |p| at + 1 + p);
-                    ranges.push(base + at + 1..base + end);
-                    at = end;
-                    after_eq = false;
-                }
-                b'=' => after_eq = true,
-                c if c.is_ascii_whitespace() => {}
-                _ => after_eq = false,
-            }
-            at += 1;
-        }
+        start_tag_end(b, tag_name_end(b, 0), |value| {
+            ranges.push(base + value.start..base + value.end);
+        });
     }
     ranges
 }
