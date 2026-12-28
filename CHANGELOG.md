@@ -19,6 +19,7 @@
 - Files: a failed upload when the connection drops no longer replaces the remote list with "Not connected".
 - Files: the dot of the tab follows the tab's own connection. Before, it stayed green after a disconnect and could show the connection of another environment.
 - Terminal: screen readers announce that the connection ended.
+- HTTP responses: HTML with unquoted attribute values (`<html lang=en>`, `href=/a?b=c`) is formatted. Before, it was shown as received. Attribute values are still shown exactly as the server sent them.
 
 ## 0.5.0 (2026-12-26)
 
