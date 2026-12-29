@@ -18,8 +18,9 @@ use gpui_kit::component::{
 use gpui_kit::{
     App, AppContext as _, ClickEvent, ClipboardItem, Context, Entity, EventEmitter, FocusHandle,
     Focusable, InteractiveElement as _, IntoElement, KeyBinding, MouseButton, ParentElement as _,
-    Render, Role, ScrollStrategy, SharedString, StatefulInteractiveElement as _, Styled as _, Task,
-    UniformListScrollHandle, Window, actions, div, prelude::FluentBuilder as _, uniform_list,
+    Pixels, Render, Role, ScrollStrategy, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Task, UniformListScrollHandle, Window, actions, canvas, div,
+    prelude::FluentBuilder as _, uniform_list,
 };
 
 use super::dialogs;
@@ -29,7 +30,7 @@ use super::selection::Selection;
 use super::source::{self, Source};
 use super::transfers::{TransferQueue, dir_key};
 use crate::i18n::{error_text, t, tf};
-use crate::ui::{FileHeader, FileRow, PathBar, notice};
+use crate::ui::{FileColumns, FileHeader, FileRow, PathBar, notice};
 
 actions!(
     files,
@@ -165,6 +166,8 @@ pub struct FilePane {
     scroll: UniformListScrollHandle,
     listing: Option<Listing>,
     rows: Vec<FileEntry>,
+    /// The width of the list when it was last drawn.
+    width: Pixels,
     selection: Selection,
     sort: SortKey,
     direction: SortDirection,
@@ -216,6 +219,7 @@ impl FilePane {
             scroll: UniformListScrollHandle::new(),
             listing: None,
             rows: Vec::new(),
+            width: Pixels::MAX,
             selection: Selection::default(),
             sort: SortKey::Name,
             direction: SortDirection::Ascending,
@@ -1164,10 +1168,10 @@ impl FilePane {
     fn render_rows(
         &mut self,
         range: Range<usize>,
+        columns: FileColumns,
         cx: &mut Context<Self>,
     ) -> Vec<gpui_kit::AnyElement> {
         let side = self.side();
-        let remote = side == Side::Remote;
         let offline = self.is_offline();
         let drop_bg = cx.theme().drop_target;
         let selected_paths = self.selected_paths();
@@ -1193,11 +1197,11 @@ impl FilePane {
                     .map(listing::format_modified)
                     .unwrap_or_default();
                 let row = FileRow::new(listing::kind_icon(entry.kind), entry.name.clone())
-                    .size(size)
-                    .modified(modified)
+                    .when(columns.size, |r| r.size(size))
+                    .when(columns.modified, |r| r.modified(modified))
                     .selected(selected)
                     .dimmed(entry.hidden)
-                    .when(remote, |r| {
+                    .when(columns.permissions, |r| {
                         r.permissions(entry.permissions.clone().map(SharedString::from))
                     });
                 let is_dir = entry.kind == EntryKind::Dir;
@@ -1340,7 +1344,7 @@ impl FilePane {
 }
 
 impl Render for FilePane {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let side = self.side();
         let offline = self.is_offline();
         let pane = cx.entity();
@@ -1364,8 +1368,10 @@ impl Render for FilePane {
                 pane.update(cx, |p, cx| p.navigate(path.to_owned(), cx))
             })
         });
+        let columns = FileColumns::fitting(self.width, window.rem_size(), side == Side::Remote);
+        let measured = pane.clone();
         let header = FileHeader::new("file-header", self.sort, self.direction)
-            .permissions(side == Side::Remote)
+            .columns(columns)
             .on_sort({
                 let pane = pane.clone();
                 move |key, _, cx| pane.update(cx, |p, cx| p.sort_by(key, cx))
@@ -1397,7 +1403,7 @@ impl Render for FilePane {
         let list = uniform_list(
             "file-rows",
             count,
-            cx.processor(|this, range, _, cx| this.render_rows(range, cx)),
+            cx.processor(move |this, range, _, cx| this.render_rows(range, columns, cx)),
         )
         .track_scroll(&self.scroll)
         .size_full();
@@ -1452,6 +1458,25 @@ impl Render for FilePane {
                 )
             })
             .child(header)
+            .child(
+                canvas(
+                    move |bounds, window, cx| {
+                        let width = bounds.size.width;
+                        if measured.read(cx).width != width {
+                            // A view cannot ask for a new frame while it is being drawn.
+                            window.defer(cx, move |_, cx| {
+                                measured.update(cx, |p, cx| {
+                                    p.width = width;
+                                    cx.notify();
+                                });
+                            });
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .w_full()
+                .h_0(),
+            )
             .child(
                 div()
                     .id("file-list")

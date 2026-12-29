@@ -10,7 +10,7 @@ use carapace_core::resolve::{self, Leg, Place, RouteFailure};
 use carapace_core::ssh::{ConnectionInfo, Hop, connection_id};
 use futures::channel::oneshot;
 use futures::{Future, FutureExt as _};
-use gpui_kit::{App, AsyncApp, AsyncWindowContext, Entity, Task, Window};
+use gpui_kit::{App, AsyncApp, AsyncWindowContext, Entity, SharedString, Task, Window};
 
 use super::prompts::{self, HopContext};
 use super::registry::{Progress, SharedFlow, SharedLeg};
@@ -456,10 +456,22 @@ impl Route {
         let title = if err.code == "missing_variables" {
             t("hostConnection.missingVariables", "Missing variables")
         } else {
-            t("hostConnection.connectionFailed", "Connection failed")
+            failed_title(&self.host_id, cx)
         };
         let body = prompts::error_text(err);
         tell_failed(&self.connection_id, title, body, window, cx);
+    }
+}
+
+/// Names the host: several connects can fail one after the other.
+pub(super) fn failed_title(host_id: &str, cx: &App) -> SharedString {
+    match AppModel::global(cx).read(cx).host(host_id) {
+        Some(host) => tf(
+            "hostConnection.connectionToFailed",
+            "Connection to {host} failed",
+            &[("host", &host.name)],
+        ),
+        None => t("hostConnection.connectionFailed", "Connection failed"),
     }
 }
 

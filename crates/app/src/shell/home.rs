@@ -13,7 +13,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    ParentElement as _, Render, SharedString, Styled as _, TestSupportExt as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
@@ -125,6 +125,7 @@ fn add_buttons(
     let (p1, p2, p3, p4) = (project.clone(), project.clone(), project.clone(), project);
     let (c1, c2, c3, c4) = (parent.clone(), parent.clone(), parent.clone(), parent);
     h_flex()
+        .flex_wrap()
         .gap_2()
         .when(host, |row| {
             row.child(
@@ -648,13 +649,18 @@ impl Render for HomePage {
                         .dropdown_menu(move |menu, _, _| manage::node_context_menu(menu, &node))
                 });
                 h_flex()
+                    // In a narrow window the buttons go under the title.
+                    .flex_wrap()
                     .justify_between()
                     .items_center()
-                    .gap_4()
+                    .gap_x_4()
+                    .gap_y_2()
                     .child(
                         v_flex()
+                            .id("home-title")
+                            .test_support()
                             .flex_1()
-                            .min_w_0()
+                            .min_w_64()
                             .gap_1()
                             .when_some(place, |col, place| {
                                 col.child(
@@ -670,7 +676,7 @@ impl Render for HomePage {
                             .child(div().text_xl().font_semibold().child(title))
                             .child(div().text_sm().text_color(muted).child(summary)),
                     )
-                    .child(h_flex().flex_none().gap_2().child(actions).children(menu))
+                    .child(h_flex().max_w_full().gap_2().child(actions).children(menu))
                     .into_any_element()
             }
         };
@@ -700,7 +706,7 @@ mod tests {
     use carapace_core::config::model::AuthMethod;
     use gpui_kit::base::Root;
     use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
-    use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext};
+    use gpui_kit::{AnyWindowHandle, AppContext as _, ElementId, TestAppContext, px, size};
 
     use super::super::contents::{Filter, Show};
     use super::{HomePage, Mode, ProjectEntry, no_result};
@@ -845,5 +851,50 @@ mod tests {
         });
         assert_eq!(scope, Scope::Project(project.id.clone()));
         assert_eq!(route, Route::Project(project.id));
+    }
+
+    /// The smallest window, with the sidebar open, leaves about 460 px to the page.
+    #[gpui_kit::test]
+    fn the_add_buttons_go_under_the_title_in_a_narrow_page(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let (backend, _memory) = Backend::for_tests(dir.path().to_path_buf());
+        backend.store.create_project("Payments").unwrap();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_global(backend);
+            crate::model::init(cx);
+            crate::shell::workspace::init(cx);
+        });
+        for _ in 0..500 {
+            cx.run_until_parked();
+            if cx.read(|cx| AppModel::global(cx).read(cx).config.is_some()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut layout = |width: f32| {
+            let handle: AnyWindowHandle = cx
+                .open_window(size(px(width), px(480.)), |window, cx| {
+                    let page = cx.new(|cx| HomePage::new(Mode::Home, window, cx));
+                    Root::new(page, window, cx)
+                })
+                .into();
+            cx.run_until_parked();
+            cx.update_window(handle, |_, w, _| {
+                (
+                    w.find("home-title").bounds(),
+                    w.find("home-new-host").bounds(),
+                    w.find("home-new-collection").bounds(),
+                )
+            })
+            .unwrap()
+        };
+        let (title, first, _) = layout(1100.);
+        assert!(first.left() >= title.right() && first.top() < title.bottom());
+        let (title, first, last) = layout(460.);
+        assert!(title.size.width >= px(256.), "{title:?}");
+        assert!(first.top() >= title.bottom(), "{first:?} {title:?}");
+        assert!(last.right() <= px(460.), "{last:?}");
     }
 }

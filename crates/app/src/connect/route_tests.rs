@@ -565,6 +565,10 @@ fn a_failed_connect_is_told_once_until_the_host_connects(cx: &mut TestAppContext
     stays(cx, "one notification", |cx| c.notifications(cx) == 1);
     fail(1, cx);
     stays(cx, "one per host", |cx| c.notifications(cx) == 2);
+    let title = |id: &str| cx.read(|cx| super::route::failed_title(id, cx).to_string());
+    assert_eq!(title(&c.hosts[0]), "Connection to db failed");
+    assert_eq!(title(&c.hosts[1]), "Connection to web failed");
+    assert_eq!(title("deleted"), "Connection failed");
 
     save(0, c.servers[0].port, cx);
     let connect = c.connect(0, cx);

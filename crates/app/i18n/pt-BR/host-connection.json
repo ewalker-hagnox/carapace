@@ -1,6 +1,7 @@
 {
   "missingVariables": "Variáveis ausentes",
   "connectionFailed": "Falha na conexão",
+  "connectionToFailed": "Falha na conexão com {host}",
   "disconnectFailed": "Falha ao desconectar",
   "keyReplaced": "Chave do host substituída",
   "keyReplacedText": "A chave armazenada foi substituída. Conecte novamente para continuar.",
