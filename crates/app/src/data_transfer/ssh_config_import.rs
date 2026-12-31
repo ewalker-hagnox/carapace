@@ -182,6 +182,10 @@ impl SshConfigImportView {
 
     /// Reads `source` and plans its hosts, off the UI thread. A preview on screen is dropped.
     fn read(&mut self, source: Source, window: &mut Window, cx: &mut Context<Self>) {
+        // A file picked in a dialog opened before the import started.
+        if self.busy {
+            return;
+        }
         self.step = Step::Source {
             reading: true,
             error: None,
@@ -283,8 +287,11 @@ impl SshConfigImportView {
             t("sshImport.title", "Import SSH config"),
             move |path, cx| {
                 let Some(path) = path else { return };
-                let _ = handle.update(cx, |_, window, cx| {
-                    let _ = this.update(cx, |this, cx| this.read(Source::Picked(path), window, cx));
+                cx.defer(move |cx| {
+                    let _ = handle.update(cx, |_, window, cx| {
+                        let _ =
+                            this.update(cx, |this, cx| this.read(Source::Picked(path), window, cx));
+                    });
                 });
             },
             cx,
@@ -691,8 +698,12 @@ fn open_with(
             .w(px(680.))
             .child(shown.clone())
             .footer(footer(&shown, cx))
-            // Enter imports nothing: Kit would close the dialog on it.
-            .on_ok(|_, _, _| false)
+            // Kit would close the dialog on Enter. It goes on to the focused button or checkbox
+            // instead, and does nothing elsewhere.
+            .on_ok(|_, _, cx| {
+                cx.propagate();
+                false
+            })
             .close_button(!busy)
             .overlay_closable(!busy)
             .on_cancel(move |_, _, _| !busy)

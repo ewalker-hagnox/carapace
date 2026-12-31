@@ -22,6 +22,7 @@ use gpui_kit::{
 use super::choice::Status;
 use super::{Preview, SshConfigImportView, text};
 use crate::i18n::{t, tf};
+use crate::theme::status_text;
 
 /// Rows on screen, and how far a page key goes.
 const PAGE: usize = 8;
@@ -117,10 +118,10 @@ fn look(status: &Status<'_>, cx: &App) -> Option<(IconName, Hsla)> {
     let theme = cx.theme();
     Some(match status {
         Status::Ready => return None,
-        Status::Check(_) => (IconName::TriangleAlert, theme.warning),
+        Status::Check(_) => (IconName::TriangleAlert, status_text(theme.warning, cx)),
         Status::Exists => (IconName::CircleCheck, theme.muted_foreground),
         Status::NeededBy(_) => (IconName::Lock, theme.muted_foreground),
-        Status::Refused(_) => (IconName::CircleX, theme.danger),
+        Status::Refused(_) => (IconName::CircleX, status_text(theme.danger, cx)),
     })
 }
 

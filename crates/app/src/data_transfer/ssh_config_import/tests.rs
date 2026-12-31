@@ -187,6 +187,7 @@ impl Dialog {
         })
     }
 
+    #[track_caller]
     fn error(&self, cx: &mut TestAppContext) -> String {
         self.label(cx, "ssh-import-error").expect("an error")
     }
@@ -387,6 +388,50 @@ fn the_keyboard_moves_checks_and_never_imports_on_enter(cx: &mut TestAppContext)
     assert!(d.hosts().is_empty());
 }
 
+#[gpui_kit::test]
+fn tab_goes_through_the_dialog_with_one_stop_for_the_list(cx: &mut TestAppContext) {
+    let d = preview(cx, SHOP);
+    let focused = |cx: &mut TestAppContext, id: &'static str| {
+        let at = d.act(cx, |w, _| w.find(id).focused());
+        assert_eq!(at, Some(true), "{id}");
+    };
+    focused(cx, "ssh-import-list");
+    for id in [
+        "ssh-import-notes",
+        "ssh-import-collection",
+        "ssh-import-cancel",
+        "ssh-import-submit",
+    ] {
+        d.press(cx, "tab");
+        focused(cx, id);
+    }
+    for _ in 0..4 {
+        d.press(cx, "shift-tab");
+    }
+    focused(cx, "ssh-import-list");
+    d.press(cx, "shift-tab");
+    focused(cx, "ssh-import-all");
+    d.press(cx, "shift-tab");
+    focused(cx, "ssh-import-choose");
+}
+
+/// A file picked in a dialog that was open when the import started changes nothing.
+#[gpui_kit::test]
+fn a_file_picked_during_the_import_is_ignored(cx: &mut TestAppContext) {
+    let d = preview(cx, SHOP);
+    let other = d.home.path().join("other");
+    fs::write(&other, "Host only\n  User me\n").unwrap();
+    d.act(cx, |window, cx| {
+        d.view.update(cx, |v, cx| {
+            v.submit(window, cx);
+            v.read(Source::Picked(other), window, cx);
+            assert!(v.preview().is_some());
+        })
+    });
+    wait(cx, |cx| !d.is_open(cx));
+    assert_eq!(d.hosts().len(), 3);
+}
+
 fn many(n: usize) -> String {
     (0..n)
         .map(|i| format!("Host web-{i}\n  HostName 10.0.0.{i}\n  User me\n"))
@@ -404,6 +449,9 @@ fn the_search_filters_without_changing_the_selection(cx: &mut TestAppContext) {
     d.click(cx, "ssh-import-all");
     assert_eq!(d.checked(cx).len(), 20, "only the row shown");
 
+    d.press(cx, "enter");
+    assert!(d.is_open(cx) && d.hosts().is_empty());
+    assert_eq!(d.current(cx), "mail");
     d.press(cx, "escape");
     assert!(d.is_open(cx), "the first Escape clears the search");
     d.view.read_with(cx, |v, _| {
@@ -584,8 +632,7 @@ fn a_file_that_cannot_be_read_leaves_the_two_buttons(cx: &mut TestAppContext) {
     assert_eq!(d.error(cx), "The file could not be read: ~/binary");
     d.pick(cx, "large", &vec![b'#'; 2 * 1024 * 1024]);
     assert_eq!(d.error(cx), "The config is too large: a file over 1.0 MiB.");
-    fs::create_dir(d.home.path().join(".ssh/dir")).unwrap();
-    d.pick(cx, "includes", b"Host a\n  User me\nInclude ~/.ssh/dir\n");
+    d.pick(cx, "includes", b"Host a\n  User me\nInclude ~/binary\n");
     assert_eq!(
         d.error(cx),
         "An included file cannot be read (~/includes, line 3)."
