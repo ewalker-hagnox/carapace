@@ -11,11 +11,16 @@ fn not_regular() -> io::Error {
     io::Error::new(ErrorKind::InvalidInput, "not a regular file")
 }
 
-fn read_capped(file: &File, max: u64) -> io::Result<Zeroizing<Vec<u8>>> {
-    let meta = file.metadata()?;
-    if !meta.is_file() || crate::localfs::is_link(&meta) {
+fn check_regular(meta: &std::fs::Metadata) -> io::Result<()> {
+    if !meta.is_file() || crate::localfs::is_link(meta) {
         return Err(not_regular());
     }
+    Ok(())
+}
+
+fn read_capped(file: &File, max: u64) -> io::Result<Zeroizing<Vec<u8>>> {
+    let meta = file.metadata()?;
+    check_regular(&meta)?;
     if meta.len() > max {
         return Err(ErrorKind::FileTooLarge.into());
     }
@@ -42,17 +47,36 @@ pub struct Doomed {
 /// file), `FileTooLarge`. On Windows other processes cannot rename, delete or write it while
 /// open.
 pub fn open_for_delete(path: &Path, max: u64) -> io::Result<Option<(Doomed, Zeroizing<Vec<u8>>)>> {
-    let opened = imp::open_for_delete(path);
-    let doomed = match opened {
-        Ok(d) => d,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
+    let Some(doomed) = open_doomed(path)? else {
+        return Ok(None);
     };
     let data = read_capped(&doomed.file, max)?;
     Ok(Some((doomed, data)))
 }
 
+/// `open_for_delete` without reading the content, for callers that check something else about
+/// the file (its identity).
+pub fn open_unread_for_delete(path: &Path) -> io::Result<Option<Doomed>> {
+    let Some(doomed) = open_doomed(path)? else {
+        return Ok(None);
+    };
+    check_regular(&doomed.file.metadata()?)?;
+    Ok(Some(doomed))
+}
+
+fn open_doomed(path: &Path) -> io::Result<Option<Doomed>> {
+    match imp::open_for_delete(path) {
+        Ok(d) => Ok(Some(d)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 impl Doomed {
+    pub fn file(&self) -> &File {
+        &self.file
+    }
+
     pub fn delete(self) -> io::Result<()> {
         imp::delete(self)
     }
@@ -61,6 +85,12 @@ impl Doomed {
 /// Identity of an open file (volume + file id on Windows, device + inode on Unix).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileId(u64, u64);
+
+impl FileId {
+    pub fn parts(self) -> (u64, u64) {
+        (self.0, self.1)
+    }
+}
 
 pub fn file_id(file: &File) -> io::Result<FileId> {
     imp::file_id(file)
@@ -72,6 +102,13 @@ pub fn file_id(file: &File) -> io::Result<FileId> {
 /// Callers never change the mode of a directory whose identity they hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DirId(u64, u64, u128, u32, u32);
+
+impl DirId {
+    /// The volume (device on Unix), as in `FileId::parts`.
+    pub fn volume(self) -> u64 {
+        self.0
+    }
+}
 
 /// An open handle on a directory. On Windows it is opened without delete sharing, so the
 /// directory cannot be renamed or removed while held.

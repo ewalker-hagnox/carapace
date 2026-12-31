@@ -9,6 +9,5 @@
   "queueFull": "la cola de transferencias es demasiado grande para procesarla",
   "remoteRoot": "no se puede transferir /",
   "required": "se requiere {name}",
-  "sourceCount": "una transferencia admite de 1 a {max} orígenes",
-  "tempNameTooLong": "{name} es demasiado largo para escribirse mediante un archivo temporal"
+  "sourceCount": "una transferencia admite de 1 a {max} orígenes"
 }

@@ -6,6 +6,7 @@
 
 - Editor: when the environment of an open file is deleted, the bar gives the environment's name. Before, it showed its internal id.
 - Editor: when a jump host ends, the bar names it and the dot of the tab shows the connection as lost. Before, the file only read "Disconnected".
+- Transfers: the hidden `.carapace-part` file left by a crash is removed at the next start, and one left on a server by a crash or a lost connection is removed the next time its files are opened. Only a file that Carapace recorded as its own is deleted; the files left by earlier versions stay.
 - Only one Carapace runs on a data folder. A second start says that Carapace is already open, and starts by itself if the first one was only closing; before, two could run and overwrite each other's `data.json` and `settings.toml`. Quitting now stops an update download and waits at most a few seconds for other work still running. Another `CARAPACE_HOME` is another instance. See [the FAQ](docs/faq.md#carapace-is-already-open).
 
 ## 0.6.0 (2026-12-31)

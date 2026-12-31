@@ -16,7 +16,7 @@ use crate::files::FileEntry;
 use crate::localfs;
 use crate::sftp::SftpManager;
 use crate::ssh::test_server::{E2E_SERVER, isolated_manager, target};
-use crate::ssh::{ConnectEvent, SshManager, TargetAuth};
+use crate::ssh::{ConnectEvent, SshManager, Target, TargetAuth};
 
 const HOST_ID: &str = "e2e-transfer";
 
@@ -55,10 +55,8 @@ struct World {
     base: String,
 }
 
-async fn connected() -> World {
-    let known = tempfile::tempdir().unwrap();
-    let ssh = Arc::new(isolated_manager(known.path()));
-    let target = target(
+fn e2e_target() -> Target {
+    target(
         HOST_ID,
         2222,
         "carapace",
@@ -67,7 +65,13 @@ async fn connected() -> World {
             passphrase: None,
             registered: Vec::new(),
         },
-    );
+    )
+}
+
+async fn connected() -> World {
+    let known = tempfile::tempdir().unwrap();
+    let ssh = Arc::new(isolated_manager(known.path()));
+    let target = e2e_target();
     let (tx, mut rx) = mpsc::unbounded_channel();
     let emit: Arc<dyn Fn(ConnectEvent) + Send + Sync> = Arc::new(move |e| {
         let _ = tx.send(e);
@@ -349,5 +353,47 @@ async fn cancel_mid_transfer_leaves_no_part_file() {
         w.list("").await.is_empty(),
         "no file and no .carapace-part left"
     );
+    w.cleanup().await;
+}
+
+#[tokio::test]
+async fn an_interrupted_upload_is_cleaned_up_on_the_next_connection() {
+    if !enabled() {
+        return;
+    }
+    let _server = E2E_SERVER.read().await;
+    let mut w = connected().await;
+    fs::write(w.lp("huge.bin"), pseudo_random(10, 64 * 1024 * 1024)).unwrap();
+    let base = w.base.clone();
+    let ids = w
+        .enqueue(
+            Direction::Upload,
+            vec![w.lp("huge.bin")],
+            &base,
+            ConflictPolicy::Ask,
+        )
+        .await;
+    loop {
+        if let TransferEvent::Updated { transfer } = w.next().await
+            && transfer.done_bytes > 0
+        {
+            break;
+        }
+    }
+    w.conns.ssh.disconnect(HOST_ID).await.unwrap();
+    assert_eq!(w.finish(&ids).await[0].state, TransferState::Failed);
+
+    let emit: Arc<dyn Fn(ConnectEvent) + Send + Sync> = Arc::new(|_| {});
+    w.conns
+        .ssh
+        .connect(&e2e_target(), None, &|| true, emit)
+        .await
+        .unwrap();
+    let left = w.list("").await;
+    assert_eq!(left.len(), 1);
+    assert!(left[0].name.starts_with(".huge.bin.") && names::is_part(&left[0].name));
+    w.m.clean_remote(w.conns.remote(HOST_ID).await.unwrap())
+        .await;
+    assert!(w.list("").await.is_empty());
     w.cleanup().await;
 }
