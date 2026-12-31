@@ -78,13 +78,18 @@ pub(super) fn arguments(s: &str) -> Option<Vec<String>> {
 
 /// `match_pattern`: `*` and `?`, case-sensitive. Never exponential; `work` pays for each step.
 pub(super) fn matches(work: &Work, text: &str, pattern: &str) -> bool {
+    paid(work, text, pattern, false)
+}
+
+fn paid(work: &Work, text: &str, pattern: &str, any_case: bool) -> bool {
     let mut steps = 1;
-    let found = compare(text, pattern, &mut steps);
+    let found = compare(text, pattern, any_case, &mut steps);
     work.spend(steps);
     found
 }
 
-fn compare(text: &str, pattern: &str, steps: &mut usize) -> bool {
+fn compare(text: &str, pattern: &str, any_case: bool, steps: &mut usize) -> bool {
+    let same = |a: u8, b: u8| a == b || (any_case && a.eq_ignore_ascii_case(&b));
     let (text, pattern) = (text.as_bytes(), pattern.as_bytes());
     let (mut t, mut p) = (0, 0);
     let mut star: Option<(usize, usize)> = None;
@@ -95,7 +100,7 @@ fn compare(text: &str, pattern: &str, steps: &mut usize) -> bool {
                 star = Some((p, t));
                 p += 1;
             }
-            Some(&c) if c == b'?' || c == text[t] => {
+            Some(&c) if c == b'?' || same(c, text[t]) => {
                 t += 1;
                 p += 1;
             }
@@ -115,13 +120,12 @@ fn compare(text: &str, pattern: &str, steps: &mut usize) -> bool {
 /// `match_hostname`: a comma-separated list, ignoring case; a matching `!pattern` wins.
 pub(super) fn matches_list(work: &Work, text: &str, list: &str) -> bool {
     work.spend(list.len());
-    let (text, list) = (text.to_ascii_lowercase(), list.to_ascii_lowercase());
     let mut found = false;
     for pattern in list.split(',') {
         match pattern.strip_prefix('!') {
-            Some(p) if matches(work, &text, p) => return false,
+            Some(p) if paid(work, text, p, true) => return false,
             Some(_) => {}
-            None => found |= matches(work, &text, pattern),
+            None => found |= paid(work, text, pattern, true),
         }
     }
     found

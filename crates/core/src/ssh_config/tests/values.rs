@@ -328,3 +328,20 @@ fn canonicalization_that_may_be_off_is_not_guessed() {
         "me@10.0.0.1:22"
     );
 }
+
+#[test]
+fn a_forward_to_a_host_too_long_is_not_kept() {
+    use super::super::syntax::{Forward, Setting, setting};
+    let forward = |len: usize| {
+        let args = vec!["1".to_owned(), format!("{}:2", "h".repeat(len))];
+        let kind = super::super::keyword::find("LocalForward").unwrap().1;
+        match setting("LocalForward", kind, "", args) {
+            Some(Setting::LocalForward(f)) => f,
+            _ => panic!("no forward"),
+        }
+    };
+    assert!(matches!(forward(253), Forward::Local { .. }));
+    assert_eq!(forward(254), Forward::Other);
+    let p = plan_of(&format!("Host a\n LocalForward 1 {}:2\n", "h".repeat(254)));
+    assert_eq!(tunnel_notes(host(&p, "a")), [2]);
+}

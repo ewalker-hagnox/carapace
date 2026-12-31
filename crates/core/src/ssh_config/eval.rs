@@ -7,21 +7,20 @@ use std::sync::Arc;
 use super::keyword::Kind;
 use super::machine::{FileKind, Machine};
 use super::plan::{PlannedAuth, PlannedTunnel};
-use super::read::{At, Op, Parsed};
+use super::read::{At, Op, Parsed, SystemFile, SystemState};
 use super::syntax::{Block, Criterion, Forward, Hop, JumpValue, Setting};
 use super::work::Work;
 use super::{Field, Note, NoteKind, Reason, Refusal, apply, is_hidden, lex};
-use crate::config::validate::{self, MAX_TUNNELS};
+use crate::config::validate::{self, MAX_HOSTNAME_CHARS, MAX_TUNNELS};
 use crate::vars;
 
 /// Kept per host; a config with more is not written by hand.
 const MAX_NOTES: usize = 100;
 const MAX_KEYS: usize = 100;
 const MAX_FORWARDS: usize = 256;
-const MAX_HOSTNAME_BYTES: usize = 253;
 const MAX_KEY_PATH_BYTES: usize = 4096;
-/// A look at the disk, in steps.
-const FILE_CHECK_STEPS: usize = 10_000;
+/// A look at a file, in steps, for each part of its path: about 0.1 ms on Windows.
+const FILE_CHECK_STEPS: usize = 25_000;
 
 /// Whether a block applies. Ordered: a nested block is never more certain than its parent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -116,8 +115,11 @@ impl<'a> Context<'a> {
         if let Some(known) = self.files.borrow().get(path) {
             return *known;
         }
-        let found = self.work.spend(FILE_CHECK_STEPS)
-            && self.machine.files.kind(&self.machine.locate(path)) == FileKind::File;
+        let file = self.machine.locate(path);
+        let found = self
+            .work
+            .spend(FILE_CHECK_STEPS * file.components().count())
+            && self.machine.files.kind(&file) == FileKind::File;
         self.files.borrow_mut().insert(path.to_owned(), found);
         found
     }
@@ -162,6 +164,13 @@ fn expand(
     Ok(out)
 }
 
+/// Up to [`MAX_NOTES`], once each: `ssh` may read a line twice, and so does the walk.
+fn add_note(work: &Work, notes: &mut Vec<Note>, note: Note) {
+    if notes.len() < MAX_NOTES && work.spend(notes.len() + 1) && !notes.contains(&note) {
+        notes.push(note);
+    }
+}
+
 impl Walk<'_> {
     fn refuse(&mut self, reason: Reason, at: Option<At>) {
         if self.got.refusal.is_none() {
@@ -177,10 +186,11 @@ impl Walk<'_> {
     }
 
     fn note(&mut self, kind: NoteKind, at: At) {
-        if self.got.notes.len() < MAX_NOTES {
-            let place = Some(self.parsed.place(at));
-            self.got.notes.push(Note { kind, place });
+        if self.got.notes.len() >= MAX_NOTES {
+            return;
         }
+        let place = Some(self.parsed.place(at));
+        add_note(self.work, &mut self.got.notes, Note { kind, place });
     }
 
     /// One note for a keyword, for its first value.
@@ -285,7 +295,7 @@ impl Walk<'_> {
                 if self.got.hostname.is_none() {
                     self.got.fixed_address = !v.contains("%h");
                     let value = |token| (token == 'h').then(|| self.alias.to_owned());
-                    let expanded = expand(v, MAX_HOSTNAME_BYTES, value);
+                    let expanded = expand(v, MAX_HOSTNAME_CHARS, value);
                     match &expanded {
                         Ok(_) => {}
                         Err(Unexpanded::Token) => self.unsupported("HostName", at),
@@ -316,10 +326,8 @@ impl Walk<'_> {
             }
             Setting::ProxyJump(v) if self.got.route.is_none() => match v {
                 JumpValue::None => self.got.route = Some(Route::Direct { by_jump: true }),
-                JumpValue::Hops(hops) => {
-                    self.work.spend(hops.len());
-                    self.got.route = Some(Route::Hops(hops.clone()));
-                }
+                JumpValue::Hops(hops) => self.got.route = Some(Route::Hops(hops.clone())),
+                JumpValue::TooMany => self.refuse(Reason::TooManyJumps, Some(at)),
                 JumpValue::Unusable => self.unsupported("ProxyJump", at),
             },
             Setting::ProxyJump(_) => {}
@@ -452,15 +460,16 @@ impl Walk<'_> {
         }
     }
 
-    /// The system file could not be read. What it could still route is refused; the rest is told.
-    fn system_unread(&mut self, file: &Arc<str>) {
+    /// The system file could not be read. What it could still route is refused, unless `ssh` does
+    /// without the file too; the rest is told.
+    fn system_unread(&mut self, file: &Arc<str>, state: SystemState) {
         let file = file.clone();
         let routes = [Kind::HostName, Kind::ProxyJump, Kind::ProxyCommand];
-        if routes.into_iter().any(|kind| self.open(kind)) {
+        if state == SystemState::Failed && routes.into_iter().any(|kind| self.open(kind)) {
             self.refuse(Reason::System { file }, None);
         } else {
             let kind = NoteKind::System { file };
-            self.got.notes.push(Note { kind, place: None });
+            add_note(self.work, &mut self.got.notes, Note { kind, place: None });
         }
     }
 
@@ -493,8 +502,9 @@ pub(super) fn obtain(parsed: &Parsed, alias: &str, given: &Given, work: &Work) -
         },
     };
     walk.run(alias);
-    if let Some(system) = parsed.system.as_ref().filter(|s| !s.read) {
-        walk.system_unread(&system.file);
+    let unread = |s: &&SystemFile| s.state != SystemState::Read;
+    if let Some(system) = parsed.system().filter(unread) {
+        walk.system_unread(&system.file, system.state);
     }
     let address = walk.hostname();
     if walk.may_be_canonicalized(&address) {
@@ -601,11 +611,11 @@ fn settings(
                     remote_port,
                 });
             }
-            _ if notes.len() < MAX_NOTES => notes.push(Note {
-                kind: NoteKind::Tunnel,
-                place: Some(parsed.place(at)),
-            }),
-            _ => {}
+            _ => {
+                let place = Some(parsed.place(at));
+                let kind = NoteKind::Tunnel;
+                add_note(context.work, notes, Note { kind, place });
+            }
         }
     }
     Ok(Settings {
@@ -641,10 +651,11 @@ fn key(
                 context.work.spend(path.len());
                 usable.push(path);
             }
-            None => notes.push(Note {
-                kind: NoteKind::KeyPath,
-                place: Some(parsed.place(*at)),
-            }),
+            None => {
+                let place = Some(parsed.place(*at));
+                let kind = NoteKind::KeyPath;
+                add_note(context.work, notes, Note { kind, place });
+            }
         }
     }
     if usable.is_empty() {

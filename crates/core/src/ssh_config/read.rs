@@ -18,8 +18,13 @@ const MAX_ALIASES: usize = 2000;
 const MAX_LINE_BYTES: usize = 64 * 1024;
 /// What following every `Include` may look at: directory entries, and files checked.
 const MAX_ENTRIES: usize = 10_000;
-/// Far above 2000 hosts with a block each, about a second of work.
-pub(super) const MAX_STEPS: u64 = 200_000_000;
+/// Far above 2000 hosts with a block each. The worst configs found take 1 to 3 seconds to get
+/// there, in a release build; tests run without optimization and get less.
+pub(super) const MAX_STEPS: u64 = if cfg!(test) {
+    200_000_000
+} else {
+    1_000_000_000
+};
 /// The longest `Include` followed, and its deepest path.
 const MAX_INCLUDE_BYTES: usize = 4096;
 const MAX_INCLUDE_PARTS: usize = 64;
@@ -141,8 +146,16 @@ pub enum Source {
 pub struct SystemFile {
     /// For display.
     pub file: Arc<str>,
-    /// `false`: it is there and could not be read. A host it could route is refused.
-    pub read: bool,
+    pub state: SystemState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemState {
+    Read,
+    /// This user may not open it. `ssh` goes on without it, and so does the import.
+    Denied,
+    /// It cannot be followed to its end. A host it could route is refused.
+    Failed,
 }
 
 /// A config that was read, its includes expanded in place.
@@ -176,7 +189,10 @@ impl Parsed {
 
     /// Files read through `Include`; one included twice counts twice.
     pub fn included_files(&self) -> usize {
-        let system = self.system.as_ref().is_some_and(|s| s.read);
+        let system = self
+            .system
+            .as_ref()
+            .is_some_and(|s| s.state == SystemState::Read);
         self.shown.len() - 1 - usize::from(system)
     }
 
@@ -237,7 +253,9 @@ pub fn read(source: &Source, machine: &Machine<'_>, cancel: &Cancel) -> Result<P
     match machine.files.kind(path) {
         FileKind::File => {}
         FileKind::Missing => return Err(ReadError::Missing { path: shown }),
-        FileKind::Dir | FileKind::Other => return Err(ReadError::Unreadable { path: shown }),
+        FileKind::Dir | FileKind::Denied | FileKind::Other => {
+            return Err(ReadError::Unreadable { path: shown });
+        }
     }
     let mut reader = Reader {
         machine,
@@ -262,7 +280,7 @@ pub fn read(source: &Source, machine: &Machine<'_>, cancel: &Cancel) -> Result<P
         },
     };
     reader.file(path, 0).map_err(|e| match e {
-        Failed::Unreadable => ReadError::Unreadable { path: shown },
+        Failed::Unreadable | Failed::Denied => ReadError::Unreadable { path: shown },
         Failed::With(e) => e,
     })?;
     if reader.out.aliases.is_empty() {
@@ -280,6 +298,8 @@ pub fn read(source: &Source, machine: &Machine<'_>, cancel: &Cancel) -> Result<P
 enum Failed {
     /// This very file; the caller knows how it was named.
     Unreadable,
+    /// The same, because the user has no right to open it.
+    Denied,
     With(ReadError),
 }
 
@@ -316,6 +336,7 @@ impl Reader<'_> {
         let failed = match self.machine.files.kind(path) {
             FileKind::Missing => return Ok(()),
             FileKind::File => None,
+            FileKind::Denied => Some(Failed::Denied),
             FileKind::Dir | FileKind::Other => Some(Failed::Unreadable),
         };
         let file: Arc<str> = self.machine.show(path).into();
@@ -325,7 +346,10 @@ impl Reader<'_> {
             out.never_applied.len(),
             (out.bad_more, out.second_pass),
         );
-        self.out.system = Some(SystemFile { file, read: true });
+        self.out.system = Some(SystemFile {
+            file,
+            state: SystemState::Read,
+        });
         self.includes = IncludeRules {
             base: path.parent().unwrap_or(path).to_owned(),
             home: false,
@@ -333,9 +357,11 @@ impl Reader<'_> {
         self.out.ops.push(Op::System);
         let failed = failed.or_else(|| self.file(path, 0).err());
         let Some(failed) = failed else { return Ok(()) };
-        if let Failed::With(e @ ReadError::Cancelled) = failed {
-            return Err(e);
-        }
+        let state = match failed {
+            Failed::With(e @ ReadError::Cancelled) => return Err(e),
+            Failed::Denied => SystemState::Denied,
+            _ => SystemState::Failed,
+        };
         let ([ops, shown, bad], never_applied, last) = before;
         let out = &mut self.out;
         out.ops.truncate(ops);
@@ -344,7 +370,7 @@ impl Reader<'_> {
         out.never_applied.truncate(never_applied);
         (out.bad_more, out.second_pass) = last;
         if let Some(system) = &mut out.system {
-            system.read = false;
+            system.state = state;
         }
         Ok(())
     }
@@ -380,6 +406,7 @@ impl Reader<'_> {
             .read(path, MAX_FILE_BYTES)
             .map_err(|e| match e.kind() {
                 ErrorKind::FileTooLarge => Limit::FileBytes.into(),
+                ErrorKind::PermissionDenied => Failed::Denied,
                 _ => Failed::Unreadable,
             })?;
         self.bytes += bytes.len() as u64;
@@ -437,7 +464,9 @@ impl Reader<'_> {
 
     fn include_failed(&self, e: Failed, at: At) -> Failed {
         match e {
-            Failed::Unreadable => Failed::With(ReadError::Include(self.out.place(at))),
+            Failed::Unreadable | Failed::Denied => {
+                Failed::With(ReadError::Include(self.out.place(at)))
+            }
             e => e,
         }
     }
@@ -602,7 +631,7 @@ impl Reader<'_> {
                 match self.kind(dir)? {
                     FileKind::Dir => {}
                     FileKind::Missing | FileKind::File => continue,
-                    FileKind::Other => return Err(Failed::Unreadable),
+                    FileKind::Denied | FileKind::Other => return Err(Failed::Unreadable),
                 }
                 let mut stopped = None;
                 let listed = self.machine.files.list(dir, &mut |name| {
@@ -630,7 +659,7 @@ impl Reader<'_> {
             match self.kind(&path)? {
                 FileKind::File => out.push(path),
                 FileKind::Missing | FileKind::Dir => {}
-                FileKind::Other => return Err(Failed::Unreadable),
+                FileKind::Denied | FileKind::Other => return Err(Failed::Unreadable),
             }
         }
         Ok(out)

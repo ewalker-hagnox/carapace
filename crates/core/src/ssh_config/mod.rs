@@ -30,7 +30,9 @@ use crate::external::is_format;
 pub use apply::{Applied, ApplyOptions, NoKey, apply};
 pub use machine::{Disk, FileKind, Files, Machine};
 pub use plan::{Jump, Plan, PlannedAuth, PlannedHost, PlannedTunnel, Target, plan};
-pub use read::{BadLines, Limit, Parsed, ReadError, Source, SystemFile, default_path, read};
+pub use read::{
+    BadLines, Limit, Parsed, ReadError, Source, SystemFile, SystemState, default_path, read,
+};
 pub use work::Cancel;
 
 /// A line of the config or of a file it includes. `file` is for display (`~/.ssh/config`).

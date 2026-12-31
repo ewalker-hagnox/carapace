@@ -654,7 +654,14 @@ struct Row<'a> {
     place: Place,
 }
 
+/// The steps to compare a host with another one.
+fn weight(host: &Resolved) -> usize {
+    let settings = host.settings.as_ref();
+    1 + host.notes.len() + settings.map_or(0, |s| s.tunnels.len() + s.hops.len())
+}
+
 /// The aliases that a block really names, those of one line with the same result as one row.
+/// Stops with [`Work`], whose check comes after.
 fn merge<'a>(planner: &mut Planner<'a>) -> Vec<Row<'a>> {
     let parsed = planner.parsed;
     let mut rows: Vec<Row<'a>> = Vec::new();
@@ -682,9 +689,13 @@ fn merge<'a>(planner: &mut Planner<'a>) -> Vec<Row<'a>> {
             planner.aliases.remove(&*alias.name);
             continue;
         }
-        planner.context.work.spend(line.len());
+        let work = planner.context.work;
+        if !work.spend(1) {
+            return rows;
+        }
         let same = line.iter().find(|(_, other)| {
-            found.fixed_address
+            work.spend(weight(other))
+                && found.fixed_address
                 && matches!((&found.settings, &other.settings), (Ok(a), Ok(b)) if a == b)
                 && found.notes == other.notes
         });

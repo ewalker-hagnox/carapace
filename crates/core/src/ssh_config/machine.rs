@@ -10,6 +10,8 @@ pub enum FileKind {
     Missing,
     File,
     Dir,
+    /// The system does not let this user look at it.
+    Denied,
     /// A device, a pipe, a path on another machine, or a path that cannot be inspected.
     Other,
 }
@@ -56,6 +58,7 @@ impl Files for Disk {
             Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
                 FileKind::Missing
             }
+            Err(e) if e.kind() == ErrorKind::PermissionDenied => FileKind::Denied,
             Err(_) => FileKind::Other,
         }
     }

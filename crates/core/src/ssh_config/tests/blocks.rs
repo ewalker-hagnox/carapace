@@ -171,3 +171,31 @@ fn host_key_options_are_listed_and_have_no_effect() {
     );
     assert_eq!(address(&p, "a"), "me@a:22");
 }
+
+/// `Match exec` takes a command, not patterns.
+#[test]
+fn a_long_command_in_a_match_is_not_a_bad_line() {
+    let long = "x".repeat(600);
+    let p = plan_of(&format!(
+        "Match originalhost b exec \"{long}\"\n Port 9\nHost a\nHost b\n"
+    ));
+    assert!(p.bad_lines.is_empty());
+    assert_eq!(address(&p, "a"), "me@a:22");
+    assert_eq!(reason(&p, "b"), Reason::Match);
+    for criterion in ["host", "originalhost"] {
+        let p = plan_of(&format!("Match {criterion} b,{long}\n Port 9\nHost a\n"));
+        assert_eq!(p.bad_lines[0].lines, [1], "{criterion}");
+        assert_eq!(reason(&p, "a"), Reason::Match);
+    }
+}
+
+/// `Match final` makes ssh, and the import, go through every line twice.
+#[test]
+fn a_line_read_twice_is_noted_once() {
+    let text = "Match user x\n User other\n IdentityFile ~/k\n LocalForward 1 h:1\n ForwardAgent yes\nHost a\n User u\n ForwardX11 yes\n LocalForward 2 h_:2\n IdentityFile bad\n";
+    let once = plan_of(text);
+    let twice = plan_of(&format!("{text}Match final all\n Compression yes\n"));
+    let notes = &host(&once, "a").notes;
+    assert_eq!(notes.len(), 7, "{notes:?}");
+    assert_eq!(&host(&twice, "a").notes, notes);
+}

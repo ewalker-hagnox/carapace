@@ -10,7 +10,12 @@ fn with_system(config: &str, system: &str) -> Home {
 }
 
 fn planned(home: &Home, source: &Source) -> Plan {
+    planned_on(home, source, &Disk)
+}
+
+fn planned_on(home: &Home, source: &Source, files: &dyn Files) -> Plan {
     let machine = Machine {
+        files,
         system_config: Some(home.path().join("etc/ssh_config")),
         ..home.machine()
     };
@@ -26,9 +31,9 @@ fn planned(home: &Home, source: &Source) -> Plan {
     .unwrap()
 }
 
-fn system(read: bool) -> Option<SystemFile> {
+fn system(state: SystemState) -> Option<SystemFile> {
     let file = "~/etc/ssh_config".into();
-    Some(SystemFile { file, read })
+    Some(SystemFile { file, state })
 }
 
 #[test]
@@ -42,7 +47,7 @@ fn a_proxy_of_the_system_file_is_not_lost() {
     let place = host(&p, "a").refusal.clone().unwrap().place.unwrap();
     assert_eq!((&*place.file, place.line), ("~/etc/ssh_config", 2));
     assert_eq!(address(&p, "b"), "me@b:22");
-    assert_eq!(p.system, system(true));
+    assert_eq!(p.system, system(SystemState::Read));
     assert_eq!(p.included_files, 0);
 
     // As for `ssh -F`.
@@ -115,13 +120,16 @@ fn a_system_file_that_cannot_be_read_refuses_what_it_could_route() {
             name: "inline.x".into(),
         };
         assert_eq!(reason(&p, "m"), jump);
-        assert_eq!(p.system, system(false));
+        assert_eq!(p.system, system(SystemState::Failed));
         assert!(p.bad_lines.is_empty() && p.never_applied.is_empty());
         assert_eq!(p.included_files, 0);
     }
     let home = Home::new(user);
     home.file("etc/ssh_config/dir", "");
-    assert_eq!(planned(&home, &Source::Default).system, system(false));
+    assert_eq!(
+        planned(&home, &Source::Default).system,
+        system(SystemState::Failed)
+    );
 }
 
 #[test]
@@ -137,4 +145,73 @@ fn the_real_one_is_an_absolute_path() {
     let path = Machine::system().unwrap().system_config.unwrap();
     assert!(path.is_absolute());
     assert!(path.ends_with("ssh/ssh_config"));
+}
+
+/// Not allowed to open the file of this name, or to look at it.
+struct Denied {
+    name: &'static str,
+    looks: bool,
+}
+
+impl Files for Denied {
+    fn kind(&self, path: &Path) -> FileKind {
+        match path.ends_with(self.name) && !self.looks {
+            true => FileKind::Denied,
+            false => Disk.kind(path),
+        }
+    }
+
+    fn read(&self, path: &Path, max: u64) -> io::Result<Vec<u8>> {
+        match path.ends_with(self.name) {
+            true => Err(io::ErrorKind::PermissionDenied.into()),
+            false => Disk.read(path, max),
+        }
+    }
+
+    fn list(&self, dir: &Path, entry: &mut dyn FnMut(String) -> io::Result<()>) -> io::Result<()> {
+        Disk.list(dir, entry)
+    }
+}
+
+/// `ssh` does without a system file it may not open, not without a part of one.
+#[test]
+fn a_system_file_that_is_not_for_this_user_is_skipped() {
+    let home = with_system("Host a\n User u\n", "Include part\n");
+    home.file("etc/part", "Host *\n ProxyCommand x\n");
+    let file: std::sync::Arc<str> = "~/etc/ssh_config".into();
+    for looks in [true, false] {
+        let name = "ssh_config";
+        let p = planned_on(&home, &Source::Default, &Denied { name, looks });
+        assert_eq!(address(&p, "a"), "u@a:22");
+        let note = NoteKind::System { file: file.clone() };
+        assert_eq!(host(&p, "a").notes.len(), 1);
+        assert_eq!(host(&p, "a").notes[0].kind, note);
+        assert_eq!(p.system, system(SystemState::Denied));
+
+        let name = "part";
+        let p = planned_on(&home, &Source::Default, &Denied { name, looks });
+        assert_eq!(reason(&p, "a"), Reason::System { file: file.clone() });
+        assert_eq!(p.system, system(SystemState::Failed));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_disk_tells_what_is_not_for_this_user() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = with_system("Host a\n User u\n", "");
+    let set = |name: &str, mode| {
+        fs::set_permissions(home.path().join(name), fs::Permissions::from_mode(mode)).unwrap()
+    };
+    for name in ["etc/ssh_config", "etc"] {
+        set(name, 0);
+        // Root opens it all the same.
+        let denied = fs::read(home.path().join("etc/ssh_config")).is_err();
+        let state = match denied {
+            true => SystemState::Denied,
+            false => SystemState::Read,
+        };
+        assert_eq!(planned(&home, &Source::Default).system, system(state));
+        set(name, 0o700);
+    }
 }

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use carapace_core::data_transfer::plan::ItemKind;
 use carapace_core::error::CommandError;
 use carapace_core::ssh_config::{
-    self, Applied, Cancel, Machine, NoKey, Parsed, Plan, ReadError, Source, Target,
+    self, Applied, Cancel, Machine, NoKey, Parsed, Plan, ReadError, Source, SystemState, Target,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
@@ -471,7 +471,11 @@ impl SshConfigImportView {
     /// The file read, with **Choose another file**.
     fn source_line(&self, plan: &Plan, cx: &mut Context<Self>) -> AnyElement {
         let mut source = plan.source.clone();
-        if let Some(system) = plan.system.as_ref().filter(|s| s.read) {
+        if let Some(system) = plan
+            .system
+            .as_ref()
+            .filter(|s| s.state == SystemState::Read)
+        {
             source = format!("{source} · {}", system.file);
         }
         if plan.included_files > 0 {

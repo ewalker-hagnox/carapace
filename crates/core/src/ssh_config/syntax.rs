@@ -2,6 +2,8 @@
 
 use super::keyword::Kind;
 use super::lex::{self, MAX_PATTERN_BYTES};
+use crate::config::jump::MAX_JUMPS;
+use crate::config::validate::MAX_HOSTNAME_CHARS;
 
 pub(super) struct Pattern {
     pub(super) negated: bool,
@@ -37,6 +39,9 @@ pub(super) struct Hop {
 pub(super) enum JumpValue {
     None,
     Hops(Vec<Hop>),
+    /// More hops than a route may hold. They are not kept: a line has room for thousands, and
+    /// every host could get them.
+    TooMany,
     /// Tokens, or a form `ssh` versions disagree on.
     Unusable,
 }
@@ -132,8 +137,9 @@ pub(super) fn match_block(args: &[String]) -> Option<Block> {
             "final" => Criterion::Final,
             word => {
                 let value = joined.or_else(|| args.next().cloned());
-                let value = value.filter(|v| !v.is_empty() && lex::list_fits(v))?;
+                let value = value.filter(|v| !v.is_empty())?;
                 match word {
+                    "host" | "originalhost" if !lex::list_fits(&value) => return None,
                     "host" => Criterion::Host(value),
                     "originalhost" => Criterion::OriginalHost(value),
                     "exec" | "user" | "localuser" | "localnetwork" | "tagged" | "version"
@@ -278,6 +284,9 @@ fn jump_value(value: &str) -> Option<JumpValue> {
     {
         return Some(JumpValue::Unusable);
     }
+    if value.split(',').nth(MAX_JUMPS).is_some() {
+        return Some(JumpValue::TooMany);
+    }
     let hops: Option<Vec<Hop>> = value.split(',').map(hop).collect();
     Some(JumpValue::Hops(hops?))
 }
@@ -335,6 +344,9 @@ fn forward(from: &str, to: &str) -> Option<Forward> {
         let refused = |t: &str| t.is_empty() || (is_number(t) && port(t).is_none());
         return (!refused(local) && !refused(remote)).then_some(Forward::Other);
     };
+    if host.len() > MAX_HOSTNAME_CHARS {
+        return Some(Forward::Other);
+    }
     if bind.is_some_and(|b| b != "127.0.0.1" && !b.eq_ignore_ascii_case("localhost")) {
         return Some(Forward::Other);
     }

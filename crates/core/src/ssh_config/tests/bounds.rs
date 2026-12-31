@@ -71,8 +71,8 @@ fn a_plan_ends_in_a_named_limit() {
     assert_eq!(failed, ReadError::TooLarge(Limit::Steps));
 
     // Reading has its own: each unknown word is compared with this list.
-    let list = format!("{}b,", "*a".repeat(200)).repeat(100);
-    let words = format!("{}\n", "a".repeat(500)).repeat(2000);
+    let list = ",".repeat(60_000);
+    let words = "a\n".repeat(100_000);
     let home = Home::new(&format!("IgnoreUnknown {list}x\nHost a\n{words}"));
     let failed = planned(&home, &Cancel::default()).unwrap_err();
     assert_eq!(failed, ReadError::TooLarge(Limit::Steps));
@@ -212,4 +212,53 @@ fn a_device_is_never_opened() {
             assert_eq!(address(&home.plan(), "a"), "me@a:9", "{name}");
         }
     }
+}
+
+#[test]
+fn a_list_of_jump_hosts_is_not_kept_beyond_what_a_route_holds() {
+    use super::super::syntax::{JumpValue, Setting, setting};
+    let parse = |value: &str| {
+        let kind = super::super::keyword::find("ProxyJump").unwrap().1;
+        match setting("ProxyJump", kind, value, vec![value.to_owned()]) {
+            Some(Setting::ProxyJump(v)) => v,
+            _ => panic!("no jump host"),
+        }
+    };
+    assert!(matches!(parse("a,b,c,d"), JumpValue::Hops(h) if h.len() == Reason::MAX_JUMPS));
+    let long = "a,".repeat(30_000) + "a";
+    assert!(matches!(parse(&long), JumpValue::TooMany));
+
+    let start = Instant::now();
+    let aliases: String = (0..1999).map(|i| format!("Host h{i}\n")).collect();
+    let p = plan_of(&format!(
+        "{aliases}Host own\n ProxyJump a\nHost *\n ProxyJump {long}\n"
+    ));
+    assert_eq!(reason(&p, "h0"), Reason::TooManyJumps);
+    assert_eq!(reason(&p, "h1998"), Reason::TooManyJumps);
+    assert!(start.elapsed() < SOON);
+}
+
+/// The hosts of one line are compared with each other: that counts too, and stops.
+#[test]
+fn comparing_the_hosts_of_a_line_has_its_price() {
+    let names: Vec<String> = (0..2000).map(|i| format!("h{i}")).collect();
+    let forwards: String = (1..=32)
+        .map(|i| format!(" LocalForward {i} h:1\n"))
+        .collect();
+    let notes: String = (0..99)
+        .map(|i| format!(" LocalForward 1 h_{i}:1\n"))
+        .collect();
+    // Same address, another user each: no two are one host.
+    let users: String = names
+        .iter()
+        .map(|n| format!("Host {n}\n User {n}\n"))
+        .collect();
+    let text = format!(
+        "Host {}\n HostName x\n{forwards}{notes}{users}",
+        names.join(" ")
+    );
+    let home = Home::new(&text);
+    // The walks alone stay far below the limit.
+    let failed = planned(&home, &Cancel::default()).unwrap_err();
+    assert_eq!(failed, ReadError::TooLarge(Limit::Steps));
 }
