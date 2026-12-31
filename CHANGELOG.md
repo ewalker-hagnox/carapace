@@ -6,6 +6,11 @@
 
 - Keyboard-interactive authentication: Carapace shows the questions of servers that ask for a one-time code or use PAM, alone or after the host's password or key. It also works through jump hosts and with **Test connection**.
 
+### Fixes
+
+- Editor: when the environment of an open file is deleted, the bar gives the environment's name. Before, it showed its internal id.
+- Editor: when a jump host ends, the bar names it and the dot of the tab shows the connection as lost. Before, the file only read "Disconnected".
+
 ## 0.6.0 (2026-12-31)
 
 ### Features

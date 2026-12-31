@@ -1,6 +1,9 @@
 use std::path::Path;
 use std::time::Duration;
 
+use carapace_core::config::model::{AuthMethod, EnvironmentKind};
+use carapace_core::config::{ConfigStore, HostInput};
+use carapace_core::ssh::{EndReason, connection_id};
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
@@ -9,8 +12,11 @@ use super::choice::ChoiceKind;
 use super::tab::Phase;
 use super::*;
 use crate::backend::Backend;
+use crate::connect::{ConnState, Connections};
 use crate::manage::host_editor::HostEditor;
+use crate::model::AppModel;
 use crate::shell::workspace::TabItem as _;
+use crate::ui::DotStatus;
 
 fn wait(cx: &mut TestAppContext, done: impl Fn(&mut TestAppContext) -> bool) {
     for _ in 0..500 {
@@ -243,6 +249,179 @@ fn a_remote_file_is_read_and_saved_over_sftp(cx: &mut TestAppContext) {
     wait(cx, |cx| {
         tab.read_with(cx, |t, cx| t.text(cx) == "listen 443;\n" && !t.is_dirty())
     });
+}
+
+/// A tab on a remote file of `host_id`. Nothing serves it: only what it says of its session
+/// is under test.
+fn session_tab(
+    backend: Backend,
+    host_id: &str,
+    environment_id: Option<&str>,
+    cx: &mut TestAppContext,
+) -> Entity<EditorTab> {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_reduce_motion(true);
+        cx.set_global(backend);
+        crate::model::init(cx);
+        crate::connect::init(cx);
+        init(cx);
+    });
+    wait(cx, |cx| {
+        cx.read(|cx| AppModel::global(cx).read(cx).config.is_some())
+    });
+    let file = FileRef::Remote {
+        host_id: host_id.to_owned(),
+        environment_id: environment_id.map(str::to_owned),
+        connection_id: connection_id(host_id, environment_id),
+        path: "/etc/site.conf".into(),
+    };
+    let mut tab = None;
+    cx.add_window(|window, cx| {
+        let view = cx.new(|cx| EditorTab::new(file, window, cx));
+        tab = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    tab.unwrap()
+}
+
+fn new_host(
+    store: &ConfigStore,
+    project_id: Option<&str>,
+    name: &str,
+    jump: Option<&str>,
+) -> String {
+    let input = HostInput {
+        name: name.into(),
+        hostname: "example.test".into(),
+        port: "22".into(),
+        username: "deploy".into(),
+        auth: AuthMethod::Agent,
+        jump_host_id: jump.map(str::to_owned),
+    };
+    store.create_host(project_id, None, &input).unwrap().id
+}
+
+fn banner(tab: &Entity<EditorTab>, cx: &mut TestAppContext) -> Option<(String, bool)> {
+    tab.read_with(cx, |t, cx| {
+        t.session_banner(cx)
+            .map(|(text, reconnect)| (text.to_string(), reconnect))
+    })
+}
+
+/// Reloads the model and waits until it shows what `done` expects.
+fn reload(cx: &mut TestAppContext, done: impl Fn(&AppModel) -> bool) {
+    cx.update(|cx| AppModel::global(cx).update(cx, |m, cx| m.reload(cx)));
+    wait(cx, |cx| cx.read(|cx| done(AppModel::global(cx).read(cx))));
+}
+
+#[gpui_kit::test]
+fn a_deleted_environment_is_named_by_the_last_name_it_had(cx: &mut TestAppContext) {
+    let home = tempfile::tempdir().unwrap();
+    let (backend, _) = Backend::for_tests(home.path().to_path_buf());
+    let store = backend.store.clone();
+    let project = store.create_project("Shop").unwrap().id;
+    let env = store
+        .create_environment(&project, "Staging", EnvironmentKind::Staging)
+        .unwrap()
+        .id;
+    let host = new_host(&store, Some(&project), "web-1", None);
+    let tab = session_tab(backend, &host, Some(&env), cx);
+
+    store
+        .update_environment(&project, &env, "Preprod", EnvironmentKind::Staging)
+        .unwrap();
+    reload(cx, |m| {
+        m.project(&project)
+            .and_then(|p| p.environment(&env))
+            .is_some_and(|e| e.name == "Preprod")
+    });
+    store.delete_environment(&project, &env).unwrap();
+    reload(cx, |m| {
+        m.project(&project)
+            .is_some_and(|p| p.environment(&env).is_none())
+    });
+
+    assert_eq!(
+        banner(&tab, cx),
+        Some((
+            "Session ended: environment “Preprod” was deleted. Your changes cannot be saved \
+             here; you can still copy them."
+                .to_owned(),
+            false
+        ))
+    );
+}
+
+#[gpui_kit::test]
+fn an_environment_the_tab_never_saw_is_not_shown_by_its_id(cx: &mut TestAppContext) {
+    let home = tempfile::tempdir().unwrap();
+    let (backend, _) = Backend::for_tests(home.path().to_path_buf());
+    let project = backend.store.create_project("Shop").unwrap().id;
+    let host = new_host(&backend.store, Some(&project), "web-1", None);
+    let tab = session_tab(backend, &host, Some("3f2c9b1e-gone"), cx);
+
+    assert_eq!(
+        banner(&tab, cx),
+        Some((
+            "Session ended: its environment was deleted. Your changes cannot be saved here; you \
+             can still copy them."
+                .to_owned(),
+            false
+        ))
+    );
+}
+
+#[gpui_kit::test]
+fn the_banner_says_why_the_connection_ended(cx: &mut TestAppContext) {
+    let home = tempfile::tempdir().unwrap();
+    let (backend, _) = Backend::for_tests(home.path().to_path_buf());
+    let jump = new_host(&backend.store, None, "bastion", None);
+    let host = new_host(&backend.store, None, "db-1", Some(&jump));
+    let tab = session_tab(backend, &host, None, cx);
+    tab.update(cx, |t, _| t.phase = Phase::Ready);
+    let connections = cx.read(|cx| Connections::global(cx).unwrap());
+    let id = connection_id(&host, None);
+    let end = |reason, jump: Option<&str>, cx: &mut TestAppContext| {
+        let jump = jump.map(str::to_owned);
+        connections.update(cx, |c, cx| {
+            c.update_registry(cx, |r| r.ended(&id, reason, jump))
+        });
+    };
+    let dot = |cx: &mut TestAppContext| tab.read_with(cx, |t, cx| t.tab_info(cx).status);
+    let through_jump = Some((
+        "The connection to bastion ended. Your changes are kept; reconnect to save.".to_owned(),
+        true,
+    ));
+
+    end(EndReason::Jump, Some(&jump), cx);
+    assert_eq!(banner(&tab, cx), through_jump);
+    assert_eq!(dot(cx), DotStatus::Lost.into());
+
+    // An attempt to connect again clears the reason; the jump host is still named.
+    connections.update(cx, |c, cx| c.update_registry(cx, |r| r.start(&host, None)));
+    assert_eq!(banner(&tab, cx), through_jump);
+
+    end(EndReason::Lost, None, cx);
+    assert_eq!(
+        banner(&tab, cx).unwrap().0,
+        "Connection lost. Your changes are kept; reconnect to save."
+    );
+    assert_eq!(dot(cx), DotStatus::Lost.into());
+
+    end(EndReason::User, None, cx);
+    assert_eq!(
+        banner(&tab, cx).unwrap().0,
+        "Disconnected. Your changes are kept; reconnect to save."
+    );
+    assert_eq!(dot(cx), DotStatus::Idle.into());
+
+    connections.update(cx, |c, cx| {
+        c.update_registry(cx, |r| r.set_state(&id, ConnState::Connected))
+    });
+    assert_eq!(banner(&tab, cx), None);
 }
 
 #[test]
