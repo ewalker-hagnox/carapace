@@ -4,7 +4,9 @@ mod pinned;
 #[cfg(windows)]
 mod windows;
 
-pub use pinned::{DirHandle, DirId, FileId, file_id, open_dir, open_for_delete};
+pub use pinned::{
+    DirHandle, DirId, FileId, file_id, open_dir, open_for_delete, open_unread_for_delete,
+};
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
@@ -115,18 +117,23 @@ pub fn read_regular_capped(path: &Path, max: u64, follow: bool) -> io::Result<Ze
 /// refuses a link (or any reparse point on Windows) at the last component. Errors:
 /// `InvalidInput` for anything that is not a regular file.
 pub fn open_regular(path: &Path, follow: bool) -> io::Result<File> {
-    open_regular_with(path, follow, false)
+    open_regular_with(path, follow, false, false)
+}
+
+/// `open_regular` for reading and writing, without following a link.
+pub fn open_regular_rw(path: &Path) -> io::Result<File> {
+    open_regular_with(path, false, false, true)
 }
 
 /// `open_regular` without following a link, and on Windows without letting anyone else write,
 /// rename or delete the file while it is open (others may still read it).
 pub fn open_regular_locked(path: &Path) -> io::Result<File> {
-    open_regular_with(path, false, true)
+    open_regular_with(path, false, true, false)
 }
 
-fn open_regular_with(path: &Path, follow: bool, locked: bool) -> io::Result<File> {
+fn open_regular_with(path: &Path, follow: bool, locked: bool, write: bool) -> io::Result<File> {
     let mut options = fs::OpenOptions::new();
-    options.read(true);
+    options.read(true).write(write);
     #[cfg(windows)]
     if locked {
         use std::os::windows::fs::OpenOptionsExt;

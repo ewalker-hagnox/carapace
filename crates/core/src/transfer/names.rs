@@ -1,30 +1,47 @@
-use crate::files::FsError;
+use uuid::Uuid;
 
 const TEMP_SUFFIX: &str = ".carapace-part";
 /// Left by a replace on servers without `posix-rename` (see `sftp` `rename_replace`).
 const BACKUP_SUFFIX: &str = ".carapace-old";
 
-/// Sibling a file is written to before it is renamed onto `name`: `.{name}.carapace-part`, or
-/// `.{name}.{n}.carapace-part` when earlier ones are taken.
-pub fn temp_name(name: &str, n: u32) -> Result<String, FsError> {
-    let temp = if n == 0 {
-        format!(".{name}{TEMP_SUFFIX}")
-    } else {
-        format!(".{name}.{n}{TEMP_SUFFIX}")
-    };
-    if temp.len() > 255 {
-        return Err(FsError::invalid(crate::text!(
-            "errors.transfer.tempNameTooLong",
-            "{name} is too long to be written through a temporary file",
-            name = name
-        )));
-    }
-    Ok(temp)
+/// Longest file name, in bytes.
+const MAX_NAME: usize = 255;
+/// Hex digits of the random part of a temp name.
+const TOKEN: usize = 8;
+
+/// Sibling a file is written to before it is renamed onto `name`:
+/// `.{name}.{random}.carapace-part`. The random part makes the path name one file only: nobody
+/// else creates it, not even another copy to the same destination. A long name is cut, so that
+/// every name a file can have fits.
+pub fn temp_name(name: &str) -> String {
+    let room = MAX_NAME - TEMP_SUFFIX.len() - TOKEN - 2;
+    let end = (0..=room.min(name.len()))
+        .rev()
+        .find(|i| name.is_char_boundary(*i))
+        .unwrap_or(0);
+    let kept = &name[..end];
+    let random = Uuid::new_v4().simple().to_string();
+    format!(".{kept}.{}{TEMP_SUFFIX}", &random[..TOKEN])
 }
 
 /// Our own temporary and backup files, never transferred.
 pub fn is_temp(name: &str) -> bool {
     name.starts_with('.') && (name.ends_with(TEMP_SUFFIX) || name.ends_with(BACKUP_SUFFIX))
+}
+
+/// Whether `name` is one `temp_name` gives. Backups are not, as one holds the replaced file, and
+/// neither are the temporary files of other writers, whose names can be guessed.
+pub fn is_part(name: &str) -> bool {
+    name.strip_prefix('.')
+        .and_then(|n| n.strip_suffix(TEMP_SUFFIX))
+        .and_then(|n| n.rsplit_once('.'))
+        .is_some_and(|(name, random)| {
+            !name.is_empty()
+                && random.len() == TOKEN
+                && random
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
 }
 
 /// `name (n).ext` for files, `name (n)` for directories. A leading dot is not an extension
@@ -56,15 +73,40 @@ mod tests {
 
     #[test]
     fn temp_names_are_hidden_siblings() {
-        assert_eq!(temp_name("a.txt", 0).unwrap(), ".a.txt.carapace-part");
-        assert_eq!(temp_name("a.txt", 2).unwrap(), ".a.txt.2.carapace-part");
+        let temp = temp_name("a.txt");
+        assert!(temp.starts_with(".a.txt.") && temp.ends_with(".carapace-part"));
+        assert_ne!(temp, temp_name("a.txt"));
+        assert!(is_temp(&temp) && is_part(&temp));
         assert!(is_temp(".a.txt.carapace-part"));
-        assert!(is_temp(".a.txt.1.carapace-part"));
         assert!(is_temp(".a.txt.carapace-old"));
         assert!(!is_temp("a.txt"));
-        assert_eq!(
-            temp_name(&"x".repeat(250), 0).unwrap_err().code(),
-            "invalid_input"
-        );
+        for name in [
+            ".a.txt.carapace-part",
+            ".a.txt.1.carapace-part",
+            ".a.txt.0123abcd.carapace-old",
+            ".a.txt.0123ABCD.carapace-part",
+            ".a.txt.0123abcde.carapace-part",
+            "..0123abcd.carapace-part",
+            "a.txt.0123abcd.carapace-part",
+        ] {
+            assert!(!is_part(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn temp_names_of_long_names_fit() {
+        for name in [
+            "x".repeat(255),
+            "\u{e9}".repeat(127),
+            "\u{1f600}".repeat(63),
+        ] {
+            let temp = temp_name(&name);
+            assert!(
+                temp.len() <= MAX_NAME && temp.len() > MAX_NAME - 4,
+                "{temp}"
+            );
+            assert!(is_part(&temp));
+        }
+        assert_eq!(temp_name(&"x".repeat(200)).len(), 200 + 24);
     }
 }

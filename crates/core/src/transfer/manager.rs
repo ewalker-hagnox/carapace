@@ -1,5 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -7,7 +8,9 @@ use std::time::{Duration, Instant};
 use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
+use super::cleanup;
 use super::job;
+use super::journal::Journal;
 use super::side::Meta;
 use super::types::{
     ConflictPolicy, Decision, Direction, EnqueueRequest, TransferError, TransferEvent,
@@ -49,6 +52,44 @@ pub(super) struct Inner {
     pub(super) conns: Arc<dyn Connections>,
     state: Mutex<State>,
     finished: Option<Finished>,
+    pub(super) journal: Arc<Journal>,
+}
+
+/// A temporary file name held by the cleanup, so that no job uses it meanwhile.
+pub(super) struct Claim<'a> {
+    inner: &'a Inner,
+    key: String,
+}
+
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        lock(self.inner).claims.remove(&self.key);
+    }
+}
+
+impl Inner {
+    /// `None` while a job writes the file.
+    pub(super) fn claim(&self, key: String) -> Option<Claim<'_>> {
+        claim(&mut lock(self), &key, CLEANUP_OWNER).then(|| Claim { inner: self, key })
+    }
+
+    /// Empties the journal of what finished, unless a job is still writing: the last one does.
+    pub(super) async fn settle(&self) {
+        let idle = lock(self).claims.is_empty();
+        let journal = self.journal.clone();
+        let _ = tokio::task::spawn_blocking(move || journal.settle(idle)).await;
+    }
+}
+
+/// Owner of the names the cleanup claims; job ids are UUIDs.
+const CLEANUP_OWNER: &str = "cleanup";
+
+fn claim(st: &mut State, key: &str, owner: &str) -> bool {
+    if st.claims.contains_key(key) {
+        return false;
+    }
+    st.claims.insert(key.to_owned(), owner.to_owned());
+    true
 }
 
 #[derive(Default)]
@@ -59,8 +100,8 @@ struct State {
     queued: VecDeque<String>,
     /// Jobs coming back from a conflict decision; served before new ones.
     resuming: VecDeque<String>,
-    /// Temporary files being written, with the job writing each, so two jobs never share one.
-    temps: HashMap<String, String>,
+    /// Temporary files and destinations being written, with the job writing each.
+    claims: HashMap<String, String>,
 }
 
 struct Job {
@@ -230,22 +271,17 @@ impl Ctl {
         }
     }
 
-    /// Claims a temporary file name; `false` if another job writes it.
-    pub fn claim_temp(&self, key: String) -> bool {
-        let mut st = lock(&self.inner);
-        if st.temps.contains_key(&key) {
-            return false;
-        }
-        st.temps.insert(key, self.id.clone());
-        true
+    /// Claims a path; `false` if it is claimed already.
+    pub fn claim(&self, key: &str) -> bool {
+        claim(&mut lock(&self.inner), key, &self.id)
     }
 
-    pub fn release_temp(&self, key: &str) {
-        lock(&self.inner).temps.remove(key);
+    pub fn journal(&self) -> &Arc<Journal> {
+        &self.inner.journal
     }
 
-    pub fn temp_claimed(&self, key: &str) -> bool {
-        lock(&self.inner).temps.contains_key(key)
+    pub fn unclaim(&self, key: &str) {
+        lock(&self.inner).claims.remove(key);
     }
 
     /// Pauses the job until the user decides, giving its slot to the queue meanwhile.
@@ -292,21 +328,39 @@ impl Ctl {
 impl TransferManager {
     #[cfg(test)]
     pub fn new(conns: Arc<dyn Connections>) -> Self {
-        Self::build(conns, None)
+        Self::build(conns, None, None)
     }
 
-    pub fn with_observer(conns: Arc<dyn Connections>, finished: Finished) -> Self {
-        Self::build(conns, Some(finished))
+    /// A queue whose journal of temporary files lives in `home`.
+    #[cfg(test)]
+    pub fn with_home(conns: Arc<dyn Connections>, home: &Path) -> Self {
+        Self::build(conns, None, Some(home))
     }
 
-    fn build(conns: Arc<dyn Connections>, finished: Option<Finished>) -> Self {
+    /// `home` is the app home, where the journal of temporary files is kept.
+    pub fn with_observer(conns: Arc<dyn Connections>, finished: Finished, home: &Path) -> Self {
+        Self::build(conns, Some(finished), Some(home))
+    }
+
+    fn build(conns: Arc<dyn Connections>, finished: Option<Finished>, home: Option<&Path>) -> Self {
         Self {
             inner: Arc::new(Inner {
                 conns,
                 state: Mutex::new(State::default()),
                 finished,
+                journal: Arc::new(Journal::new(home)),
             }),
         }
+    }
+
+    /// Removes the local temporary files interrupted runs left. For the start of the app.
+    pub fn clean_local(&self) -> impl Future<Output = ()> + Send + use<> {
+        cleanup::local(self.inner.clone())
+    }
+
+    /// Removes the temporary files interrupted uploads left on the server `remote` reached.
+    pub fn clean_remote(&self, remote: Arc<Remote>) -> impl Future<Output = ()> + Send + use<> {
+        cleanup::remote(self.inner.clone(), remote)
     }
 
     /// Replaces the subscription (a reloaded page subscribes again) and returns every job.
@@ -593,11 +647,12 @@ async fn run_job(ctl: Ctl, spec: Spec, go: oneshot::Receiver<()>) {
             ),
         }))
     });
+    lock(&inner).claims.retain(|_, owner| *owner != id);
+    inner.settle().await;
     let mut st = lock(&inner);
     st.release(&id);
     st.queued.retain(|i| *i != id);
     st.resuming.retain(|i| *i != id);
-    st.temps.retain(|_, owner| *owner != id);
     let mut finished = None;
     if let Some(job) = st.job(&id) {
         job.go = None;
@@ -625,4 +680,10 @@ async fn run_job(ctl: Ctl, spec: Spec, go: oneshot::Receiver<()>) {
 #[cfg(test)]
 pub(super) fn running_count(m: &TransferManager) -> usize {
     lock(&m.inner).running
+}
+
+/// Claims a path as a running job does.
+#[cfg(test)]
+pub(super) fn claim_path<'a>(m: &'a TransferManager, key: &str) -> Claim<'a> {
+    m.inner.claim(key.to_owned()).expect("the path is free")
 }

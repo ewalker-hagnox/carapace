@@ -8,6 +8,7 @@ pub mod files;
 pub mod fsutil;
 pub mod host_test;
 pub mod http;
+pub mod instance;
 pub mod key_edit;
 pub mod keychain;
 pub mod keys;

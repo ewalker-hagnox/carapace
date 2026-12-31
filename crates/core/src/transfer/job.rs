@@ -9,6 +9,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
+use super::journal::{Journal, local_id, server_key};
 use super::manager::{Ctl, MAX_FILES, Spec, Stop};
 use super::names::{is_temp, numbered, temp_name};
 use super::side::{
@@ -28,8 +29,8 @@ const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 const PLACE_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_RENAMES: u32 = 1000;
 const MAX_ATTEMPTS: usize = 8;
-/// Temp names tried per file (`.{name}.carapace-part`, `.{name}.1.carapace-part`...).
-const MAX_TEMPS: u32 = 16;
+/// Temp names tried per file. Each is random, so a second one is hardly ever needed.
+const MAX_TEMPS: u32 = 3;
 /// Total bytes of paths a scan may hold, against a server listing huge trees of long names.
 pub const MAX_PATH_TOTAL: usize = 64 * 1024 * 1024;
 /// How far a download may read past the size the server reported (a file still growing).
@@ -76,13 +77,19 @@ pub async fn run(ctl: &Ctl, spec: &Spec) -> Result<(), Stop> {
         v.total_bytes = Some(plan.bytes);
         v.skipped = plan.skipped;
     });
+    let server = match spec.direction {
+        Direction::Upload => server_key(remote.identity()),
+        Direction::Download => None,
+    };
     let mut runner = Runner {
         ctl,
         dst,
+        server,
         remote,
         direction: spec.direction,
         policy: spec.conflict,
         target: spec.target_dir.clone(),
+        held: Vec::new(),
     };
     runner.transfer(&plan).await
 }
@@ -201,15 +208,27 @@ enum Placed {
     Skipped,
 }
 
+/// What became of a temporary file, so cleanup never removes one this job did not make.
+#[derive(Default)]
+struct Temp {
+    created: bool,
+    /// Its entry in the journal.
+    entry: Option<u64>,
+}
+
 struct Runner<'a> {
     ctl: &'a Ctl,
     dst: Side,
+    /// Key of the server uploads go to in the journal; `None` when it cannot be told apart.
+    server: Option<String>,
     remote: Arc<Remote>,
     direction: Direction,
     policy: ConflictPolicy,
     /// The job's target directory, below which local files are created only in real
     /// directories.
     target: String,
+    /// Destinations claimed for the item being copied.
+    held: Vec<String>,
 }
 
 impl Runner<'_> {
@@ -234,6 +253,8 @@ impl Runner<'_> {
                 self.file(&parent, item).await?;
                 dests.push(None);
             }
+            // After an error, the end of the job releases them.
+            self.release();
         }
         Ok(())
     }
@@ -267,11 +288,29 @@ impl Runner<'_> {
         })
     }
 
-    fn temp_key(&self, temp: &str) -> String {
+    /// Key of a temp file or a destination in the claims.
+    fn key(&self, path: &str) -> String {
         // Not keyed by connection: two connections may reach the same server path.
         match self.dst {
-            Side::Local => format!("local:{temp}"),
-            Side::Remote(_) => format!("remote:{temp}"),
+            Side::Local => format!("local:{path}"),
+            Side::Remote(_) => format!("remote:{path}"),
+        }
+    }
+
+    /// Claims a destination until `release`, so that no other job picks it as a free name.
+    /// `false` when a job already writes to it.
+    fn hold(&mut self, dest: &str) -> bool {
+        let key = self.key(dest);
+        let free = self.ctl.claim(&key);
+        if free {
+            self.held.push(key);
+        }
+        free
+    }
+
+    fn release(&mut self) {
+        for key in self.held.drain(..) {
+            self.ctl.unclaim(&key);
         }
     }
 
@@ -282,9 +321,9 @@ impl Runner<'_> {
         }
     }
 
-    /// The first free `name (n)` in `parent`.
+    /// The first free `name (n)` in `parent`, held for this job.
     async fn free_name(
-        &self,
+        &mut self,
         parent: &str,
         name: &str,
         is_dir: bool,
@@ -300,14 +339,14 @@ impl Runner<'_> {
                 .into());
             }
             let path = self.dst.join(parent, &candidate);
-            let busy = match temp_name(&candidate, 0) {
-                Ok(t) => self
-                    .ctl
-                    .temp_claimed(&self.temp_key(&self.dst.join(parent, &t))),
-                Err(_) => false,
-            };
-            if !busy && self.ctl.check(self.dst.stat_dest(&path)).await??.is_none() {
+            if !self.hold(&path) {
+                continue;
+            }
+            if self.ctl.check(self.dst.stat_dest(&path)).await??.is_none() {
                 return Ok((path, candidate));
+            }
+            if let Some(key) = self.held.pop() {
+                self.ctl.unclaim(&key);
             }
         }
         Err(FsError::AlreadyExists(self.dst.join(parent, name)).into())
@@ -364,16 +403,17 @@ impl Runner<'_> {
                 }
             }
         }
+        // Held already after a rename. Two jobs may write to one destination: the second finds
+        // the first one's file there when it places its own.
+        self.hold(&dest);
         let mode = file_mode(replaced.as_ref(), item.meta.mode);
-        // A temp that exists without our claim belongs to an interrupted run or to another
-        // instance still writing it: it is left alone and the next name is tried.
-        for n in 0..MAX_TEMPS {
-            let temp = self.dst.join(parent, &temp_name(&name, n)?);
-            let key = self.temp_key(&temp);
-            if !self.ctl.claim_temp(key.clone()) {
+        for _ in 0..MAX_TEMPS {
+            let temp = self.dst.join(parent, &temp_name(&name));
+            let key = self.key(&temp);
+            if !self.ctl.claim(&key) {
                 continue;
             }
-            let mut created = false;
+            let mut state = Temp::default();
             let result = self
                 .write_and_place(
                     item,
@@ -382,25 +422,51 @@ impl Runner<'_> {
                     dest.clone(),
                     replaced.is_some(),
                     mode,
-                    &mut created,
+                    &mut state,
                 )
                 .await;
-            if created && !matches!(result, Ok(Placed::Done)) {
-                let _ = timeout(CLEANUP_TIMEOUT, self.dst.remove(&temp)).await;
+            let left = state.created
+                && !matches!(result, Ok(Placed::Done))
+                && !self.remove_temp(&temp).await;
+            if let Some(entry) = state.entry.filter(|_| !left) {
+                self.journal(move |j| j.done(entry)).await;
             }
-            self.ctl.release_temp(&key);
+            self.ctl.unclaim(&key);
             match result {
-                Err(Stop::Failed(FsError::AlreadyExists(p))) if !created && p == temp => continue,
+                Err(Stop::Failed(FsError::AlreadyExists(p))) if !state.created && p == temp => {
+                    continue;
+                }
                 Ok(Placed::Done) => self.ctl.progress(|v| v.done_files += 1),
                 Ok(Placed::Skipped) => self.skip_file(&item.meta),
                 Err(stop) => return Err(stop),
             }
             return Ok(());
         }
-        Err(FsError::AlreadyExists(self.dst.join(parent, &temp_name(&name, 0)?)).into())
+        Err(FsError::AlreadyExists(dest).into())
     }
 
-    /// Sets `created` once the temp file exists, so cleanup never removes one it did not make.
+    /// Runs journal I/O on the blocking pool. A failure never fails the transfer.
+    async fn journal<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Journal) -> T + Send + 'static,
+    ) -> Option<T> {
+        let journal = self.ctl.journal().clone();
+        blocking(move || Ok(f(&journal))).await.ok()
+    }
+
+    /// Whether the temp file is gone. After a lost connection it stays, for the cleanup of a
+    /// later connection.
+    async fn remove_temp(&self, temp: &str) -> bool {
+        if matches!(self.dst, Side::Remote(_)) && self.remote.ended().borrow().is_some() {
+            return false;
+        }
+        matches!(
+            timeout(CLEANUP_TIMEOUT, self.dst.remove(temp)).await,
+            Ok(Ok(()) | Err(FsError::NotFound(_)))
+        )
+    }
+
+    /// Sets `state.created` once the temp file exists.
     #[allow(clippy::too_many_arguments)]
     async fn write_and_place(
         &mut self,
@@ -410,14 +476,14 @@ impl Runner<'_> {
         mut dest: String,
         mut replace: bool,
         mode: u32,
-        created: &mut bool,
+        state: &mut Temp,
     ) -> Result<Placed, Stop> {
         if self.ctl.check(self.dst.stat_dest(temp)).await??.is_some() {
             return Err(FsError::AlreadyExists(temp.to_owned()).into());
         }
         let copied = match self.direction {
-            Direction::Upload => self.upload(&item.src, temp, mode, created).await?,
-            Direction::Download => self.download(item, temp, mode, created).await?,
+            Direction::Upload => self.upload(&item.src, temp, mode, state).await?,
+            Direction::Download => self.download(item, temp, mode, state).await?,
         };
         if !copied {
             return Ok(Placed::Skipped);
@@ -461,7 +527,7 @@ impl Runner<'_> {
         src: &str,
         temp: &str,
         mode: u32,
-        created: &mut bool,
+        state: &mut Temp,
     ) -> Result<bool, Stop> {
         let ctl = self.ctl;
         let path = local_path(src);
@@ -469,10 +535,20 @@ impl Runner<'_> {
             return Ok(false);
         };
         let mut file = tokio::fs::File::from_std(file);
+        if let Some(server) = self.server.clone() {
+            let path = temp.to_owned();
+            state.entry = self
+                .journal(move |j| j.begin(Some(&server), &path))
+                .await
+                .flatten();
+        }
         // Not under `check`: dropped, the open could leave a handle on the server. It has its
         // own request timeout.
         let handle = self.remote.create_new(temp).await?;
-        *created = true;
+        state.created = true;
+        if let Some(entry) = state.entry {
+            self.journal(move |j| j.made(entry, None)).await;
+        }
         let result = async {
             ctl.stopped()?;
             self.send(&mut file, src, &handle, temp).await?;
@@ -482,6 +558,8 @@ impl Runner<'_> {
         .await;
         let closed = timeout(CLEANUP_TIMEOUT, self.remote.close_handle(&handle, temp)).await;
         result?;
+        // Closing a dead session reports nothing, and placing the file cannot be stopped.
+        ctl.stopped()?;
         match closed {
             Ok(Ok(())) => Ok(true),
             Ok(Err(e)) => Err(e.into()),
@@ -540,7 +618,7 @@ impl Runner<'_> {
         item: &Item,
         temp: &str,
         mode: u32,
-        created: &mut bool,
+        state: &mut Temp,
     ) -> Result<bool, Stop> {
         let ctl = self.ctl;
         let src = item.src.as_str();
@@ -564,9 +642,22 @@ impl Runner<'_> {
                 .saturating_add(GROWTH_MARGIN);
             let (root, path) = (local_path(&self.target), local_path(temp));
             // Not under `check`: a cancel would leave the blocking create running and its file
-            // behind, with `created` never set.
-            let file = blocking(move || create_local_temp(&root, &path)).await?;
-            *created = true;
+            // behind, with `state.created` never set.
+            let (journal, name) = (ctl.journal().clone(), temp.to_owned());
+            let (entry, file) = blocking(move || {
+                let entry = journal.begin(None, &name);
+                let file = create_local_temp(&root, &path);
+                if let (Some(entry), Ok(file)) = (entry, &file)
+                    && let Some(id) = local_id(file)
+                {
+                    journal.made(entry, Some(id));
+                }
+                Ok((entry, file))
+            })
+            .await?;
+            state.entry = entry;
+            let file = file?;
+            state.created = true;
             ctl.stopped()?;
             let mut file = tokio::fs::File::from_std(file);
             let received = self.receive(&mut file, src, &handle, temp, limit).await;

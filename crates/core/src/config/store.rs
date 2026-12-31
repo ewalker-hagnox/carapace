@@ -24,6 +24,7 @@ pub(crate) use hosts::{AddedHosts, NewHost, NewHosts, NewJump};
 pub(crate) use nodes::Names;
 pub use nodes::{Moved, TreeNode};
 pub use replace::Revision;
+pub use settings::peek_settings;
 
 const FILE_NAME: &str = "data.json";
 const TMP_NAME: &str = "data.json.tmp";

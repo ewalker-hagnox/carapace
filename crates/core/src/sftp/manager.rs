@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use russh::ChannelMsg;
@@ -27,10 +27,15 @@ const MAX_NAME_BYTES: usize = 255;
 type Slot = Arc<tokio::sync::Mutex<Option<Arc<Remote>>>>;
 type Entries = Vec<(String, FileAttributes)>;
 
+/// Told about each SFTP channel once it is open, before its first use. Runs on the task opening
+/// the channel, so it only starts work.
+pub type Opened = Box<dyn Fn(&Arc<Remote>) + Send + Sync>;
+
 /// One SFTP subsystem channel per connection, opened on first use on that connection.
 #[derive(Default)]
 pub struct SftpManager {
     slots: Mutex<HashMap<String, Slot>>,
+    opened: OnceLock<Opened>,
 }
 
 pub struct Remote {
@@ -371,7 +376,15 @@ impl SftpManager {
         let remote = Arc::new(remote);
         watch_end(Arc::downgrade(&slot), &remote, gone);
         *current = Some(remote.clone());
+        if let Some(opened) = self.opened.get() {
+            opened(&remote);
+        }
         Ok(remote)
+    }
+
+    /// Sets what is told about opened channels. Only the first call counts.
+    pub fn on_open(&self, opened: Opened) {
+        let _ = self.opened.set(opened);
     }
 
     /// The connection's shared SFTP channel, for modules doing their own file I/O on it.

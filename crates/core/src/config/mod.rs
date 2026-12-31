@@ -24,5 +24,7 @@ pub use settings::{
     is_font_size,
 };
 pub(crate) use store::{AddedHosts, Names, NewHost, NewHosts, NewJump, same_path};
-pub use store::{ConfigError, ConfigStore, Held, KeychainMigration, Moved, Revision, TreeNode};
+pub use store::{
+    ConfigError, ConfigStore, Held, KeychainMigration, Moved, Revision, TreeNode, peek_settings,
+};
 pub use validate::is_local_absolute;
