@@ -46,6 +46,7 @@
       "corrupt_config": "将 data.json 或 settings.toml 移出数据文件夹以重新开始，或从备份恢复。",
       "host_key_rejected": "请重新连接，如果信任此主机，请接受其密钥。",
       "auth_failed": "请检查主机的用户名以及密钥或密码。",
+      "interactive_failed": "请确认服务器要求的内容，然后重新连接。",
       "unsupported": "服务器不支持此操作。",
       "timeout": "请检查主机是否可以访问，然后重试。",
       "network": "请检查主机名、端口和网络，然后重新连接。",

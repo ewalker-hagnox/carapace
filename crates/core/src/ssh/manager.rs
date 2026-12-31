@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use russh::client::{self, AuthResult, Handle};
+use russh::client::{self, Handle};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::agent::client::AgentClient;
 use russh::keys::ssh_key::{HashAlg, PublicKey};
@@ -68,6 +68,30 @@ pub enum ConnectEvent {
         algorithm: String,
         fingerprint: String,
         known_fingerprints: Vec<String>,
+    },
+    /// Questions of the server, to answer with `answer_interactive`. The texts come from the
+    /// server, cleaned; every other field is what the connect was made with.
+    Interactive {
+        request_id: String,
+        hostname: String,
+        port: u16,
+        username: String,
+        reason: Option<InteractiveReason>,
+        name: String,
+        instructions: String,
+        prompts: Vec<InteractivePrompt>,
+    },
+    /// The server's questions begin, or go on after an answer: it can take a while, such as an
+    /// approval on a phone.
+    InteractiveStarted {
+        hostname: String,
+        port: u16,
+        username: String,
+    },
+    /// What the server says without a question, cleaned. One of the two is not empty.
+    InteractiveNotice {
+        name: String,
+        instructions: String,
     },
     Status {
         state: ConnectState,
@@ -763,7 +787,7 @@ struct Connection {
     info: ConnectionInfo,
     identity: Arc<HostIdentity>,
     /// What an extra connection is made from; `None` when the secret was typed and not
-    /// stored, since a new connection would have to ask for it again.
+    /// stored or the user answered prompts, since a new connection would have to ask again.
     reuse: Option<Target>,
     extras: Vec<Weak<Extra>>,
     /// The connections it goes through, in connect order; empty when direct.
@@ -872,6 +896,7 @@ pub struct SshManager {
     sessions: tokio::sync::Mutex<HashMap<String, Connection>>,
     host_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pending: Pending,
+    answers: PendingAnswers,
     changed: ChangedKeys,
     secrets: SecretStore,
     tests: Tests,
@@ -905,6 +930,7 @@ impl SshManager {
             sessions: Default::default(),
             host_locks: Default::default(),
             pending: Default::default(),
+            answers: Default::default(),
             changed: Default::default(),
             tests: Default::default(),
             next_test: AtomicU64::new(0),
@@ -939,6 +965,22 @@ impl SshManager {
             .remove(request_id)
             .ok_or(SshError::NotFound("host key request"))?;
         let _ = sender.send(accept);
+        Ok(())
+    }
+
+    /// Answers a `ConnectEvent::Interactive`. A wrong number of answers cancels, like `None`.
+    pub fn answer_interactive(
+        &self,
+        request_id: &str,
+        answers: InteractiveAnswers,
+    ) -> Result<(), SshError> {
+        let sender = self
+            .answers
+            .lock()
+            .map_err(|_| SshError::Io)?
+            .remove(request_id)
+            .ok_or(SshError::NotFound("authentication request"))?;
+        let _ = sender.send(answers);
         Ok(())
     }
 
@@ -1094,26 +1136,35 @@ impl SshManager {
         if let Ok(mut map) = self.changed.lock() {
             map.remove(&target.connection_id);
         }
+        let mut attempt = Attempted {
+            seen: Seen::default(),
+            credentials: &credentials,
+            saved: source == Some(Source::Saved),
+            purpose: Purpose::Connect,
+            secrets: &self.secrets,
+            target,
+        };
+        let opened = self
+            .open(
+                target,
+                carrier.as_ref(),
+                &credentials,
+                &emit,
+                Mode::Connect,
+                &mut attempt.seen,
+            )
+            .await;
+        let (password, asked) = (attempt.seen.password, attempt.seen.asked);
+        drop(attempt);
         let Opened {
             handle,
             ended,
             shared,
             guard: _guard,
             cutter,
-        } = match self
-            .open(target, carrier.as_ref(), &credentials, &emit, Mode::Connect)
-            .await
-        {
-            Ok(opened) => opened,
-            Err(e) => {
-                if let (SshError::AuthFailed(_), Some(Source::Saved), Credentials::Password(p)) =
-                    (&e, &source, &credentials)
-                {
-                    forget_if_unchanged(&self.secrets, target, SecretKind::Password, p);
-                }
-                return Err(e);
-            }
-        };
+        } = opened?;
+        let remember = remember
+            .filter(|(kind, _)| *kind != SecretKind::Password || password == PasswordUse::Accepted);
 
         // The host-key prompt can last minutes; the host may have been edited, moved or deleted
         // meanwhile. Checked under the lifecycle lock, which deletes and moves hold while they
@@ -1184,7 +1235,8 @@ impl SshManager {
                         .unwrap_or_default(),
                     endpoint: target.endpoint(),
                 }),
-                reuse: (source != Some(Source::Typed) || stored).then(|| target.clone()),
+                reuse: (!asked && (source != Some(Source::Typed) || stored))
+                    .then(|| target.clone()),
                 extras: Vec::new(),
                 path,
                 users: Arc::default(),
@@ -1210,8 +1262,9 @@ impl SshManager {
         credentials: &Credentials,
         emit: &Emit,
         mode: Mode,
+        seen: &mut Seen,
     ) -> Result<Opened, SshError> {
-        let opening = self.open_stream(target, carrier, credentials, emit, mode);
+        let opening = self.open_stream(target, carrier, credentials, emit, mode, seen);
         let Some(carrier) = carrier else {
             return opening.await;
         };
@@ -1234,6 +1287,7 @@ impl SshManager {
         credentials: &Credentials,
         emit: &Emit,
         mode: Mode,
+        seen: &mut Seen,
     ) -> Result<Opened, SshError> {
         emit(ConnectEvent::Status {
             state: ConnectState::Connecting,
@@ -1296,17 +1350,20 @@ impl SshManager {
         emit(ConnectEvent::Status {
             state: ConnectState::Authenticating,
         });
-        let auth = timeout(
-            self.timeouts.connect,
-            authenticate(&mut handle, &target.username, credentials),
-        )
-        .await;
-        let outcome = match auth {
-            Ok(r) => r,
-            Err(_) => Err(SshError::Timeout),
+        let asker = Asker {
+            target,
+            emit,
+            pending: &self.answers,
+            shared: &shared,
+            wire: &cutter,
+            timeout: self.timeouts.prompt,
+            allowed: mode != Mode::Extra,
         };
-        if let Err(e) = outcome {
-            hang_up(&handle, cutter).await;
+        let limit = self.timeouts.connect;
+        if let Err(e) = authenticate(&mut handle, credentials, &asker, limit, seen).await {
+            if !seen.unanswered {
+                hang_up(&handle, cutter).await;
+            }
             return Err(e);
         }
         let _ = ready.send(true);
@@ -1459,10 +1516,20 @@ impl SshManager {
             source,
             ..
         } = load_blocking(&self.secrets, target, credential, Purpose::Test).await?;
-        match self
-            .open(target, carrier, &credentials, emit, Mode::Test)
-            .await
-        {
+        let mut attempt = Attempted {
+            seen: Seen::default(),
+            credentials: &credentials,
+            saved: source == Some(Source::Saved),
+            purpose: Purpose::Test,
+            secrets: &self.secrets,
+            target,
+        };
+        let seen = &mut attempt.seen;
+        let opened = self
+            .open(target, carrier, &credentials, emit, Mode::Test, seen)
+            .await;
+        drop(attempt);
+        match opened {
             Ok(opened) => Ok(Probed { opened, source }),
             Err(SshError::AuthFailed(message)) => {
                 let refused = match (&credentials, &source) {
@@ -1510,7 +1577,8 @@ fn provided_or_stored(
         (Some(key), Purpose::Connect) => secrets.get_saved(key, kind, &bound)?,
         (Some(key), Purpose::Test) => secrets.peek_saved(key, kind, &bound)?,
     };
-    if let Some(value) = saved {
+    // One in doubt is asked for again until it is accepted.
+    if let Some(value) = saved.filter(|value| !secrets.in_doubt(&bound, value)) {
         return Ok(Resolved {
             value,
             remember: None,
@@ -1527,6 +1595,42 @@ fn provided_or_stored(
         });
     }
     Err(SshError::SecretRequired)
+}
+
+/// A connect or a test under way. Dropped, cancelled included, it settles what became of the
+/// password: a connect deletes the saved one the server refused, also when it goes on, since the
+/// user may have typed the right one in a prompt.
+struct Attempted<'a> {
+    seen: Seen,
+    credentials: &'a Credentials,
+    /// They come from the keychain entry of the host.
+    saved: bool,
+    purpose: Purpose,
+    secrets: &'a SecretStore,
+    target: &'a Target,
+}
+
+impl Drop for Attempted<'_> {
+    fn drop(&mut self) {
+        let Credentials::Password(password) = self.credentials else {
+            return;
+        };
+        let kind = SecretKind::Password;
+        match self.seen.password {
+            PasswordUse::Accepted => {
+                let account = self.target.bound_to(kind);
+                self.secrets.set_in_doubt(&account, password, false);
+            }
+            PasswordUse::Refused if self.saved && self.purpose == Purpose::Connect => {
+                forget_if_unchanged(self.secrets, self.target, kind, password);
+            }
+            PasswordUse::Doubtful if self.saved => {
+                let account = self.target.bound_to(kind);
+                self.secrets.set_in_doubt(&account, password, true);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Drops a saved secret the server or the key file rejected, unless it was replaced meanwhile.
@@ -1720,36 +1824,22 @@ async fn rsa_hash(handle: &Handle<ClientHandler>, key: &PublicKey) -> Option<Has
     }
 }
 
-async fn authenticate(
+/// Runs the method the host is set up for, once.
+async fn try_configured(
     handle: &mut Handle<ClientHandler>,
     username: &str,
     credentials: &Credentials,
-) -> Result<(), SshError> {
-    let failed = || {
-        SshError::AuthFailed(crate::text!(
-            "errors.ssh.authRefused",
-            "authentication was refused by the server"
-        ))
-    };
-    match credentials {
+) -> Result<Step, SshError> {
+    let result = match credentials {
         Credentials::Key(key) => {
             let hash = rsa_hash(handle, key.public_key()).await;
             let key = PrivateKeyWithHashAlg::new(key.clone(), hash);
-            match handle.authenticate_publickey(username, key).await {
-                Ok(AuthResult::Success) => Ok(()),
-                Ok(AuthResult::Failure { .. }) => Err(failed()),
-                Err(_) => Err(SshError::Network),
-            }
+            handle.authenticate_publickey(username, key).await
         }
         Credentials::Password(password) => {
-            match handle
+            handle
                 .authenticate_password(username, password.expose_secret())
                 .await
-            {
-                Ok(AuthResult::Success) => Ok(()),
-                Ok(AuthResult::Failure { .. }) => Err(failed()),
-                Err(_) => Err(SshError::Network),
-            }
         }
         Credentials::Agent => {
             let mut agent = connect_agent().await?;
@@ -1759,6 +1849,7 @@ async fn authenticate(
                     "the SSH agent could not list its keys"
                 ))
             })?;
+            let mut last = None;
             for identity in identities {
                 let AgentIdentity::PublicKey { key, .. } = identity else {
                     continue;
@@ -1767,14 +1858,21 @@ async fn authenticate(
                 match handle
                     .authenticate_publickey_with(username, key, hash, &mut agent)
                     .await
+                    .map(Step::from)
                 {
-                    Ok(AuthResult::Success) => return Ok(()),
-                    Ok(AuthResult::Failure { .. }) | Err(_) => continue,
+                    Ok(Step::Refused(left)) => last = Some(Step::Refused(left)),
+                    Ok(step) => return Ok(step),
+                    Err(_) => continue,
                 }
             }
-            Err(failed())
+            match last {
+                Some(step) => return Ok(step),
+                // No key was tried: this tells what else the server takes.
+                None => handle.authenticate_none(username).await,
+            }
         }
-    }
+    };
+    result.map(Step::from).map_err(|_| SshError::Network)
 }
 
 type DynAgent = AgentClient<Box<dyn russh::keys::agent::client::AgentStream + Send + Unpin>>;
@@ -1806,12 +1904,15 @@ async fn connect_agent() -> Result<DynAgent, SshError> {
 }
 
 mod extra;
+mod interactive;
 mod route;
 
 use extra::Extra;
 #[cfg(test)]
 pub use extra::MAX_EXTRAS;
 pub use extra::{ChannelError, Lease};
+use interactive::{Asker, PasswordUse, PendingAnswers, Seen, Step, authenticate};
+pub use interactive::{InteractiveAnswers, InteractivePrompt, InteractiveReason};
 pub use route::Hop;
 use route::{Carrier, Link, TestRoute, follow_carrier, mark_lost};
 

@@ -5,7 +5,7 @@ use carapace_core::config::model::AuthMethod;
 use carapace_core::error::CommandError;
 use carapace_core::resolve::Place;
 use carapace_core::secrets::MAX_SECRET_UTF16_UNITS;
-use carapace_core::ssh::{Target, TargetAuth};
+use carapace_core::ssh::{InteractiveReason, Target, TargetAuth};
 use gpui_kit::SharedString;
 
 use crate::i18n::{t, tf};
@@ -165,6 +165,25 @@ impl SecretPrompt {
     }
 }
 
+/// What a server's questions follow; `None` when the user has nothing to correct.
+pub fn interactive_refusal(reason: InteractiveReason) -> Option<SharedString> {
+    match reason {
+        InteractiveReason::PasswordRefused => Some(t(
+            "credentialDialog.interactive.passwordRefused",
+            "The server did not accept this host's password.",
+        )),
+        InteractiveReason::KeyRefused => Some(t(
+            "credentialDialog.interactive.keyRefused",
+            "The server did not accept this host's key.",
+        )),
+        InteractiveReason::AnswerRefused => Some(t(
+            "credentialDialog.interactive.answerRefused",
+            "The server refused the answer. Try again.",
+        )),
+        InteractiveReason::MoreNeeded => None,
+    }
+}
+
 /// What a secret unlocks, as shown in the prompt: `user@host:port` for a password, the key
 /// path for a passphrase.
 pub fn subject(kind: SecretKind, target: &Target) -> String {
@@ -207,6 +226,10 @@ fn next_step(code: &str) -> SharedString {
         "auth_failed" => t(
             "common.error.next.auth_failed",
             "Check the username and the key or password of the host.",
+        ),
+        "interactive_failed" => t(
+            "common.error.next.interactive_failed",
+            "Check what the server asks for, then connect again.",
         ),
         "timeout" => t(
             "common.error.next.timeout",
@@ -360,6 +383,11 @@ mod tests {
             Next::Notify
         );
         assert_eq!(after_failure(Some(&auth), "timeout", false), Next::Notify);
+        // The server accepted the password, then refused an answer.
+        assert_eq!(
+            after_failure(Some(&auth), "interactive_failed", false),
+            Next::Notify
+        );
     }
 
     #[test]

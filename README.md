@@ -86,7 +86,7 @@ SSH and SFTP:
 - **Test connection** from the host dialog before saving.
 - **Host key verification.** Unknown host keys are shown to you with their fingerprint for an explicit decision. A changed key blocks the connection and is never accepted silently.
 - **Secrets in the OS keychain.** Passwords and key passphrases are stored in the system keychain and never sent back to the interface.
-- **Authentication** by password, private key file (with or without passphrase) or SSH agent.
+- **Authentication** by password, private key file (with or without passphrase) or SSH agent, followed by the server's own questions (keyboard-interactive: one-time codes, PAM) when it asks for them.
 - **SSH config import.** Create hosts, with their jump hosts and local port forwards, from `~/.ssh/config` or another OpenSSH client config, after a preview. See [Getting started](docs/getting-started.md#import-hosts-from-an-ssh-config).
 - **Jump hosts.** Reach a host through other saved hosts, up to four in a row. Each one has its own host key check and credentials. See [Jump hosts](docs/jump-hosts.md).
 - **Terminal tabs.** Several terminals per host share one SSH connection with the file explorer.
@@ -173,7 +173,8 @@ CI runs the checks on Windows, macOS and Linux.
 ## Known limitations
 
 - The host key is checked on the initial key exchange only; a different key presented on a later rekey is not detected.
-- No keyboard-interactive authentication: servers that only allow it fail to authenticate. Password, public key and SSH agent are supported; agent use is untested on Windows.
+- Agent use is untested on Windows.
+- On a server that asks questions to sign in (one-time codes), the extra connections opened when `MaxSessions` is reached are not available, since they never prompt.
 - The terminal can stall the whole connection (other terminals, keepalive) while a very large output is still being displayed.
 - All transfers of a host share one SFTP channel, so several large jobs on the same host slow each other down.
 - Deploying a key reads and rewrites `authorized_keys`; a concurrent edit of that file can be lost.

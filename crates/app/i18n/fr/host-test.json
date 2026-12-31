@@ -44,6 +44,10 @@
       "title": "L’agent SSH n’a proposé aucune clé acceptée",
       "detail": "{detail}Vérifiez que l’agent est lancé et qu’il détient une clé autorisée sur le serveur."
     },
+    "interactive": {
+      "title": "Authentification non terminée",
+      "detail": "{detail}Vérifiez ce que demande le serveur, puis relancez le test."
+    },
     "wrongPassphrase": {
       "title": "Phrase secrète incorrecte pour {path}",
       "detail": "Vérifiez la variable secrète, ou choisissez « Demander à la connexion » et saisissez-la."

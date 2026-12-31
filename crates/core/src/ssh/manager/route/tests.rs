@@ -316,7 +316,12 @@ async fn every_hop_is_checked_against_known_hosts() {
                 assert_eq!(port, c.servers[2].port);
                 fingerprint = Some(f);
             }
-            ConnectEvent::HostKeyPrompt { .. } => panic!("a changed key is not a prompt"),
+            ConnectEvent::HostKeyPrompt { .. }
+            | ConnectEvent::Interactive { .. }
+            | ConnectEvent::InteractiveStarted { .. }
+            | ConnectEvent::InteractiveNotice { .. } => {
+                panic!("a changed key is not a prompt")
+            }
             ConnectEvent::Status { .. } => {}
         }
     }
@@ -555,6 +560,71 @@ async fn a_test_opens_the_route_and_leaves_nothing_behind() {
         [1, 1, 2]
     );
     assert!(c.mem.accounts().is_empty());
+}
+
+#[tokio::test]
+async fn each_hop_asks_its_own_questions_in_a_connect_and_in_a_test() {
+    let c = chain(196, 2).await;
+    for (i, server) in c.servers.iter().enumerate() {
+        server.ask_second(vec![Round::one("Code: ", false, &format!("code{i}"))]);
+    }
+    // Answers with the code of the server the prompt names.
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let emit: Emit = {
+        let ports: Vec<u16> = c.targets.iter().map(|t| t.port).collect();
+        let (manager, asked) = (Arc::downgrade(&c.manager), asked.clone());
+        Arc::new(move |e| {
+            if let ConnectEvent::Interactive {
+                request_id,
+                port,
+                username,
+                ..
+            } = e
+            {
+                let i = ports.iter().position(|p| *p == port).unwrap();
+                asked.lock().unwrap().push(username);
+                let code = format!("code{i}").into();
+                let manager = manager.upgrade().unwrap();
+                manager
+                    .answer_interactive(&request_id, Some(vec![code]))
+                    .unwrap();
+            }
+        })
+    };
+    let mut ticket = c.manager.start_test("t").unwrap();
+    let password = || typed(SERVER_PASSWORD, false);
+    c.manager
+        .probe_jump(&mut ticket, &c.targets[0], password(), emit.clone())
+        .await
+        .unwrap();
+    c.manager
+        .probe(&mut ticket, &c.targets[1], password(), emit.clone())
+        .await
+        .unwrap();
+    drop(ticket);
+    c.all_closed().await;
+    for i in 0..2 {
+        c.connect_with(i, password(), emit.clone()).await.unwrap();
+    }
+    assert_eq!(*asked.lock().unwrap(), ["u0", "u1", "u0", "u1"]);
+    assert_eq!(c.servers[0].answers(), [["code0"], ["code0"]]);
+    assert_eq!(c.servers[1].answers(), [["code1"], ["code1"]]);
+}
+
+#[tokio::test]
+async fn a_question_of_a_host_ends_with_its_jump_host() {
+    let c = chain(198, 2).await;
+    c.connect(0).await.unwrap();
+    c.servers[1].ask_second(vec![Round::one("Code: ", false, "1")]);
+    let (emit, mut rx) = recorded();
+    let connecting = c.connect_with(1, typed(SERVER_PASSWORD, false), emit);
+    let ending = async {
+        while !matches!(rx.recv().await, Some(ConnectEvent::Interactive { .. })) {}
+        c.manager.disconnect("c0").await.unwrap();
+    };
+    let (result, ()) = tokio::join!(connecting, ending);
+    assert_eq!(result.unwrap_err().code(), "jump_ended");
+    assert!(c.manager.answers.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -248,6 +249,26 @@ impl Drop for Lifecycle<'_> {
 pub struct SecretStore {
     backend: Arc<dyn SecretBackend>,
     lifecycle: Arc<Mutex<()>>,
+    doubts: Arc<Doubts>,
+}
+
+/// Saved passwords sent to a server that did not clearly accept or refuse them, until Carapace
+/// ends. Kept as keyed hashes: a new password for the same account is not in doubt.
+#[derive(Default)]
+struct Doubts {
+    hasher: std::hash::RandomState,
+    marks: Mutex<HashSet<u64>>,
+}
+
+impl Doubts {
+    fn mark(&self, target: &str, password: &SecretString) -> u64 {
+        use std::hash::BuildHasher as _;
+        self.hasher.hash_one((target, password.expose_secret()))
+    }
+
+    fn marks(&self) -> std::sync::MutexGuard<'_, HashSet<u64>> {
+        self.marks.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
 
 impl SecretStore {
@@ -255,6 +276,24 @@ impl SecretStore {
         Self {
             backend,
             lifecycle: Arc::default(),
+            doubts: Arc::default(),
+        }
+    }
+
+    /// Whether `password` was sent to `target` (see `Target::bound_to`) without a clear answer.
+    /// Sending it at each connect could lock the account.
+    pub(crate) fn in_doubt(&self, target: &str, password: &SecretString) -> bool {
+        let mark = self.doubts.mark(target, password);
+        self.doubts.marks().contains(&mark)
+    }
+
+    pub(crate) fn set_in_doubt(&self, target: &str, password: &SecretString, doubt: bool) {
+        let mark = self.doubts.mark(target, password);
+        let mut marks = self.doubts.marks();
+        if doubt {
+            marks.insert(mark);
+        } else {
+            marks.remove(&mark);
         }
     }
 

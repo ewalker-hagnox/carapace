@@ -1,14 +1,17 @@
-//! The prompts of a connect: unknown host key, changed host key, password or passphrase.
+//! The prompts of a connect: unknown host key, changed host key, password or passphrase, and
+//! the questions of the server (keyboard-interactive).
 //! Each opens a modal dialog and answers once through a channel. Closing a dialog any other
 //! way than its explicit action (Escape, Enter, the close button, the backdrop, the window
 //! going away) is the safe answer: reject, keep the stored key, no secret.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
-use carapace_core::ssh::Credential;
+use carapace_core::ssh::{Credential, InteractiveAnswers, InteractivePrompt, InteractiveReason};
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
+use futures::future::{FutureExt as _, Shared};
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
@@ -16,17 +19,17 @@ use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::description_list::DescriptionList;
 use gpui_kit::component::dialog::{DialogFooter, DialogId};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div,
+    AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp, Div, Entity, Focusable as _,
+    FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, TestSupportExt as _, Window, div,
 };
 use secrecy::SecretString;
 
-use super::prompts::{HopContext, SecretKind, SecretPrompt};
+use super::prompts::{HopContext, SecretKind, SecretPrompt, interactive_refusal};
+use super::questions::prompt_shown;
 use crate::i18n::{t, tf};
 
 /// An open prompt: the answer once given. Its dialog closes when `close` is dropped.
@@ -86,12 +89,18 @@ fn dismiss<T: Default + 'static>(
     id: &'static str,
     label: SharedString,
     answer: &Answer<T>,
+    settling: &Settling,
 ) -> Button {
-    let answer = answer.clone();
-    Button::new(id).label(label).on_click(move |_, window, cx| {
-        settle(&answer, T::default());
-        window.close_dialog(cx);
-    })
+    let (answer, settling) = (answer.clone(), settling.clone());
+    Button::new(id)
+        .label(label)
+        .on_click(move |event, window, cx| {
+            if event.is_keyboard() && settling.ignores_key(cx) {
+                return;
+            }
+            settle(&answer, T::default());
+            window.close_dialog(cx);
+        })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,6 +157,7 @@ fn fingerprint(id: &'static str, value: &str, cx: &App) -> AnyElement {
 fn hop_line(id: &'static str, hop: &HopContext, cx: &App) -> impl IntoElement {
     div()
         .id(id)
+        .test_support()
         .role(gpui_kit::Role::Label)
         .aria_value(hop.line())
         .text_sm()
@@ -174,44 +184,52 @@ fn warning(id: &'static str, message: SharedString, cx: &App) -> Alert {
         .icon(Icon::new(IconName::TriangleAlert).text_color(cx.theme().warning))
 }
 
-/// Unknown host key: `true` only when the user picks "Accept and connect".
+/// Unknown host key: `true` only when the user picks "Accept and connect". `unexpected`, here and
+/// for the other prompts: the user may be about to type somewhere else, see [`Settling`].
 pub fn ask_host_key(
     question: HostKeyQuestion,
     hop: Option<&HopContext>,
+    unexpected: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> Pending<bool> {
     let accept = t("hostKeyDialog.unknown.acceptConnect", "Accept and connect");
-    ask_host_key_to(question, hop, accept, window, cx)
+    ask_host_key_to(question, hop, accept, unexpected, window, cx)
 }
 
 /// [`ask_host_key`] for a connection test: "Accept and test".
 pub fn ask_test_host_key(
     question: HostKeyQuestion,
     hop: Option<&HopContext>,
+    unexpected: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> Pending<bool> {
     let accept = t("hostKeyDialog.unknown.acceptTest", "Accept and test");
-    ask_host_key_to(question, hop, accept, window, cx)
+    ask_host_key_to(question, hop, accept, unexpected, window, cx)
 }
 
 fn ask_host_key_to(
     question: HostKeyQuestion,
     hop: Option<&HopContext>,
     accept_label: SharedString,
+    unexpected: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> Pending<bool> {
     let (answer, rx) = answer_channel();
     let hop = hop.cloned();
     let reject = cx.focus_handle();
+    let settling = Settling::new(unexpected, cx);
+    let mark = prompt_shown(cx);
     let first = Cell::new(true);
     let dialog = window.open_dialog(cx, move |dialog, window, cx| {
+        let _ = &mark;
         // Reject takes the focus, ahead of the copy button above it.
         if first.replace(false) {
             reject.focus(window, cx);
         }
+        let (enter, escape) = (settling.clone(), settling.clone());
         let host = format!("{}:{}", question.hostname, question.port);
         let accept = answer.clone();
         let ok = answer.clone();
@@ -254,6 +272,7 @@ fn ask_host_key_to(
                             "host-key-reject",
                             t("hostKeyDialog.unknown.reject", "Reject"),
                             &answer,
+                            &settling,
                         )
                         .track_focus(&reject),
                     )
@@ -268,11 +287,17 @@ fn ask_host_key_to(
                     ),
             )
             // Enter confirms the dialog's default action, which here is the safe one.
-            .on_ok(move |_, _, _| {
+            .on_ok(move |_, _, cx| {
+                if enter.ignores_key(cx) {
+                    return false;
+                }
                 settle(&ok, false);
                 true
             })
-            .on_cancel(move |_, _, _| {
+            .on_cancel(move |_, _, cx| {
+                if escape.ignores_key(cx) {
+                    return false;
+                }
                 settle(&cancel, false);
                 true
             })
@@ -288,18 +313,23 @@ fn ask_host_key_to(
 pub fn confirm_replace(
     changed: ChangedKey,
     hop: Option<&HopContext>,
+    unexpected: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> Pending<bool> {
     let (answer, rx) = answer_channel();
     let hop = hop.cloned();
     let close = cx.focus_handle();
+    let settling = Settling::new(unexpected, cx);
     let first = Cell::new(true);
+    let mark = prompt_shown(cx);
     let dialog = window.open_dialog(cx, move |dialog, window, cx| {
+        let _ = &mark;
         // Close takes the focus, ahead of the copy button above it.
         if first.replace(false) {
             close.focus(window, cx);
         }
+        let (enter, escape) = (settling.clone(), settling.clone());
         let host = format!("{}:{}", changed.hostname, changed.port);
         let replace = answer.clone();
         let ok = answer.clone();
@@ -347,7 +377,7 @@ pub fn confirm_replace(
             .footer(
                 DialogFooter::new()
                     .child(
-                        dismiss("host-key-close", t("common.close", "Close"), &answer)
+                        dismiss("host-key-close", t("common.close", "Close"), &answer, &settling)
                             .track_focus(&close),
                     )
                     .child(
@@ -360,11 +390,17 @@ pub fn confirm_replace(
                             }),
                     ),
             )
-            .on_ok(move |_, _, _| {
+            .on_ok(move |_, _, cx| {
+                if enter.ignores_key(cx) {
+                    return false;
+                }
                 settle(&ok, false);
                 true
             })
-            .on_cancel(move |_, _, _| {
+            .on_cancel(move |_, _, cx| {
+                if escape.ignores_key(cx) {
+                    return false;
+                }
                 settle(&cancel, false);
                 true
             })
@@ -415,6 +451,7 @@ pub fn confirm_disconnect(
                             "jump-disconnect-cancel",
                             t("common.cancel", "Cancel"),
                             &answer,
+                            &Settling::done(),
                         )
                         .track_focus(&keep),
                     )
@@ -452,11 +489,13 @@ pub fn ask_secret(
     prompt: SecretPrompt,
     subject: String,
     hop: Option<&HopContext>,
+    unexpected: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> SecretAsk {
     let (tx, answers) = mpsc::unbounded();
     let tx = RefCell::new(Some(tx));
+    let (give_up, given_up) = answer_channel();
     let sink: Sink = Rc::new(move |value: Option<Credential>| {
         let mut tx = tx.borrow_mut();
         match value {
@@ -466,13 +505,17 @@ pub fn ask_secret(
                 }
             }
             None => {
+                settle(&give_up, ());
                 if let Some(tx) = tx.take() {
                     let _ = tx.unbounded_send(None);
                 }
             }
         }
     });
-    let state = Rc::new(SecretState::new(prompt.refused));
+    let state = Rc::new(SecretState::new(
+        prompt.refused,
+        Settling::new(unexpected, cx),
+    ));
     let input = cx.new(|cx| InputState::new(window, cx).masked(true));
     let dialog = secret_dialog(
         prompt,
@@ -489,6 +532,7 @@ pub fn ask_secret(
         answers,
         state,
         input,
+        given_up: given_up.shared(),
     }
 }
 
@@ -498,12 +542,16 @@ pub fn ask_test_secret(
     prompt: SecretPrompt,
     subject: String,
     hop: Option<&HopContext>,
+    unexpected: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> Pending<Option<Credential>> {
     let (answer, rx) = answer_channel();
     let sink: Sink = Rc::new(move |value| settle(&answer, value));
-    let state = Rc::new(SecretState::new(prompt.refused));
+    let state = Rc::new(SecretState::new(
+        prompt.refused,
+        Settling::new(unexpected, cx),
+    ));
     let input = cx.new(|cx| InputState::new(window, cx).masked(true));
     let dialog = secret_dialog(
         prompt,
@@ -514,6 +562,335 @@ pub fn ask_test_secret(
         window,
         cx,
     );
+    Pending {
+        close: CloseOnDrop::new(dialog, window, cx),
+        answer: rx,
+    }
+}
+
+/// One round of questions of a server. `subject` is the host asked for (`user@host:port`); the
+/// name, the instructions and the prompts are the server's own text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractiveQuestion {
+    pub subject: String,
+    pub reason: Option<InteractiveReason>,
+    /// What the server said before, without a question.
+    pub said: Vec<String>,
+    pub name: String,
+    pub instructions: String,
+    pub prompts: Vec<InteractivePrompt>,
+}
+
+/// The questions of the server, in a connect or a test: one answer per prompt, or `None` when
+/// the dialog is closed. An answer can be empty, the server decides. The dialog closes on
+/// submit; what comes next, such as a refusal, opens another one.
+pub fn ask_interactive(
+    question: InteractiveQuestion,
+    hop: Option<&HopContext>,
+    unexpected: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Pending<InteractiveAnswers> {
+    let (answer, rx) = answer_channel();
+    let hop = hop.cloned();
+    let inputs: Rc<Vec<Entity<InputState>>> = Rc::new(
+        question
+            .prompts
+            .iter()
+            .map(|p| cx.new(|cx| InputState::new(window, cx).masked(!p.echo)))
+            .collect(),
+    );
+    let submit = {
+        let (inputs, answer) = (inputs.clone(), answer.clone());
+        Rc::new(move |window: &mut Window, cx: &mut App| {
+            let answers = inputs
+                .iter()
+                .map(|input| {
+                    let answer = SecretString::from(input.read(cx).value().to_string());
+                    input.update(cx, |input, cx| input.set_value("", window, cx));
+                    answer
+                })
+                .collect();
+            settle(&answer, Some(answers));
+        })
+    };
+    let first = Cell::new(true);
+    let mark = prompt_shown(cx);
+    let settling = Settling::new(unexpected, cx);
+    let early: Vec<Subscription> = inputs
+        .iter()
+        .map(|input| settling.keeps_empty(input, window, cx))
+        .collect();
+    let (cancel_focus, submit_focus) = (cx.focus_handle(), cx.focus_handle());
+    let dialog = window.open_dialog(cx, move |dialog, window, cx| {
+        let _ = (&mark, &early);
+        if first.replace(false)
+            && let Some(input) = inputs.first()
+        {
+            input.update(cx, |input, cx| input.focus(window, cx));
+        }
+        let click = submit.clone();
+        let ok = submit.clone();
+        let fields = inputs.clone();
+        let cancel = answer.clone();
+        let closed = answer.clone();
+        let given_up = answer.clone();
+        let (enter, escape) = (settling.clone(), settling.clone());
+        let (cancel_focused, submit_focused) = (cancel_focus.clone(), submit_focus.clone());
+        let muted = cx.theme().muted_foreground;
+        let more = question.reason == Some(InteractiveReason::MoreNeeded);
+        dialog
+            .title(t("credentialDialog.interactive.title", "Server questions"))
+            .child(
+                v_flex()
+                    .gap_3()
+                    .children(hop.as_ref().map(|h| hop_line("interactive-hop", h, cx)))
+                    .child(
+                        div()
+                            .id("interactive-subject")
+                            .aria_label(question.subject.clone())
+                            .test_support()
+                            .child(mono(question.subject.clone(), cx)),
+                    )
+                    .children(
+                        question
+                            .reason
+                            .and_then(interactive_refusal)
+                            .map(|message| {
+                                div()
+                                    .id("interactive-refusal")
+                                    .test_support()
+                                    .child(Alert::error("interactive-refusal-alert", message))
+                            }),
+                    )
+                    .children(question.said.iter().map(|text| server_text(text)))
+                    .child(div().text_sm().text_color(muted).child(if more {
+                        t(
+                            "credentialDialog.interactive.more",
+                            "The first step was accepted. The server now asks:",
+                        )
+                    } else {
+                        t("credentialDialog.interactive.asks", "The server asks:")
+                    }))
+                    .children((!question.name.is_empty()).then(|| {
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(SharedString::from(question.name.clone()))
+                    }))
+                    .children(
+                        (!question.instructions.is_empty())
+                            .then(|| server_text(&question.instructions)),
+                    )
+                    .children(question.prompts.iter().zip(inputs.iter()).enumerate().map(
+                        |(i, (prompt, input))| {
+                            let label = if prompt.text.is_empty() {
+                                t("credentialDialog.interactive.answer", "Answer")
+                            } else {
+                                prompt.text.clone().into()
+                            };
+                            let field = Input::new(input)
+                                .id(SharedString::from(format!("interactive-answer-{i}")))
+                                .aria_label(label.clone());
+                            v_flex().gap_1().child(div().text_sm().child(label)).child(
+                                if prompt.echo {
+                                    field
+                                } else {
+                                    field.mask_toggle()
+                                },
+                            )
+                        },
+                    ))
+                    .child(div().text_sm().text_color(muted).child(t(
+                        "credentialDialog.interactive.note",
+                        "Your answers go to this server only. They are not saved.",
+                    ))),
+            )
+            .footer(
+                DialogFooter::new()
+                    .child(
+                        dismiss(
+                            "interactive-cancel",
+                            t("common.cancel", "Cancel"),
+                            &answer,
+                            &settling,
+                        )
+                        .track_focus(&cancel_focus),
+                    )
+                    .child(
+                        Button::new("interactive-submit")
+                            .primary()
+                            .track_focus(&submit_focus)
+                            .label(t("credentialDialog.interactive.continue", "Continue"))
+                            .on_click(move |_, window, cx| {
+                                click(window, cx);
+                                window.close_dialog(cx);
+                            }),
+                    ),
+            )
+            // Enter goes to the next field, and submits from the last one. The dialog gets it
+            // instead of the focused button.
+            .on_ok(move |_, window, cx| {
+                if enter.ignores_key(cx) {
+                    return false;
+                }
+                if cancel_focused.is_focused(window) {
+                    settle(&given_up, None);
+                    return true;
+                }
+                let at = fields
+                    .iter()
+                    .position(|f| f.read(cx).focus_handle(cx).is_focused(window));
+                if let Some(next) = at.and_then(|i| fields.get(i + 1)) {
+                    next.update(cx, |input, cx| input.focus(window, cx));
+                    return false;
+                }
+                if at.is_none() && !submit_focused.is_focused(window) {
+                    return false;
+                }
+                ok(window, cx);
+                true
+            })
+            .on_cancel(move |_, _, cx| {
+                if escape.ignores_key(cx) {
+                    return false;
+                }
+                settle(&cancel, None);
+                true
+            })
+            .on_close(move |_, _, _| settle(&closed, None))
+    });
+    Pending {
+        close: CloseOnDrop::new(dialog, window, cx),
+        answer: rx,
+    }
+}
+
+/// Text of the server, as it came.
+fn server_text(text: &str) -> Div {
+    div().text_sm().child(SharedString::from(text.to_owned()))
+}
+
+/// The first moments of a dialog nobody asked for: keys meant for what had the focus before are
+/// ignored, until they pause.
+#[derive(Clone)]
+struct Settling(Rc<Cell<Option<Instant>>>);
+
+impl Settling {
+    const TIME: Duration = Duration::from_millis(500);
+
+    fn done() -> Self {
+        Self(Rc::default())
+    }
+
+    /// Clears what is typed in `input` meanwhile.
+    fn keeps_empty(
+        &self,
+        input: &Entity<InputState>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Subscription {
+        let settling = self.clone();
+        window.subscribe(input, cx, move |input, event: &InputEvent, window, cx| {
+            if matches!(event, InputEvent::Change)
+                && !input.read(cx).value().is_empty()
+                && settling.ignores_key(cx)
+            {
+                input.update(cx, |input, cx| input.set_value("", window, cx));
+            }
+        })
+    }
+
+    fn new(unexpected: bool, cx: &App) -> Self {
+        let now = cx.background_executor().now();
+        Self(Rc::new(Cell::new(unexpected.then_some(now))))
+    }
+
+    /// Whether a key pressed now is still one of them.
+    fn ignores_key(&self, cx: &App) -> bool {
+        let now = cx.background_executor().now();
+        let early = (self.0.get()).is_some_and(|last| now.duration_since(last) < Self::TIME);
+        self.0.set(early.then_some(now));
+        early
+    }
+}
+
+/// Says that the server takes its time, with what it said meanwhile. The answer comes only when
+/// the user gives up; `mark` lives as long as the dialog.
+pub(super) fn show_wait(
+    subject: String,
+    said: Vec<String>,
+    hop: Option<HopContext>,
+    mark: Rc<()>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Pending<()> {
+    let (answer, rx) = answer_channel();
+    let settling = Settling::new(true, cx);
+    let cancel_focus = cx.focus_handle();
+    let dialog = window.open_dialog(cx, move |dialog, _, cx| {
+        let _ = &mark;
+        let (enter, escape, closed, click) = (
+            answer.clone(),
+            answer.clone(),
+            answer.clone(),
+            answer.clone(),
+        );
+        let (settling, on_click, on_escape) =
+            (settling.clone(), settling.clone(), settling.clone());
+        let focused = cancel_focus.clone();
+        dialog
+            .title(t(
+                "credentialDialog.interactive.waiting",
+                "Waiting for the server",
+            ))
+            .child(
+                v_flex()
+                    .gap_3()
+                    .children(hop.as_ref().map(|h| hop_line("wait-hop", h, cx)))
+                    .child(mono(subject.clone(), cx))
+                    .children(said.iter().map(|text| server_text(text)))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(Spinner::new())
+                            .child(t(
+                                "credentialDialog.interactive.waitingNote",
+                                "The server has not replied yet. It may be waiting for you, for example to approve the sign-in on your phone.",
+                            )),
+                    ),
+            )
+            .footer(
+                DialogFooter::new().child(
+                    Button::new("wait-cancel")
+                        .label(t("common.cancel", "Cancel"))
+                        .track_focus(&cancel_focus)
+                        .on_click(move |event, window, cx| {
+                            if event.is_keyboard() && on_click.ignores_key(cx) {
+                                return;
+                            }
+                            settle(&click, ());
+                            window.close_dialog(cx);
+                        }),
+                ),
+            )
+            .on_ok(move |_, window, cx| {
+                if settling.ignores_key(cx) || !focused.is_focused(window) {
+                    return false;
+                }
+                settle(&enter, ());
+                true
+            })
+            .on_cancel(move |_, _, cx| {
+                if on_escape.ignores_key(cx) {
+                    return false;
+                }
+                settle(&escape, ());
+                true
+            })
+            .on_close(move |_, _, _| settle(&closed, ()))
+    });
     Pending {
         close: CloseOnDrop::new(dialog, window, cx),
         answer: rx,
@@ -531,14 +908,16 @@ struct SecretState {
     waiting: Cell<bool>,
     /// The field's validation error.
     error: RefCell<Option<SharedString>>,
+    settling: Settling,
 }
 
 impl SecretState {
-    fn new(refused: bool) -> Self {
+    fn new(refused: bool, settling: Settling) -> Self {
         Self {
             refused: Cell::new(refused),
             waiting: Cell::new(false),
             error: RefCell::default(),
+            settling,
         }
     }
 }
@@ -553,6 +932,7 @@ pub struct SecretAsk {
     answers: mpsc::UnboundedReceiver<Option<Credential>>,
     state: Rc<SecretState>,
     input: Entity<InputState>,
+    given_up: Shared<oneshot::Receiver<()>>,
 }
 
 impl SecretAsk {
@@ -563,6 +943,12 @@ impl SecretAsk {
     /// The next submitted secret; `None` once the dialog is closed.
     pub async fn next(&mut self) -> Option<Credential> {
         self.answers.next().await.flatten()
+    }
+
+    /// Resolves to `Ok` once the user closed the dialog, also while a secret is being tried: the
+    /// connect has to stop.
+    pub fn given_up(&self) -> Shared<oneshot::Receiver<()>> {
+        self.given_up.clone()
     }
 
     /// The server refused the secret just tried.
@@ -609,8 +995,11 @@ fn secret_dialog(
             }
         })
     };
+    let early = state.settling.keeps_empty(&input, window, cx);
     let remember = Rc::new(Cell::new(false));
     let first = Cell::new(true);
+    let mark = prompt_shown(cx);
+    let cancel_focus = cx.focus_handle();
     // `true` when the dialog should close.
     let submit = {
         let input = input.clone();
@@ -642,7 +1031,7 @@ fn secret_dialog(
         })
     };
     window.open_dialog(cx, move |dialog, window, cx| {
-        let _ = &edits;
+        let _ = (&edits, &early, &mark);
         if first.replace(false) {
             input.update(cx, |input, cx| input.focus(window, cx));
         }
@@ -651,9 +1040,10 @@ fn secret_dialog(
         let cancel = sink.clone();
         let closed = sink.clone();
         let dismiss = sink.clone();
+        let given_up = sink.clone();
+        let cancel_focused = cancel_focus.clone();
+        let (enter, escape) = (state.settling.clone(), state.settling.clone());
         let toggle = remember.clone();
-        let busy = state.clone();
-        let waiting = state.waiting.get();
         let field = prompt.field();
         let refusal = SecretPrompt {
             refused: state.refused.get(),
@@ -716,7 +1106,7 @@ fn secret_dialog(
                     .child(
                         Button::new("credential-cancel")
                             .label(t("common.cancel", "Cancel"))
-                            .disabled(waiting)
+                            .track_focus(&cancel_focus)
                             .on_click(move |_, window, cx| {
                                 dismiss(None);
                                 window.close_dialog(cx);
@@ -738,12 +1128,19 @@ fn secret_dialog(
                             }),
                     ),
             )
-            .on_ok(move |_, window, cx| ok(window, cx))
-            // A secret being tried cannot be called back from the server: closing now would
-            // let it connect, and store it when asked to, after the user cancelled.
-            .close_button(!waiting)
-            .on_cancel(move |_, _, _| {
-                if busy.waiting.get() {
+            // The dialog gets Enter instead of the focused button.
+            .on_ok(move |_, window, cx| {
+                if enter.ignores_key(cx) {
+                    return false;
+                }
+                if cancel_focused.is_focused(window) {
+                    given_up(None);
+                    return true;
+                }
+                ok(window, cx)
+            })
+            .on_cancel(move |_, _, cx| {
+                if escape.ignores_key(cx) {
                     return false;
                 }
                 cancel(None);

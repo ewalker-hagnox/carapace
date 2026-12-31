@@ -12,7 +12,7 @@ A bastion used by several projects has to be saved in each of them.
 
 ## Connect
 
-Connecting opens each host of the route in order, then the host. The status names the one being connected: `Connecting to bastion (1 of 3)`. Every host of the route has its own host key check and its own password or passphrase; the prompts say which host they are for.
+Connecting opens each host of the route in order, then the host. The status names the one being connected: `Connecting to bastion (1 of 3)`. Every host of the route has its own host key check and its own password, passphrase or [questions](getting-started.md#questions-of-the-server); the prompts say which host they are for.
 
 - A jump host that is already connected in the same environment is reused, without prompts.
 - A jump host opened this way stays connected until you disconnect it, and starts its own tunnels marked **Start when <host> connects**.

@@ -46,6 +46,7 @@
       "corrupt_config": "Déplacez data.json ou settings.toml hors du dossier de données pour repartir de zéro, ou restaurez-le depuis une sauvegarde.",
       "host_key_rejected": "Connectez-vous de nouveau et acceptez la clé si vous faites confiance à cet hôte.",
       "auth_failed": "Vérifiez le nom d’utilisateur et la clé ou le mot de passe de l’hôte.",
+      "interactive_failed": "Vérifiez ce que demande le serveur, puis reconnectez-vous.",
       "unsupported": "Le serveur ne prend pas en charge cette opération.",
       "timeout": "Vérifiez que l’hôte est joignable, puis réessayez.",
       "network": "Vérifiez le nom d’hôte, le port et votre réseau, puis connectez-vous de nouveau.",

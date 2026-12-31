@@ -40,6 +40,11 @@ pub fn error(message: impl Into<SharedString>) -> Notification {
     clamped(Notification::error(message).autohide(false))
 }
 
+/// Something to read, shown until it is closed.
+pub fn info(message: impl Into<SharedString>) -> Notification {
+    clamped(Notification::info(message).autohide(false))
+}
+
 /// A warning, shown until it is closed.
 pub fn warning(message: impl Into<SharedString>) -> Notification {
     clamped(Notification::warning(message).autohide(false))

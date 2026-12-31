@@ -12,8 +12,8 @@ use tokio::time::timeout;
 
 use super::super::cut::Cutter;
 use super::{
-    Emit, EndSignal, Mode, Opened, Purpose, Session, SessionEnd, SessionRef, SshError, SshManager,
-    hang_up, load_blocking, mark_ended,
+    Emit, EndSignal, Mode, Opened, Purpose, Seen, Session, SessionEnd, SessionRef, SshError,
+    SshManager, hang_up, load_blocking, mark_ended,
 };
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(15);
@@ -292,6 +292,7 @@ impl SshManager {
             .await
             .map_err(ChannelError::Connect)?;
         let emit: Emit = Arc::new(|_| {});
+        let mut seen = Seen::default();
         let Opened {
             handle,
             ended,
@@ -305,9 +306,13 @@ impl SshManager {
                 &loaded.credentials,
                 &emit,
                 Mode::Extra,
+                &mut seen,
             )
             .await
             .map_err(|e| {
+                if e == SshError::SecretRequired {
+                    return no_extra(connection_id, "the server asks the user something");
+                }
                 log::warn!(
                     "connection {connection_id}: extra connection failed ({})",
                     e.code()

@@ -44,6 +44,10 @@
       "title": "Der SSH-Agent hat keinen akzeptierten Schlüssel angeboten",
       "detail": "{detail}Prüfen Sie, ob der Agent läuft und einen auf dem Server autorisierten Schlüssel enthält."
     },
+    "interactive": {
+      "title": "Authentifizierung nicht abgeschlossen",
+      "detail": "{detail}Prüfen Sie, was der Server verlangt, und testen Sie erneut."
+    },
     "wrongPassphrase": {
       "title": "Falsche Passphrase für {path}",
       "detail": "Prüfen Sie die geheime Variable oder wählen Sie „Beim Verbinden fragen“ und geben Sie sie ein."

@@ -20,6 +20,7 @@ hmac = "0.13"
 http-body-util = "0.1"
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+icu_properties = "2.4"
 keyring = "4.2.0"
 log = "0.4"
 malva = "0.16.2"

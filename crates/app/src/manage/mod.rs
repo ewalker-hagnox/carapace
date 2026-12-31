@@ -11,7 +11,7 @@ mod confirm;
 pub mod environments;
 pub mod form_dialog;
 pub mod host_editor;
-mod host_test;
+pub(crate) mod host_test;
 mod jump_field;
 pub(crate) mod location;
 mod move_dialog;
