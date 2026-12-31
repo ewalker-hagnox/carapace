@@ -6,6 +6,11 @@
 
 - **Import SSH config…** creates hosts from `~/.ssh/config` or another OpenSSH client config, with their jump hosts (`ProxyJump`) and local port forwards (`LocalForward`). A preview lists each host with what differs from `ssh`; a host that Carapace would reach another way, for example one with `ProxyCommand`, is listed with the reason and not imported. No file is read before you ask for it, no command of the file is run, and key files are not opened. It is in the **Import** menu, in a project's menu and in a collection's menu. See [Getting started](docs/getting-started.md#import-hosts-from-an-ssh-config).
 
+### Fixes
+
+- Editor: when the environment of an open file is deleted, the bar gives the environment's name. Before, it showed its internal id.
+- Editor: when a jump host ends, the bar names it and the dot of the tab shows the connection as lost. Before, the file only read "Disconnected".
+
 ## 0.6.0 (2026-12-31)
 
 ### Features
