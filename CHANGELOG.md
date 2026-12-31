@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Transfers: the hidden `.carapace-part` file left by a crash is removed at the next start, and one left on a server by a crash or a lost connection is removed the next time its files are opened. Only a file that Carapace recorded as its own is deleted; the files left by earlier versions stay.
+
 ## 0.6.0 (2026-12-31)
 
 ### Features
@@ -23,7 +29,6 @@
 - Home: in a narrow window, the add buttons go under the title instead of squeezing it to one letter per line.
 - The notification about a failed connection names the host.
 - HTTP responses: HTML with unquoted attribute values (`<html lang=en>`, `href=/a?b=c`) is formatted. Before, it was shown as received. Attribute values are still shown exactly as the server sent them.
-- Transfers: the hidden `.carapace-part` file left by a crash is removed at the next start, and one left on a server by a crash or a lost connection is removed the next time its files are opened. Only a file that Carapace recorded as its own is deleted; the files left by earlier versions stay.
 
 ## 0.5.0 (2026-12-26)
 
