@@ -1,5 +1,6 @@
 use std::fs;
 use std::io::{ErrorKind, Read};
+use std::path::Path;
 
 use toml_edit::DocumentMut;
 
@@ -28,27 +29,40 @@ enum OnCorrupt {
     Refuse,
 }
 
+fn read_settings_file(dir: &Path) -> Result<SettingsFile, ConfigError> {
+    let file = match fs::File::open(dir.join(SETTINGS_NAME)) {
+        Ok(f) => f,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(SettingsFile::Missing),
+        Err(_) => return Err(ConfigError::Io),
+    };
+    let mut raw = Vec::new();
+    file.take(MAX_SETTINGS_BYTES + 1)
+        .read_to_end(&mut raw)
+        .map_err(|_| ConfigError::Io)?;
+    if raw.len() as u64 > MAX_SETTINGS_BYTES {
+        return Ok(SettingsFile::Corrupt);
+    }
+    let doc = std::str::from_utf8(&raw)
+        .ok()
+        .and_then(|text| settings::parse_document(text).ok());
+    Ok(match doc {
+        Some(doc) => SettingsFile::Valid(settings::read(&doc), Box::new(doc)),
+        None => SettingsFile::Corrupt,
+    })
+}
+
+/// The settings as `settings.toml` in `dir` holds them, for a process that must not write
+/// there: nothing is migrated or moved aside. `None` when they cannot be read.
+pub fn peek_settings(dir: &Path) -> Option<Settings> {
+    match read_settings_file(dir) {
+        Ok(SettingsFile::Valid(settings, _)) => Some(settings),
+        _ => None,
+    }
+}
+
 impl ConfigStore {
     fn read_settings(&self) -> Result<SettingsFile, ConfigError> {
-        let file = match fs::File::open(self.dir.join(SETTINGS_NAME)) {
-            Ok(f) => f,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(SettingsFile::Missing),
-            Err(_) => return Err(ConfigError::Io),
-        };
-        let mut raw = Vec::new();
-        file.take(MAX_SETTINGS_BYTES + 1)
-            .read_to_end(&mut raw)
-            .map_err(|_| ConfigError::Io)?;
-        if raw.len() as u64 > MAX_SETTINGS_BYTES {
-            return Ok(SettingsFile::Corrupt);
-        }
-        let doc = std::str::from_utf8(&raw)
-            .ok()
-            .and_then(|text| settings::parse_document(text).ok());
-        Ok(match doc {
-            Some(doc) => SettingsFile::Valid(settings::read(&doc), Box::new(doc)),
-            None => SettingsFile::Corrupt,
-        })
+        read_settings_file(&self.dir)
     }
 
     pub(super) fn save_settings(&self, s: &Settings) -> Result<(), ConfigError> {
