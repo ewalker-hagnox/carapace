@@ -63,6 +63,7 @@ Tick **Apply to all remaining conflicts in this transfer** to answer once for th
 - **Wrap** (Alt+Z) toggles line wrapping. The language menu sets syntax highlighting: Plain text, Shell, YAML, JSON, INI / properties, nginx, Dockerfile.
 - A **Read-only** badge means the file has no write permission.
 - If the file was changed on the server since you opened it, saving asks whether to **Overwrite** it or **Reload from server**. If it was deleted, you can **Save anyway** to create it again.
-- If the connection is lost, your text stays in the tab; **Reconnect**, then save.
+- If the connection is lost, your text stays in the tab; **Reconnect**, then save. When a jump host ended, the bar names it.
+- If the environment the file was opened under is deleted, the file cannot be saved from this tab any more. The text stays there to copy.
 
 Closing a tab or quitting with unsaved changes asks first. For larger files, binary files or your own editor, use the [external editor](external-editor.md).

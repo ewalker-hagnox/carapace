@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Editor: when the environment of an open file is deleted, the bar gives the environment's name. Before, it showed its internal id.
+- Editor: when a jump host ends, the bar names it and the dot of the tab shows the connection as lost. Before, the file only read "Disconnected".
+
 ## 0.6.0 (2026-12-31)
 
 ### Features
