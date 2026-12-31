@@ -9,6 +9,5 @@
   "queueFull": "die Übertragungswarteschlange ist zu groß zur Verarbeitung",
   "remoteRoot": "/ kann nicht übertragen werden",
   "required": "{name} ist erforderlich",
-  "sourceCount": "eine Übertragung umfasst 1 bis {max} Quellen",
-  "tempNameTooLong": "{name} ist zu lang, um über eine temporäre Datei geschrieben zu werden"
+  "sourceCount": "eine Übertragung umfasst 1 bis {max} Quellen"
 }

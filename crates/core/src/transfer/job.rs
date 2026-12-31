@@ -29,8 +29,8 @@ const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 const PLACE_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_RENAMES: u32 = 1000;
 const MAX_ATTEMPTS: usize = 8;
-/// Temp names tried per file (`.{name}.carapace-part`, `.{name}.1.carapace-part`...).
-const MAX_TEMPS: u32 = 16;
+/// Temp names tried per file. Each is random, so a second one is hardly ever needed.
+const MAX_TEMPS: u32 = 3;
 /// Total bytes of paths a scan may hold, against a server listing huge trees of long names.
 pub const MAX_PATH_TOTAL: usize = 64 * 1024 * 1024;
 /// How far a download may read past the size the server reported (a file still growing).
@@ -89,6 +89,7 @@ pub async fn run(ctl: &Ctl, spec: &Spec) -> Result<(), Stop> {
         direction: spec.direction,
         policy: spec.conflict,
         target: spec.target_dir.clone(),
+        held: Vec::new(),
     };
     runner.transfer(&plan).await
 }
@@ -226,6 +227,8 @@ struct Runner<'a> {
     /// The job's target directory, below which local files are created only in real
     /// directories.
     target: String,
+    /// Destinations claimed for the item being copied.
+    held: Vec<String>,
 }
 
 impl Runner<'_> {
@@ -250,6 +253,8 @@ impl Runner<'_> {
                 self.file(&parent, item).await?;
                 dests.push(None);
             }
+            // After an error, the end of the job releases them.
+            self.release();
         }
         Ok(())
     }
@@ -283,11 +288,29 @@ impl Runner<'_> {
         })
     }
 
-    fn temp_key(&self, temp: &str) -> String {
+    /// Key of a temp file or a destination in the claims.
+    fn key(&self, path: &str) -> String {
         // Not keyed by connection: two connections may reach the same server path.
         match self.dst {
-            Side::Local => format!("local:{temp}"),
-            Side::Remote(_) => format!("remote:{temp}"),
+            Side::Local => format!("local:{path}"),
+            Side::Remote(_) => format!("remote:{path}"),
+        }
+    }
+
+    /// Claims a destination until `release`, so that no other job picks it as a free name.
+    /// `false` when a job already writes to it.
+    fn hold(&mut self, dest: &str) -> bool {
+        let key = self.key(dest);
+        let free = self.ctl.claim(&key);
+        if free {
+            self.held.push(key);
+        }
+        free
+    }
+
+    fn release(&mut self) {
+        for key in self.held.drain(..) {
+            self.ctl.unclaim(&key);
         }
     }
 
@@ -298,9 +321,9 @@ impl Runner<'_> {
         }
     }
 
-    /// The first free `name (n)` in `parent`.
+    /// The first free `name (n)` in `parent`, held for this job.
     async fn free_name(
-        &self,
+        &mut self,
         parent: &str,
         name: &str,
         is_dir: bool,
@@ -316,14 +339,14 @@ impl Runner<'_> {
                 .into());
             }
             let path = self.dst.join(parent, &candidate);
-            let busy = match temp_name(&candidate, 0) {
-                Ok(t) => self
-                    .ctl
-                    .temp_claimed(&self.temp_key(&self.dst.join(parent, &t))),
-                Err(_) => false,
-            };
-            if !busy && self.ctl.check(self.dst.stat_dest(&path)).await??.is_none() {
+            if !self.hold(&path) {
+                continue;
+            }
+            if self.ctl.check(self.dst.stat_dest(&path)).await??.is_none() {
                 return Ok((path, candidate));
+            }
+            if let Some(key) = self.held.pop() {
+                self.ctl.unclaim(&key);
             }
         }
         Err(FsError::AlreadyExists(self.dst.join(parent, name)).into())
@@ -380,13 +403,14 @@ impl Runner<'_> {
                 }
             }
         }
+        // Held already after a rename. Two jobs may write to one destination: the second finds
+        // the first one's file there when it places its own.
+        self.hold(&dest);
         let mode = file_mode(replaced.as_ref(), item.meta.mode);
-        // A temp that exists without our claim belongs to an interrupted run or to another
-        // instance still writing it: it is left alone and the next name is tried.
-        for n in 0..MAX_TEMPS {
-            let temp = self.dst.join(parent, &temp_name(&name, n)?);
-            let key = self.temp_key(&temp);
-            if !self.ctl.claim_temp(&key) {
+        for _ in 0..MAX_TEMPS {
+            let temp = self.dst.join(parent, &temp_name(&name));
+            let key = self.key(&temp);
+            if !self.ctl.claim(&key) {
                 continue;
             }
             let mut state = Temp::default();
@@ -407,7 +431,7 @@ impl Runner<'_> {
             if let Some(entry) = state.entry.filter(|_| !left) {
                 self.journal(move |j| j.done(entry)).await;
             }
-            self.ctl.release_temp(&key);
+            self.ctl.unclaim(&key);
             match result {
                 Err(Stop::Failed(FsError::AlreadyExists(p))) if !state.created && p == temp => {
                     continue;
@@ -418,7 +442,7 @@ impl Runner<'_> {
             }
             return Ok(());
         }
-        Err(FsError::AlreadyExists(self.dst.join(parent, &temp_name(&name, 0)?)).into())
+        Err(FsError::AlreadyExists(dest).into())
     }
 
     /// Runs journal I/O on the blocking pool. A failure never fails the transfer.
@@ -534,6 +558,8 @@ impl Runner<'_> {
         .await;
         let closed = timeout(CLEANUP_TIMEOUT, self.remote.close_handle(&handle, temp)).await;
         result?;
+        // Closing a dead session reports nothing, and placing the file cannot be stopped.
+        ctl.stopped()?;
         match closed {
             Ok(Ok(())) => Ok(true),
             Ok(Err(e)) => Err(e.into()),

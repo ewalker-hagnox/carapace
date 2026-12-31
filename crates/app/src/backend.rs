@@ -377,7 +377,10 @@ mod tests {
         );
         let source = local.path().join("big");
         std::fs::write(&source, vec![7; 4 * 1024 * 1024]).unwrap();
-        let part = format!("{HOME}/.big.carapace-part");
+        let part_left = || {
+            let paths = server.fs().paths_under(HOME);
+            paths.iter().any(|p| p.ends_with(".carapace-part"))
+        };
         let until = |what: &str, done: &dyn Fn() -> bool| {
             let deadline = Instant::now() + Duration::from_secs(20);
             while !done() {
@@ -418,12 +421,12 @@ mod tests {
         backend.block_on_for_tests(server.drop_clients());
         until("the upload to fail", &|| !backend.transfers.has_active());
         server.fs().set_delay(0);
-        assert!(server.fs().get(&part).is_some());
+        assert!(part_left());
 
         connect();
         backend
             .block_on_for_tests(backend.sftp.list(&backend.ssh, "h1", HOME))
             .unwrap();
-        until("the part file to go", &|| server.fs().get(&part).is_none());
+        until("the part file to go", &|| !part_left());
     }
 }

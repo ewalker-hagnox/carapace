@@ -391,7 +391,7 @@ async fn an_interrupted_upload_is_cleaned_up_on_the_next_connection() {
         .unwrap();
     let left = w.list("").await;
     assert_eq!(left.len(), 1);
-    assert_eq!(left[0].name, ".huge.bin.carapace-part");
+    assert!(left[0].name.starts_with(".huge.bin.") && names::is_part(&left[0].name));
     w.m.clean_remote(w.conns.remote(HOST_ID).await.unwrap())
         .await;
     assert!(w.list("").await.is_empty());

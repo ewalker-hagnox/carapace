@@ -103,6 +103,13 @@ pub fn file_id(file: &File) -> io::Result<FileId> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DirId(u64, u64, u128, u32, u32);
 
+impl DirId {
+    /// The volume (device on Unix), as in `FileId::parts`.
+    pub fn volume(self) -> u64 {
+        self.0
+    }
+}
+
 /// An open handle on a directory. On Windows it is opened without delete sharing, so the
 /// directory cannot be renamed or removed while held.
 #[derive(Debug)]

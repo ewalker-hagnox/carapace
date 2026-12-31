@@ -3,8 +3,17 @@
 use super::*;
 use crate::ssh::test_server::{ed25519, trust_only};
 use crate::transfer::journal::FILE;
+use crate::transfer::manager::claim_path;
 
-const PART: &str = ".big.carapace-part";
+/// The part file of `big` on the server or on this machine.
+fn remote_part(server: &TestServer) -> Option<String> {
+    part_file(&server.fs().paths_under(HOME), "big")
+}
+
+fn local_part(dir: &Path) -> Option<PathBuf> {
+    part_file(&local_tree(dir), "big").map(PathBuf::from)
+}
+
 const BIG: usize = 4 * 1024 * 1024;
 
 /// The queue of a running app: the SFTP manager tells it about opened channels.
@@ -24,7 +33,7 @@ fn conns_for(server: &TestServer) -> Arc<TestConns> {
     })
 }
 
-async fn eventually(what: &str, done: impl Fn() -> bool) {
+pub async fn eventually(what: &str, done: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !done() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
@@ -94,16 +103,23 @@ async fn a_download_cut_by_a_crash_is_removed_at_the_next_start() {
         s(local.path()),
     )
     .await;
-    assert!(dir.join(PART).exists());
-    fs::write(dir.join(".mine.carapace-part"), b"mine").unwrap();
-    fs::write(dir.join(".big.1.carapace-part"), b"mine").unwrap();
+    let part = local_part(&dir).unwrap();
+    let mine = [
+        ".mine.carapace-part",
+        ".big.carapace-part",
+        ".big.1.carapace-part",
+    ];
+    for name in mine {
+        fs::write(dir.join(name), b"mine").unwrap();
+    }
 
     let conns = conns_for(&server);
     let (m, _rx) = queue(&conns, app_home.path());
     m.clean_local().await;
-    assert!(!dir.join(PART).exists());
-    assert_eq!(fs::read(dir.join(".mine.carapace-part")).unwrap(), b"mine");
-    assert_eq!(fs::read(dir.join(".big.1.carapace-part")).unwrap(), b"mine");
+    assert!(!part.exists());
+    for name in mine {
+        assert_eq!(fs::read(dir.join(name)).unwrap(), b"mine");
+    }
     assert_eq!(journal(app_home.path()), "");
 }
 
@@ -125,34 +141,34 @@ async fn a_replaced_file_or_a_link_is_kept() {
     };
 
     cut().await;
-    fs::remove_file(dir.join(PART)).unwrap();
-    fs::write(dir.join(PART), b"mine").unwrap();
+    let part = local_part(&dir).unwrap();
+    fs::remove_file(&part).unwrap();
+    fs::write(&part, b"mine").unwrap();
     let (m, _rx) = queue(&conns, app_home.path());
     m.clean_local().await;
-    assert_eq!(fs::read(dir.join(PART)).unwrap(), b"mine");
+    assert_eq!(fs::read(&part).unwrap(), b"mine");
     assert_eq!(journal(app_home.path()), "");
     drop(m);
 
-    fs::remove_file(dir.join(PART)).unwrap();
+    fs::remove_file(&part).unwrap();
     cut().await;
+    let part = local_part(&dir).unwrap();
     let moved = dir.join("moved");
     #[cfg(unix)]
     {
         // Even a link to the very file the journal names.
-        fs::rename(dir.join(PART), &moved).unwrap();
-        std::os::unix::fs::symlink(&moved, dir.join(PART)).unwrap();
+        fs::rename(&part, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &part).unwrap();
     }
     #[cfg(windows)]
     {
-        fs::remove_file(dir.join(PART)).unwrap();
+        fs::remove_file(&part).unwrap();
         fs::create_dir(&moved).unwrap();
-        assert!(local_dir_link(&moved, &dir.join(PART)));
+        assert!(local_dir_link(&moved, &part));
     }
     let (m, _rx) = queue(&conns, app_home.path());
     m.clean_local().await;
-    assert!(localfs::is_link(
-        &fs::symlink_metadata(dir.join(PART)).unwrap()
-    ));
+    assert!(localfs::is_link(&fs::symlink_metadata(&part).unwrap()));
     assert!(moved.exists());
     assert_eq!(journal(app_home.path()), "");
 }
@@ -170,12 +186,14 @@ async fn an_upload_cut_by_a_crash_is_removed_on_the_same_server_only() {
         HOME.into(),
     )
     .await;
-    let part = home(PART);
+    let part = remote_part(&server).unwrap();
     let mine = home(".mine.carapace-part");
-    assert!(server.fs().get(&part).is_some());
     server.fs().data(&mine, b"mine".to_vec());
     let text = journal(app_home.path());
-    assert!(text.contains(PART) && !text.contains("127.0.0.1"), "{text}");
+    assert!(
+        text.contains(&part) && !text.contains("127.0.0.1"),
+        "{text}"
+    );
 
     // The same host id at another address.
     let other = start_server(153).await;
@@ -197,7 +215,7 @@ async fn an_upload_cut_by_a_crash_is_removed_on_the_same_server_only() {
     m.clean_local().await;
     m.clean_remote(conns.remote(CONN).await.unwrap()).await;
     assert!(server.fs().get(&part).is_some());
-    assert!(journal(app_home.path()).contains(PART));
+    assert!(journal(app_home.path()).contains(&part));
     drop(m);
 
     server.set_host_key(ed25519(152));
@@ -220,7 +238,7 @@ async fn an_upload_cut_by_a_lost_connection_is_removed_after_reconnecting() {
     hook(&w.conns, &w.m);
     let big = bytes(1, BIG);
     fs::write(w.lp("big"), &big).unwrap();
-    let (source, part) = ([w.lp("big")], home(PART));
+    let source = [w.lp("big")];
     for link in [false, true] {
         w.server.fs().set_delay(5);
         let ids = w
@@ -234,8 +252,8 @@ async fn an_upload_cut_by_a_lost_connection_is_removed_after_reconnecting() {
         w.server.drop_clients().await;
         assert_eq!(w.finish(&ids).await[0].state, TransferState::Failed);
         w.server.fs().set_delay(0);
-        assert!(w.server.fs().get(&part).is_some());
-        assert!(journal(w.home.path()).contains(PART));
+        let part = remote_part(&w.server).unwrap();
+        assert!(journal(w.home.path()).contains(&part));
         if link {
             w.server.fs().data("/precious", b"precious".to_vec());
             w.server.fs().link(&part, "/precious");
@@ -250,6 +268,7 @@ async fn an_upload_cut_by_a_lost_connection_is_removed_after_reconnecting() {
         assert_eq!(w.server.fs().contents(&home("big")).unwrap(), big);
         eventually("the entry to go", || journal(w.home.path()).is_empty()).await;
         assert_eq!(w.server.fs().get(&part).is_some(), link);
+        w.server.fs().remove(&part);
     }
     assert_eq!(w.server.fs().contents("/precious").unwrap(), b"precious");
 }
@@ -278,13 +297,16 @@ async fn running_jobs_keep_their_files() {
     })
     .await;
     w.m.clean_local().await;
-    w.m.clean_remote(w.conns.remote(CONN).await.unwrap()).await;
-    assert!(w.server.fs().get(&home(PART)).is_some());
+    let cleanup = tokio::spawn(w.m.clean_remote(w.conns.remote(CONN).await.unwrap()));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(remote_part(&w.server).is_some());
     for v in w.finish(&ids).await {
         assert_done(&v);
     }
     assert_eq!(w.server.fs().contents(&home("big")).unwrap(), big);
     assert_eq!(fs::read(w.lp("dl/down")).unwrap(), big);
+    cleanup.await.unwrap();
+    assert_eq!(w.server.fs().contents(&home("big")).unwrap(), big);
     assert_eq!(journal(w.home.path()), "");
 }
 
@@ -331,9 +353,99 @@ async fn nothing_stays_in_the_journal_of_a_job_that_ended() {
         s.views.get(&ids[0]).is_some_and(|v| v.done_bytes > 0)
     })
     .await;
-    assert!(journal(w.home.path()).contains(PART));
+    let part = remote_part(&w.server).unwrap();
+    assert!(journal(w.home.path()).contains(&part));
     w.m.cancel(&ids[0]).unwrap();
     assert_eq!(w.finish(&ids).await[0].state, TransferState::Cancelled);
     assert_eq!(journal(w.home.path()), "");
     no_temp_files(&w.server.fs().paths_under(HOME));
+}
+
+/// A server and an app home with the entry of an upload cut by a crash, and its part file.
+async fn cut_upload(seed: u8) -> (TestServer, tempfile::TempDir, String) {
+    let server = start_server(seed).await;
+    let (app_home, local) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    fs::write(local.path().join("big"), bytes(1, BIG)).unwrap();
+    crash(
+        &server,
+        app_home.path(),
+        Direction::Upload,
+        s(&local.path().join("big")),
+        HOME.into(),
+    )
+    .await;
+    let part = remote_part(&server).unwrap();
+    (server, app_home, part)
+}
+
+#[tokio::test]
+async fn an_entry_that_outlived_its_file_deletes_nothing() {
+    let (server, app_home, part) = cut_upload(161).await;
+    server.fs().remove(&part);
+    // What an editor save or another client writes to meanwhile.
+    let theirs = [home(".big.carapace-part"), home(".big.1.carapace-part")];
+    for path in &theirs {
+        server.fs().data(path, b"theirs".to_vec());
+    }
+    let conns = conns_for(&server);
+    conns.ssh.connect().await.unwrap();
+    let (m, _rx) = queue(&conns, app_home.path());
+    m.clean_local().await;
+    m.clean_remote(conns.remote(CONN).await.unwrap()).await;
+    for path in &theirs {
+        assert_eq!(server.fs().contents(path).unwrap(), b"theirs");
+    }
+    assert_eq!(journal(app_home.path()), "");
+}
+
+#[tokio::test]
+async fn a_claimed_leftover_is_tried_again() {
+    let (server, app_home, part) = cut_upload(162).await;
+    let conns = conns_for(&server);
+    conns.ssh.connect().await.unwrap();
+    let (m, _rx) = queue(&conns, app_home.path());
+    m.clean_local().await;
+    let claim = claim_path(&m, &format!("remote:{part}"));
+    let cleanup = tokio::spawn(m.clean_remote(conns.remote(CONN).await.unwrap()));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(server.fs().get(&part).is_some());
+    drop(claim);
+    timeout(Duration::from_secs(20), cleanup)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(server.fs().get(&part), None);
+    assert_eq!(journal(app_home.path()), "");
+}
+
+#[tokio::test]
+async fn a_leftover_whose_folder_is_away_waits() {
+    let server = start_server(163).await;
+    let (app_home, local) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let root = PathBuf::from(s(local.path()));
+    let (drive, away) = (root.join("drive"), root.join("away"));
+    fs::create_dir(&drive).unwrap();
+    server.fs().data(&home("big"), bytes(1, BIG));
+    crash(
+        &server,
+        app_home.path(),
+        Direction::Download,
+        home("big"),
+        s(&drive),
+    )
+    .await;
+    let part = local_part(&drive).unwrap();
+    let conns = conns_for(&server);
+    // The write under way when the runtime stopped keeps the folder busy on Windows.
+    eventually("the folder to be free", || {
+        fs::rename(&drive, &away).is_ok()
+    })
+    .await;
+    let (m, _rx) = queue(&conns, app_home.path());
+    m.clean_local().await;
+    assert!(journal(app_home.path()).contains("big"));
+    fs::rename(&away, &drive).unwrap();
+    m.clean_local().await;
+    assert!(!part.exists());
+    assert_eq!(journal(app_home.path()), "");
 }

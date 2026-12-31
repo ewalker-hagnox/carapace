@@ -177,7 +177,7 @@ CI runs the checks on Windows, macOS and Linux.
 - All transfers of a host share one SFTP channel, so several large jobs on the same host slow each other down.
 - Deploying a key reads and rewrites `authorized_keys`; a concurrent edit of that file can be lost.
 - On Windows, downloaded files inherit the permissions of their folder.
-- A crash or a lost connection during a transfer leaves a hidden `.carapace-part` file. Carapace removes it at the next start, or for an upload the next time it opens files on the same server (same address, port, user and host key). It leaves the file when it cannot tell that it is its own, for example one from a version before this cleanup or from a second Carapace instance that crashed while the first one was running.
+- A crash or a lost connection during a transfer leaves a hidden `.carapace-part` file. Carapace removes it at the next start, or for an upload the next time it opens files on the same server (same address, port, user and host key). It leaves the file when it cannot tell that it is its own, for example one from a version before this cleanup, or one it could not record because the data folder was not writable.
 - The host dialog cannot reference a secret variable that does not exist yet; create it in the variables editor first.
 - RSA key signing relies on a crate with a known advisory (RUSTSEC-2023-0071) that has no upstream fix. Prefer Ed25519.
 - Windows, macOS and Linux are supported. Scripted end-to-end checks have been run on Windows only.

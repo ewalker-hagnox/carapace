@@ -6,8 +6,9 @@
 //! record only means that a file is not cleaned up. That keeps a job with thousands of small files
 //! at three short appends per file, and the log is emptied when nothing is left in it.
 //!
-//! One instance of the app owns the file, through a lock on a sibling. Another instance keeps its
-//! journal in memory: it still cleans up after its own lost connections, not after its crash.
+//! One process writes the file, through a lock on a sibling. A process that cannot take the lock
+//! (another one is still closing, the file system has no locks) keeps its journal in memory: it
+//! still cleans up after its own lost connections, not after its crash.
 
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions, TryLockError};
@@ -40,6 +41,11 @@ const RETRY: Duration = Duration::from_secs(5);
 /// Identity of a local file: volume, file index (device and inode on Unix) and creation time,
 /// as a freed inode can go to the next file created.
 pub type LocalId = [u64; 3];
+
+/// Volume part of a local identity.
+pub fn volume(id: LocalId) -> u64 {
+    id[0]
+}
 
 pub fn local_id(file: &File) -> Option<LocalId> {
     let (volume, index) = fsutil::file_id(file).ok()?.parts();
@@ -129,6 +135,8 @@ struct Inner {
     lock: Option<File>,
     file: Option<File>,
     len: u64,
+    /// The file holds records of finished entries.
+    stale: bool,
     compact_at: u64,
     loaded: bool,
     tried: Option<Instant>,
@@ -143,8 +151,8 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// Whether `path` is one a transfer could have written: absolute, normalized, with the name of a
-/// temporary file.
+/// Whether `path` is one a transfer could have written: absolute, normalized, with the random name
+/// of a temporary file. That name is all that identifies a remote file.
 fn valid(server: Option<&str>, path: &str) -> bool {
     match server {
         None => {
@@ -212,7 +220,8 @@ fn take_lock(home: &Path) -> io::Result<Option<File>> {
         Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
         Err(e) => return Err(e),
     }
-    let file = fsutil::open_regular(&path, false)?;
+    // For writing: an exclusive lock needs it on NFS.
+    let file = fsutil::open_regular_rw(&path)?;
     match file.try_lock() {
         Ok(()) => Ok(Some(file)),
         Err(TryLockError::WouldBlock) => Ok(None),
@@ -307,6 +316,7 @@ impl Inner {
             Ok((file, len)) => {
                 self.file = Some(file);
                 self.len = len;
+                self.stale = false;
                 self.compact_at = COMPACT.max(len.saturating_mul(2));
             }
             Err(e) => self.warn("cannot be written", &e),
@@ -323,6 +333,7 @@ impl Inner {
             return self.warn("cannot be written", &e);
         }
         self.len += data.len() as u64;
+        self.stale |= records.iter().any(|r| matches!(r, Record::Done { .. }));
         if self.len > self.compact_at {
             if self.entries.is_empty() {
                 self.empty();
@@ -336,7 +347,10 @@ impl Inner {
     fn empty(&mut self) {
         let Some(file) = &mut self.file else { return };
         match file.set_len(0).and_then(|()| file.rewind()) {
-            Ok(()) => self.len = 0,
+            Ok(()) => {
+                self.len = 0;
+                self.stale = false;
+            }
             Err(e) => {
                 self.file = None;
                 self.warn("cannot be written", &e);
@@ -448,11 +462,16 @@ impl Journal {
             .collect()
     }
 
-    /// Empties the file once nothing is left in it.
-    pub fn settle(&self) {
+    /// Drops the finished entries from the file, whose paths are nobody's business any more. While
+    /// others remain that takes a synced write, done only when `idle`: no file is being written.
+    pub fn settle(&self, idle: bool) {
         let mut inner = self.lock();
-        if inner.entries.is_empty() && inner.len > 0 {
-            inner.empty();
+        if inner.entries.is_empty() {
+            if inner.len > 0 {
+                inner.empty();
+            }
+        } else if idle && inner.stale && inner.file.is_some() {
+            inner.rewrite();
         }
     }
 }
@@ -462,7 +481,7 @@ mod tests {
     use super::*;
 
     fn part(dir: &Path, name: &str) -> String {
-        dir.join(format!(".{name}.carapace-part"))
+        dir.join(format!(".{name}.0123abcd.carapace-part"))
             .to_string_lossy()
             .into_owned()
     }
@@ -487,7 +506,9 @@ mod tests {
         journal.done(id);
         // Recorded, never created.
         journal.begin(None, &pending).unwrap();
-        let id = journal.begin(Some("srv"), "/up/.f.carapace-part").unwrap();
+        let id = journal
+            .begin(Some("srv"), "/up/.f.0123abcd.carapace-part")
+            .unwrap();
         journal.made(id, None);
         drop(journal);
 
@@ -505,7 +526,7 @@ mod tests {
 
         journal.done(found[0].id);
         journal.done(journal.leftovers(Some("srv"))[0].id);
-        journal.settle();
+        journal.settle(true);
         assert_eq!(text(home.path()), "");
     }
 
@@ -514,19 +535,21 @@ mod tests {
         let journal = Journal::new(None);
         for path in [
             "/up/f",
-            "/up/.f.carapace-old",
-            "up/.f.carapace-part",
-            "/up/../.f.carapace-part",
-            "/up/.f.carapace-part/",
+            "/up/.f.0123abcd.carapace-old",
+            "/up/.f.carapace-part",
+            "/up/.f.1.carapace-part",
+            "up/.f.0123abcd.carapace-part",
+            "/up/../.f.0123abcd.carapace-part",
+            "/up/.f.0123abcd.carapace-part/",
         ] {
             assert_eq!(journal.begin(Some("srv"), path), None, "{path}");
         }
-        let long = format!("/{}/.f.carapace-part", "d".repeat(4096));
+        let long = format!("/{}/.f.0123abcd.carapace-part", "d".repeat(4096));
         assert_eq!(journal.begin(Some("srv"), &long), None);
         for path in [
-            r"\\server\share\.f.carapace-part",
-            "//server/share/.f.carapace-part",
-            ".f.carapace-part",
+            r"\\server\share\.f.0123abcd.carapace-part",
+            "//server/share/.f.0123abcd.carapace-part",
+            ".f.0123abcd.carapace-part",
         ] {
             assert_eq!(journal.begin(None, path), None, "{path}");
         }
@@ -538,7 +561,7 @@ mod tests {
         let path = home.path().join(FILE);
         let created = now();
         let good = concat!(
-            r#"{"op":"begin","id":7,"server":"srv","path":"/up/.f.carapace-part","created":CREATED}"#,
+            r#"{"op":"begin","id":7,"server":"srv","path":"/up/.f.0123abcd.carapace-part","created":CREATED}"#,
             "\n",
             r#"{"op":"made","id":7}"#,
             "\n",
@@ -554,7 +577,7 @@ mod tests {
         assert!(journal.open());
         let found = journal.leftovers(Some("srv"));
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].path, "/up/.f.carapace-part");
+        assert_eq!(found[0].path, "/up/.f.0123abcd.carapace-part");
         assert!(!text(home.path()).contains("passwd"));
         drop(journal);
 
@@ -571,8 +594,12 @@ mod tests {
         let journal = Journal::new(Some(home.path()));
         assert!(journal.open());
         assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
-        assert!(journal.begin(Some("srv"), "/up/.g.carapace-part").is_some());
-        assert!(text(home.path()).contains(".g.carapace-part"));
+        assert!(
+            journal
+                .begin(Some("srv"), "/up/.g.0123abcd.carapace-part")
+                .is_some()
+        );
+        assert!(text(home.path()).contains(".g."));
     }
 
     #[test]
@@ -582,7 +609,9 @@ mod tests {
         std::fs::write(home.path().join(FILE).join("x"), b"x").unwrap();
         let journal = Journal::new(Some(home.path()));
         assert!(journal.open());
-        let id = journal.begin(Some("srv"), "/up/.f.carapace-part").unwrap();
+        let id = journal
+            .begin(Some("srv"), "/up/.f.0123abcd.carapace-part")
+            .unwrap();
         journal.made(id, None);
         assert_eq!(journal.leftovers(Some("srv")).len(), 1);
     }
@@ -592,13 +621,17 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let first = Journal::new(Some(home.path()));
         assert!(first.open());
-        let id = first.begin(Some("srv"), "/up/.f.carapace-part").unwrap();
+        let id = first
+            .begin(Some("srv"), "/up/.f.0123abcd.carapace-part")
+            .unwrap();
         first.made(id, None);
 
         let second = Journal::new(Some(home.path()));
         assert!(!second.open());
         assert_eq!(second.leftovers(Some("srv")), []);
-        let id = second.begin(Some("srv"), "/up/.g.carapace-part").unwrap();
+        let id = second
+            .begin(Some("srv"), "/up/.g.0123abcd.carapace-part")
+            .unwrap();
         second.made(id, None);
         assert_eq!(second.leftovers(Some("srv")).len(), 1);
         assert!(!text(home.path()).contains(".g."));
@@ -615,14 +648,16 @@ mod tests {
         let journal = Journal::new(None);
         for n in 0..MAX_ENTRIES + 10 {
             let id = journal
-                .begin(Some("srv"), &format!("/up/.{n}.carapace-part"))
+                .begin(Some("srv"), &format!("/up/.{n}.0123abcd.carapace-part"))
                 .unwrap();
             journal.made(id, None);
         }
         let found = journal.leftovers(Some("srv"));
         assert_eq!(found.len(), MAX_ENTRIES);
-        assert_eq!(found[0].path, "/up/.10.carapace-part");
-        let id = journal.begin(Some("srv"), "/up/.10.carapace-part").unwrap();
+        assert_eq!(found[0].path, "/up/.10.0123abcd.carapace-part");
+        let id = journal
+            .begin(Some("srv"), "/up/.10.0123abcd.carapace-part")
+            .unwrap();
         journal.made(id, None);
         let found = journal.leftovers(Some("srv"));
         assert_eq!(found.len(), MAX_ENTRIES);
@@ -633,7 +668,9 @@ mod tests {
     fn a_long_job_keeps_the_file_short() {
         let home = tempfile::tempdir().unwrap();
         let journal = Journal::new(Some(home.path()));
-        let kept = journal.begin(Some("srv"), "/up/.k.carapace-part").unwrap();
+        let kept = journal
+            .begin(Some("srv"), "/up/.k.0123abcd.carapace-part")
+            .unwrap();
         journal.made(kept, None);
         let path = part(home.path(), &"n".repeat(150));
         for _ in 0..5000 {
@@ -647,6 +684,25 @@ mod tests {
         let journal = Journal::new(Some(home.path()));
         assert!(journal.open());
         assert_eq!(journal.leftovers(Some("srv")).len(), 1);
+    }
+
+    #[test]
+    fn finished_paths_go_while_a_leftover_stays() {
+        let home = tempfile::tempdir().unwrap();
+        let journal = Journal::new(Some(home.path()));
+        let left = journal.begin(Some("srv"), "/up/.f.0123abcd.carapace-part");
+        journal.made(left.unwrap(), None);
+        let path = part(home.path(), "secret");
+        let id = journal.begin(None, &path).unwrap();
+        journal.made(id, Some([1, 2, 3]));
+        journal.done(id);
+        journal.settle(false);
+        assert!(text(home.path()).contains("secret"));
+        journal.settle(true);
+        let kept = text(home.path());
+        assert!(!kept.contains("secret") && kept.contains(".f."), "{kept}");
+        let id = journal.begin(Some("srv"), "/up/.g.0123abcd.carapace-part");
+        assert!(id.is_some() && text(home.path()).starts_with(&kept));
     }
 
     #[test]

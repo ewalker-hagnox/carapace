@@ -63,7 +63,7 @@ pub(super) struct Claim<'a> {
 
 impl Drop for Claim<'_> {
     fn drop(&mut self) {
-        lock(self.inner).temps.remove(&self.key);
+        lock(self.inner).claims.remove(&self.key);
     }
 }
 
@@ -72,16 +72,23 @@ impl Inner {
     pub(super) fn claim(&self, key: String) -> Option<Claim<'_>> {
         claim(&mut lock(self), &key, CLEANUP_OWNER).then(|| Claim { inner: self, key })
     }
+
+    /// Empties the journal of what finished, unless a job is still writing: the last one does.
+    pub(super) async fn settle(&self) {
+        let idle = lock(self).claims.is_empty();
+        let journal = self.journal.clone();
+        let _ = tokio::task::spawn_blocking(move || journal.settle(idle)).await;
+    }
 }
 
 /// Owner of the names the cleanup claims; job ids are UUIDs.
 const CLEANUP_OWNER: &str = "cleanup";
 
 fn claim(st: &mut State, key: &str, owner: &str) -> bool {
-    if st.temps.contains_key(key) {
+    if st.claims.contains_key(key) {
         return false;
     }
-    st.temps.insert(key.to_owned(), owner.to_owned());
+    st.claims.insert(key.to_owned(), owner.to_owned());
     true
 }
 
@@ -93,8 +100,8 @@ struct State {
     queued: VecDeque<String>,
     /// Jobs coming back from a conflict decision; served before new ones.
     resuming: VecDeque<String>,
-    /// Temporary files being written, with the job writing each, so two jobs never share one.
-    temps: HashMap<String, String>,
+    /// Temporary files and destinations being written, with the job writing each.
+    claims: HashMap<String, String>,
 }
 
 struct Job {
@@ -264,8 +271,8 @@ impl Ctl {
         }
     }
 
-    /// Claims a temporary file name; `false` if another job writes it.
-    pub fn claim_temp(&self, key: &str) -> bool {
+    /// Claims a path; `false` if it is claimed already.
+    pub fn claim(&self, key: &str) -> bool {
         claim(&mut lock(&self.inner), key, &self.id)
     }
 
@@ -273,12 +280,8 @@ impl Ctl {
         &self.inner.journal
     }
 
-    pub fn release_temp(&self, key: &str) {
-        lock(&self.inner).temps.remove(key);
-    }
-
-    pub fn temp_claimed(&self, key: &str) -> bool {
-        lock(&self.inner).temps.contains_key(key)
+    pub fn unclaim(&self, key: &str) {
+        lock(&self.inner).claims.remove(key);
     }
 
     /// Pauses the job until the user decides, giving its slot to the queue meanwhile.
@@ -644,13 +647,12 @@ async fn run_job(ctl: Ctl, spec: Spec, go: oneshot::Receiver<()>) {
             ),
         }))
     });
-    let journal = inner.journal.clone();
-    let _ = tokio::task::spawn_blocking(move || journal.settle()).await;
+    lock(&inner).claims.retain(|_, owner| *owner != id);
+    inner.settle().await;
     let mut st = lock(&inner);
     st.release(&id);
     st.queued.retain(|i| *i != id);
     st.resuming.retain(|i| *i != id);
-    st.temps.retain(|_, owner| *owner != id);
     let mut finished = None;
     if let Some(job) = st.job(&id) {
         job.go = None;
@@ -678,4 +680,10 @@ async fn run_job(ctl: Ctl, spec: Spec, go: oneshot::Receiver<()>) {
 #[cfg(test)]
 pub(super) fn running_count(m: &TransferManager) -> usize {
     lock(&m.inner).running
+}
+
+/// Claims a path as a running job does.
+#[cfg(test)]
+pub(super) fn claim_path<'a>(m: &'a TransferManager, key: &str) -> Claim<'a> {
+    m.inner.claim(key.to_owned()).expect("the path is free")
 }

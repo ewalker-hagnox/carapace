@@ -208,6 +208,18 @@ fn no_temp_files(paths: &[String]) {
     );
 }
 
+/// The temporary file being written for `name`, if there is one.
+fn part_file(paths: &[String], name: &str) -> Option<String> {
+    let prefix = format!(".{name}.");
+    let mut found = paths.iter().filter(|p| {
+        let file = p.rsplit(['/', '\\']).next().unwrap();
+        file.starts_with(&prefix) && super::names::is_part(file)
+    });
+    let part = found.next().cloned();
+    assert_eq!(found.next(), None);
+    part
+}
+
 fn local_tree(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
@@ -504,8 +516,9 @@ async fn cancel_removes_the_temp_file_and_keeps_finished_files() {
             .is_some_and(|v| v.done_files == 1 && v.done_bytes > 4)
     })
     .await;
+    let part = part_file(&w.server.fs().paths_under(HOME), "b-big").unwrap();
     assert_eq!(
-        w.server.fs().mode(&home("tree/.b-big.carapace-part")),
+        w.server.fs().mode(&part),
         Some(0o600),
         "the part file is owner-only while it is written"
     );
@@ -1080,6 +1093,111 @@ async fn overwrite_without_posix_rename_keeps_no_backup() {
 }
 
 #[tokio::test]
+async fn jobs_writing_to_one_destination_do_not_mix() {
+    let mut w = world(158).await;
+    let fs_ = w.server.fs().clone();
+    let (one, two) = (bytes(1, 512 * 1024), bytes(2, 512 * 1024));
+    for (dir, data) in [("x", &one), ("y", &two)] {
+        fs::create_dir(w.lp(dir)).unwrap();
+        fs::write(w.lp(&format!("{dir}/a.txt")), data).unwrap();
+    }
+    let sources = [w.lp("x/a.txt"), w.lp("y/a.txt")];
+    fs_.set_delay(3);
+    let v = w
+        .run(Direction::Upload, &sources, HOME, ConflictPolicy::Overwrite)
+        .await;
+    v.iter().for_each(assert_done);
+    let kept = fs_.contents(&home("a.txt")).unwrap();
+    assert!(kept == one || kept == two);
+
+    // Both look for a free name while the other one writes to it.
+    let v = w
+        .run(Direction::Upload, &sources, HOME, ConflictPolicy::Rename)
+        .await;
+    v.iter().for_each(assert_done);
+    let mut names: Vec<_> = v.iter().map(|v| v.dest_name.clone()).collect();
+    names.sort();
+    assert_eq!(names, ["a (1).txt", "a (2).txt"]);
+    for v in &v {
+        let data = fs_.contents(&home(&v.dest_name)).unwrap();
+        assert!(
+            data == if v.source == s(Path::new(&sources[0])) {
+                &one[..]
+            } else {
+                &two[..]
+            }
+        );
+    }
+    assert_eq!(fs_.contents(&home("a.txt")).unwrap(), kept);
+    no_temp_files(&fs_.paths_under(HOME));
+}
+
+#[tokio::test]
+async fn a_cancel_after_the_last_write_never_places_the_file() {
+    let mut w = world(159).await;
+    fs::write(w.lp("a.txt"), b"new").unwrap();
+    w.server.fs().data(&home("a.txt"), b"old".to_vec());
+    let remote = w.conns.remote(CONN).await.unwrap();
+    let handle = remote.open_read(&home("a.txt")).await.unwrap();
+    w.server.fs().set_delay(1000);
+    let ids = w
+        .enqueue(
+            Direction::Upload,
+            &[w.lp("a.txt")],
+            HOME,
+            ConflictPolicy::Overwrite,
+        )
+        .await
+        .unwrap();
+    let fs_ = w.server.fs().clone();
+    let written = |data: &[u8]| {
+        part_file(&fs_.paths_under(HOME), "a.txt")
+            .is_some_and(|p| fs_.contents(&p).is_some_and(|c| c == data))
+    };
+    leftovers::eventually("the part file", || written(b"")).await;
+    // The server answers in order: this read holds what follows the write, already sent.
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let path = home("a.txt");
+    let read = tokio::spawn(async move { remote.read_at(&handle, 0, 3, &path).await });
+    leftovers::eventually("the write", || written(b"new")).await;
+    // Past the reply to the write, which a cancel interrupts anyway.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    w.m.cancel(&ids[0]).unwrap();
+    assert_eq!(w.finish(&ids).await[0].state, TransferState::Cancelled);
+    assert_eq!(fs_.contents(&home("a.txt")).unwrap(), b"old");
+    no_temp_files(&fs_.paths_under(HOME));
+    assert_eq!(read.await.unwrap().unwrap().unwrap(), b"old");
+}
+
+#[tokio::test]
+async fn a_long_name_goes_through_a_shorter_temp() {
+    let mut w = world(160).await;
+    let name = format!("{}.txt", "n".repeat(200));
+    let long = format!("{}.txt", "n".repeat(251));
+    w.server.fs().data(&home(&long), b"x".to_vec());
+    let v = w
+        .run(
+            Direction::Download,
+            &[home(&long)],
+            &w.lp(""),
+            ConflictPolicy::Ask,
+        )
+        .await;
+    assert_done(&v[0]);
+    fs::write(w.lp(&name), b"y").unwrap();
+    let v = w
+        .run(
+            Direction::Upload,
+            &[w.lp(&name), w.lp(&long)],
+            HOME,
+            ConflictPolicy::Overwrite,
+        )
+        .await;
+    v.iter().for_each(assert_done);
+    assert_eq!(w.server.fs().contents(&home(&name)).unwrap(), b"y");
+}
+
+#[tokio::test]
 async fn a_temp_name_in_use_is_left_alone() {
     let mut w = world(136).await;
     let fs_ = w.server.fs().clone();
@@ -1099,7 +1217,7 @@ async fn a_temp_name_in_use_is_left_alone() {
         fs_.contents(&home(".a.txt.carapace-part")).unwrap(),
         b"other writer"
     );
-    assert_eq!(fs_.get(&home(".a.txt.1.carapace-part")), None);
+    assert_eq!(part_file(&fs_.paths_under(HOME), "a.txt"), None);
 
     // Locally too, and a failed job never removes a temp it did not create.
     fs::create_dir(w.lp("dl")).unwrap();
