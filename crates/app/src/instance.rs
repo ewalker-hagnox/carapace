@@ -262,7 +262,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn the_message_names_the_data_folder(cx: &mut TestAppContext) {
-        cx.update(|cx| gpui_kit::init(cx));
+        cx.update(gpui_kit::init);
         let shown = message("/home/me/.carapace");
         assert!(shown.starts_with("Carapace is already open\n\n"), "{shown}");
         assert!(shown.contains("data in /home/me/.carapace."), "{shown}");
