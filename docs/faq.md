@@ -41,7 +41,7 @@ The host uses `${name}` references that are not defined for its scope. A host at
 
 The server may want something else than the method set for the host. Carapace supports password, public key and SSH agent authentication, and answers the server's own questions (keyboard-interactive) after or instead of them. When the server allows neither the host's method nor questions, check `PasswordAuthentication`, `PubkeyAuthentication` and `KbdInteractiveAuthentication` in its `sshd_config`.
 
-If a saved password was refused, Carapace deletes it and asks again on the next connection.
+If a saved password was refused, Carapace deletes it and asks again on the next connection. If the server gave no clear answer, for example because the connection was lost during the sign-in, Carapace keeps the saved password but asks for it until a connection succeeds. See [Security](security.md#questions-of-the-server).
 
 ### The server asks for a code
 

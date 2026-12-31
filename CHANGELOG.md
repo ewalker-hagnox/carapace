@@ -1,20 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-31)
 
 ### Features
 
-- **Import SSH config…** creates hosts from `~/.ssh/config` (with the system's `ssh_config`, as `ssh` does) or from another OpenSSH client config, with their jump hosts (`ProxyJump`) and local port forwards (`LocalForward`). A preview lists each host with what differs from `ssh`; a host that Carapace would reach another way, for example one with `ProxyCommand`, is listed with the reason and not imported. No file is read before you ask for it, no command of the file is run, and key files are not opened. It is in the **Import** menu, in a project's menu and in a collection's menu. See [Getting started](docs/getting-started.md#import-hosts-from-an-ssh-config).
-- Keyboard-interactive authentication: Carapace shows the questions of servers that ask for a one-time code or use PAM, alone or after the host's password or key. It also works through jump hosts and with **Test connection**.
+- **Import SSH config…** creates hosts from `~/.ssh/config`, read with the system's `ssh_config` as `ssh` does, or from another OpenSSH client config, with their jump hosts (`ProxyJump`) and local port forwards (`LocalForward`). A preview comes first and lists what differs from `ssh`. A host that Carapace would reach another way, for example one with `ProxyCommand`, is listed with the reason and not imported. No command of the file is run, and key files are not opened. It is in the **Import** menu and in the menus of projects and collections. See [Getting started](docs/getting-started.md#import-hosts-from-an-ssh-config).
+- Keyboard-interactive authentication: Carapace shows the questions of servers that ask for a one-time code or use PAM, alone or after the host's password or key. A question that asks only for the password is answered with the host's password. It also works through jump hosts and with **Test connection**. See [Getting started](docs/getting-started.md#questions-of-the-server).
 
 ### Fixes
 
 - Password prompt: **Cancel** also works while the server checks the password, and Enter on **Cancel** cancels. Before, it sent the password.
+- A saved password that got no clear answer, for example because the connection was lost during the sign-in, is not sent again on its own: Carapace says so and asks for the password. Before, a wrong one could be sent at each connect and lock the account.
 - The dialogs of a connection wait for their turn: they no longer open over another dialog or while you type somewhere else.
 - Editor: when the environment of an open file is deleted, the bar gives the environment's name. Before, it showed its internal id.
 - Editor: when a jump host ends, the bar names it and the dot of the tab shows the connection as lost. Before, the file only read "Disconnected".
 - Transfers: the hidden `.carapace-part` file left by a crash is removed at the next start, and one left on a server by a crash or a lost connection is removed the next time its files are opened. Only a file that Carapace recorded as its own is deleted; the files left by earlier versions stay.
-- Only one Carapace runs on a data folder. A second start says that Carapace is already open, and starts by itself if the first one was only closing; before, two could run and overwrite each other's `data.json` and `settings.toml`. Quitting now stops an update download and waits at most a few seconds for other work still running. Another `CARAPACE_HOME` is another instance. See [the FAQ](docs/faq.md#carapace-is-already-open).
+- Only one Carapace runs on a data folder. A second start says that Carapace is already open, and starts by itself if the first one was only closing. Before, two could run and overwrite each other's `data.json` and `settings.toml`. Each `CARAPACE_HOME` folder can have its own Carapace. See [the FAQ](docs/faq.md#carapace-is-already-open).
+- Quitting stops an update download and waits a few seconds at most for other work still running. Before, Carapace could keep running without a window.
 
 ## 0.6.0 (2026-12-31)
 
