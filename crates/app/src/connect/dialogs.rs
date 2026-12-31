@@ -1,4 +1,5 @@
-//! The prompts of a connect: unknown host key, changed host key, password or passphrase.
+//! The prompts of a connect: unknown host key, changed host key, password or passphrase, and
+//! the questions of the server (keyboard-interactive).
 //! Each opens a modal dialog and answers once through a channel. Closing a dialog any other
 //! way than its explicit action (Escape, Enter, the close button, the backdrop, the window
 //! going away) is the safe answer: reject, keep the stored key, no secret.
@@ -6,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use carapace_core::ssh::Credential;
+use carapace_core::ssh::{Credential, InteractiveAnswers, InteractivePrompt, InteractiveReason};
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use gpui_kit::component::alert::Alert;
@@ -20,13 +21,13 @@ use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div,
+    AnyElement, AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, Focusable as _,
+    FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window, div,
 };
 use secrecy::SecretString;
 
-use super::prompts::{HopContext, SecretKind, SecretPrompt};
+use super::prompts::{HopContext, SecretKind, SecretPrompt, interactive_refusal};
 use crate::i18n::{t, tf};
 
 /// An open prompt: the answer once given. Its dialog closes when `close` is dropped.
@@ -148,6 +149,7 @@ fn fingerprint(id: &'static str, value: &str, cx: &App) -> AnyElement {
 fn hop_line(id: &'static str, hop: &HopContext, cx: &App) -> impl IntoElement {
     div()
         .id(id)
+        .test_support()
         .role(gpui_kit::Role::Label)
         .aria_value(hop.line())
         .text_sm()
@@ -514,6 +516,164 @@ pub fn ask_test_secret(
         window,
         cx,
     );
+    Pending {
+        close: CloseOnDrop::new(dialog, window, cx),
+        answer: rx,
+    }
+}
+
+/// One round of questions of a server. `subject` is the host asked for (`user@host:port`); the
+/// name, the instructions and the prompts are the server's own text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractiveQuestion {
+    pub subject: String,
+    pub reason: Option<InteractiveReason>,
+    pub name: String,
+    pub instructions: String,
+    pub prompts: Vec<InteractivePrompt>,
+}
+
+/// The questions of the server, in a connect or a test: one answer per prompt, or `None` when
+/// the dialog is closed. An answer can be empty, the server decides. The dialog closes on
+/// submit; what comes next, such as a refusal, opens another one.
+pub fn ask_interactive(
+    question: InteractiveQuestion,
+    hop: Option<&HopContext>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Pending<InteractiveAnswers> {
+    let (answer, rx) = answer_channel();
+    let hop = hop.cloned();
+    let inputs: Rc<Vec<Entity<InputState>>> = Rc::new(
+        question
+            .prompts
+            .iter()
+            .map(|p| cx.new(|cx| InputState::new(window, cx).masked(!p.echo)))
+            .collect(),
+    );
+    let submit = {
+        let (inputs, answer) = (inputs.clone(), answer.clone());
+        Rc::new(move |window: &mut Window, cx: &mut App| {
+            let answers = inputs
+                .iter()
+                .map(|input| {
+                    let answer = SecretString::from(input.read(cx).value().to_string());
+                    input.update(cx, |input, cx| input.set_value("", window, cx));
+                    answer
+                })
+                .collect();
+            settle(&answer, Some(answers));
+        })
+    };
+    let first = Cell::new(true);
+    let dialog = window.open_dialog(cx, move |dialog, window, cx| {
+        if first.replace(false)
+            && let Some(input) = inputs.first()
+        {
+            input.update(cx, |input, cx| input.focus(window, cx));
+        }
+        let click = submit.clone();
+        let ok = submit.clone();
+        let fields = inputs.clone();
+        let cancel = answer.clone();
+        let closed = answer.clone();
+        let muted = cx.theme().muted_foreground;
+        let more = question.reason == Some(InteractiveReason::MoreNeeded);
+        dialog
+            .title(t("credentialDialog.interactive.title", "Server questions"))
+            .child(
+                v_flex()
+                    .gap_3()
+                    .children(hop.as_ref().map(|h| hop_line("interactive-hop", h, cx)))
+                    .child(mono(question.subject.clone(), cx))
+                    .children(
+                        question
+                            .reason
+                            .and_then(interactive_refusal)
+                            .map(|message| {
+                                div()
+                                    .id("interactive-refusal")
+                                    .test_support()
+                                    .child(Alert::error("interactive-refusal-alert", message))
+                            }),
+                    )
+                    .child(div().text_sm().text_color(muted).child(if more {
+                        t(
+                            "credentialDialog.interactive.more",
+                            "The first step was accepted. The server now asks:",
+                        )
+                    } else {
+                        t("credentialDialog.interactive.asks", "The server asks:")
+                    }))
+                    .children((!question.name.is_empty()).then(|| {
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(SharedString::from(question.name.clone()))
+                    }))
+                    .children((!question.instructions.is_empty()).then(|| {
+                        div()
+                            .text_sm()
+                            .child(SharedString::from(question.instructions.clone()))
+                    }))
+                    .children(question.prompts.iter().zip(inputs.iter()).enumerate().map(
+                        |(i, (prompt, input))| {
+                            let label = if prompt.text.is_empty() {
+                                t("credentialDialog.interactive.answer", "Answer")
+                            } else {
+                                prompt.text.clone().into()
+                            };
+                            let field = Input::new(input)
+                                .id(SharedString::from(format!("interactive-answer-{i}")))
+                                .aria_label(label.clone());
+                            v_flex().gap_1().child(div().text_sm().child(label)).child(
+                                if prompt.echo {
+                                    field
+                                } else {
+                                    field.mask_toggle()
+                                },
+                            )
+                        },
+                    ))
+                    .child(div().text_sm().text_color(muted).child(t(
+                        "credentialDialog.interactive.note",
+                        "Your answers go to this server only. They are not saved.",
+                    ))),
+            )
+            .footer(
+                DialogFooter::new()
+                    .child(dismiss(
+                        "interactive-cancel",
+                        t("common.cancel", "Cancel"),
+                        &answer,
+                    ))
+                    .child(
+                        Button::new("interactive-submit")
+                            .primary()
+                            .label(t("credentialDialog.interactive.continue", "Continue"))
+                            .on_click(move |_, window, cx| {
+                                click(window, cx);
+                                window.close_dialog(cx);
+                            }),
+                    ),
+            )
+            // Enter goes to the next field, and submits from the last one.
+            .on_ok(move |_, window, cx| {
+                let at = fields
+                    .iter()
+                    .position(|f| f.read(cx).focus_handle(cx).is_focused(window));
+                if let Some(next) = at.and_then(|i| fields.get(i + 1)) {
+                    next.update(cx, |input, cx| input.focus(window, cx));
+                    return false;
+                }
+                ok(window, cx);
+                true
+            })
+            .on_cancel(move |_, _, _| {
+                settle(&cancel, None);
+                true
+            })
+            .on_close(move |_, _, _| settle(&closed, None))
+    });
     Pending {
         close: CloseOnDrop::new(dialog, window, cx),
         answer: rx,

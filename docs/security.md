@@ -20,9 +20,19 @@ Three kinds of entries are stored:
 
 A secret is never written to `data.json` or `settings.toml`, to logs or to error messages, The interface only learns whether a value is set. It reads a secret variable's value only when you press the eye next to it, and clears it from the field when you hide it again unchanged. Error messages may name a variable, never its value.
 
-Secrets are removed from the keychain when you delete the host, project, variable or key they belong to, when you use **Forget saved password** / **Forget passphrase**, and when a host moves to another scope. A saved secret the server refuses is deleted. A password typed for **Test connection** is never stored.
+Secrets are removed from the keychain when you delete the host, project, variable or key they belong to, when you use **Forget saved password** / **Forget passphrase**, and when a host moves to another scope. A saved secret the server refuses is deleted, except when it was the answer to a question of the server, which may have been about something else. A password typed for **Test connection** is never stored.
 
 Plain variables cannot be used in password or passphrase fields, and secret variables cannot be used in hostname, port, username or key path fields, which are displayed and logged.
+
+## Questions of the server
+
+With keyboard-interactive authentication, the server writes the questions. They are asked only after the host key is verified, and the dialog names the host asking.
+
+- The text of the server is shown as plain text, without control or text direction characters, and long texts are cut. A server that asks more than 8 questions at once, or more than 20 times, is refused.
+- Your answers are sent to that server only. They are not logged or saved, and the fields are cleared when you submit.
+- The host's password answers a question on its own only if the host is set to password authentication, the server has not already accepted or refused it, and the question is a single one whose answer must stay hidden. It does so once per connection.
+
+The server can ask anything in this dialog. Do not type the password of another service in it.
 
 ## Host key verification
 

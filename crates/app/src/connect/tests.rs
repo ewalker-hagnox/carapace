@@ -12,6 +12,8 @@ use super::dialogs::{self, ChangedKey, HostKeyQuestion, Pending, SecretAsk};
 use super::prompts::{SecretKind, SecretPrompt};
 use super::route::Kind;
 
+mod interactive;
+
 struct Blank;
 
 impl Render for Blank {

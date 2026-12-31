@@ -39,13 +39,19 @@ The host uses `${name}` references that are not defined for its scope. A host at
 
 ### Authentication fails although the password is right
 
-Carapace supports password, public key and SSH agent authentication. Servers that only allow keyboard-interactive authentication (some two-factor setups) are not supported yet. Check the server's `sshd_config` for `PasswordAuthentication yes`.
+The server may want something else than the method set for the host. Carapace supports password, public key and SSH agent authentication, and answers the server's own questions (keyboard-interactive) after or instead of them. When the server allows neither the host's method nor questions, check `PasswordAuthentication`, `PubkeyAuthentication` and `KbdInteractiveAuthentication` in its `sshd_config`.
 
 If a saved password was refused, Carapace deletes it and asks again on the next connection.
 
+### The server asks for a code
+
+Servers with two-factor authentication ask their own questions, in the **Server questions** dialog. See [Getting started](getting-started.md#questions-of-the-server).
+
+"The server accepted the first step, then asked for a method this host is not set up for" means that the server wants, for example, a key and then a password. A host has one method, so this is not supported, unless the server asks for the password as a question.
+
 ### "the server allows no more sessions on this connection"
 
-The server refused another terminal or file explorer on the host's connection (OpenSSH `MaxSessions`). Carapace opens an extra connection in that case, but only with credentials it can reuse without asking: a saved password or passphrase, a secret variable, an unencrypted key or the SSH agent. Save the password when you connect, close another tab of the host, or raise `MaxSessions` in the server's `sshd_config`. See [Terminal](terminal.md).
+The server refused another terminal or file explorer on the host's connection (OpenSSH `MaxSessions`). Carapace opens an extra connection in that case, but only with credentials it can reuse without asking: a saved password or passphrase, a secret variable, an unencrypted key or the SSH agent. A server that asks for a code at each connection never gets one. Otherwise, save the password when you connect, close another tab of the host, or raise `MaxSessions` in the server's `sshd_config`. See [Terminal](terminal.md).
 
 ### Finding out why something failed
 

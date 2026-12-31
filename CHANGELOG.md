@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- Keyboard-interactive authentication: Carapace shows the questions of servers that ask for a one-time code or use PAM, alone or after the host's password or key. It also works through jump hosts and with **Test connection**.
+
 ## 0.6.0 (2026-12-31)
 
 ### Features

@@ -11,7 +11,8 @@ use carapace_core::error::CommandError;
 use carapace_core::host_test::{Draft, Test};
 use carapace_core::resolve::{Leg, Place, RouteFailure};
 use carapace_core::ssh::{
-    AuthKind, ConnectEvent, Credential, Emit, HostTestResult, SecretSource, TargetAuth,
+    AuthKind, ConnectEvent, Credential, Emit, HostTestResult, InteractiveAnswers, SecretSource,
+    TargetAuth,
 };
 use futures::channel::{mpsc, oneshot};
 use futures::future::{Either, LocalBoxFuture};
@@ -23,7 +24,9 @@ use crate::backend::BackendExt;
 use crate::connect::prompts::{
     HopContext, SecretKind, SecretPrompt, missing_names, sentence, unresolved,
 };
-use crate::connect::{HostKeyQuestion, ask_test_host_key, ask_test_secret};
+use crate::connect::{
+    HostKeyQuestion, InteractiveQuestion, ask_interactive, ask_test_host_key, ask_test_secret,
+};
 use crate::i18n::{error_text, t, tf};
 use crate::model::AppModel;
 
@@ -352,6 +355,20 @@ pub fn failure_view(
                 ),
             };
         }
+        "interactive_failed" => {
+            return failure(
+                code,
+                t(
+                    "hostTest.failure.interactive.title",
+                    "Authentication not completed",
+                ),
+                tf(
+                    "hostTest.failure.interactive.detail",
+                    "{detail}Check what the server asks for, then test again.",
+                    &[("detail", &detail)],
+                ),
+            );
+        }
         "invalid_passphrase" if is_key => {
             return failure(
                 code,
@@ -620,6 +637,8 @@ async fn step(
     let mut run = pin!(run.fuse());
     let mut answers: FuturesUnordered<LocalBoxFuture<'static, (String, bool)>> =
         FuturesUnordered::new();
+    let mut replies: FuturesUnordered<LocalBoxFuture<'static, (String, InteractiveAnswers)>> =
+        FuturesUnordered::new();
     // Closed with the step: a prompt the core stopped waiting for has nothing to answer.
     let mut open = Vec::new();
     loop {
@@ -627,8 +646,11 @@ async fn step(
             (request_id, accept) = answers.select_next_some() => {
                 let _ = ssh.answer_host_key(&request_id, accept);
             }
-            event = events.select_next_some() => {
-                if let ConnectEvent::HostKeyPrompt { request_id, hostname, port, algorithm, fingerprint, .. } = event {
+            (request_id, reply) = replies.select_next_some() => {
+                let _ = ssh.answer_interactive(&request_id, reply);
+            }
+            event = events.select_next_some() => match event {
+                ConnectEvent::HostKeyPrompt { request_id, hostname, port, algorithm, fingerprint, .. } => {
                     let question = HostKeyQuestion { hostname, port, algorithm, fingerprint };
                     match cx.update(|window, cx| ask_test_host_key(question, hop, window, cx)) {
                         Ok(pending) => {
@@ -643,6 +665,28 @@ async fn step(
                         }
                     }
                 }
+                ConnectEvent::Interactive { request_id, hostname, port, username, reason, name, instructions, prompts } => {
+                    let question = InteractiveQuestion {
+                        subject: format!("{username}@{hostname}:{port}"),
+                        reason,
+                        name,
+                        instructions,
+                        prompts,
+                    };
+                    match cx.update(|window, cx| ask_interactive(question, hop, window, cx)) {
+                        Ok(pending) => {
+                            open.push(pending.close);
+                            replies.push(
+                                async move { (request_id, pending.answer.await.ok().flatten()) }
+                                    .boxed_local(),
+                            );
+                        }
+                        Err(_) => {
+                            let _ = ssh.answer_interactive(&request_id, None);
+                        }
+                    }
+                }
+                _ => {}
             },
             result = run => return result,
         }

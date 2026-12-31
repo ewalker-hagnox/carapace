@@ -1,5 +1,6 @@
 //! Opening a host's SSH connection from the UI: resolves the host, runs the core connect and
-//! answers its prompts (unknown host key, changed host key, missing or refused secret). A host
+//! answers its prompts (unknown host key, changed host key, missing or refused secret, questions
+//! of the server). A host
 //! with jump hosts is reached through them, connected first ([`route`]). One connection per (host, environment), shared by every terminal and files tab of that host.
 //!
 //! Screens call [`connect`], [`disconnect`] and [`status`], and observe [`Connections`].
@@ -17,8 +18,8 @@ use carapace_core::error::CommandError;
 use carapace_core::keychain::check_secret;
 use carapace_core::resolve;
 use carapace_core::ssh::{
-    ConnectEvent, ConnectionInfo, Credential, Emit, Hop, SshError, SshManager, Target,
-    connection_id,
+    ConnectEvent, ConnectionInfo, Credential, Emit, Hop, InteractiveAnswers, SshError, SshManager,
+    Target, connection_id,
 };
 use futures::channel::mpsc;
 use futures::future::LocalBoxFuture;
@@ -38,7 +39,9 @@ use prompts::{HopContext, Next};
 use registry::ConnectFailed;
 use route::{Failure, LegResult};
 
-pub use dialogs::{HostKeyQuestion, ask_test_host_key, ask_test_secret};
+pub use dialogs::{
+    HostKeyQuestion, InteractiveQuestion, ask_interactive, ask_test_host_key, ask_test_secret,
+};
 pub use registry::{ConnState, ConnectionStatus, Connections, init, jump_ended_text};
 pub use route::name_list;
 
@@ -319,7 +322,9 @@ impl Flow {
                 result,
                 changed,
                 target,
-            } = self.attempt(credential.take(), shown.clone(), cx).await?;
+            } = self
+                .attempt(credential.take(), shown.clone(), asking, cx)
+                .await?;
             shown = shown.or(target);
             let err = match result {
                 Ok(info) => return Ok(info),
@@ -398,12 +403,14 @@ impl Flow {
         }
     }
 
-    /// Runs one core connect, answering its host key prompts while it waits. Refused when the
-    /// host is no longer the one `shown`.
+    /// Runs one core connect, answering its host key prompts and the server's questions while it
+    /// waits. Refused when the host is no longer the one `shown`. The credential prompt still
+    /// open in `asking` makes way for the questions.
     async fn attempt(
         &self,
         credential: Option<Credential>,
         shown: Option<Target>,
+        asking: &mut Option<SecretAsk>,
         cx: &mut AsyncWindowContext,
     ) -> Result<Attempt, CommandError> {
         let (tx, mut events) = mpsc::unbounded::<ConnectEvent>();
@@ -453,6 +460,8 @@ impl Flow {
         let mut run = pin!(run.fuse());
         let mut answers: FuturesUnordered<LocalBoxFuture<'static, (String, bool)>> =
             FuturesUnordered::new();
+        let mut replies: FuturesUnordered<LocalBoxFuture<'static, (String, InteractiveAnswers)>> =
+            FuturesUnordered::new();
         // Closed with the attempt: a prompt the core stopped waiting for has nothing to answer.
         let mut open: Vec<CloseOnDrop> = Vec::new();
         let mut changed = None;
@@ -464,6 +473,9 @@ impl Flow {
                     if accept {
                         self.set_state(ConnState::Authenticating, cx);
                     }
+                }
+                (request_id, reply) = replies.select_next_some() => {
+                    let _ = ssh.answer_interactive(&request_id, reply);
                 }
                 event = events.select_next_some() => match event {
                     ConnectEvent::Status { state } => self.set_state(state.into(), cx),
@@ -480,6 +492,33 @@ impl Flow {
                             }
                             Err(_) => {
                                 let _ = ssh.answer_host_key(&request_id, false);
+                            }
+                        }
+                    }
+                    ConnectEvent::Interactive { request_id, hostname, port, username, reason, name, instructions, prompts } => {
+                        let question = InteractiveQuestion {
+                            subject: format!("{username}@{hostname}:{port}"),
+                            reason,
+                            name,
+                            instructions,
+                            prompts,
+                        };
+                        let asked = cx.update(|window, cx| {
+                            if let Some(ask) = asking.take() {
+                                ask.close(window, cx);
+                            }
+                            dialogs::ask_interactive(question, self.hop.as_ref(), window, cx)
+                        });
+                        match asked {
+                            Ok(pending) => {
+                                open.push(pending.close);
+                                replies.push(
+                                    async move { (request_id, pending.answer.await.ok().flatten()) }
+                                        .boxed_local(),
+                                );
+                            }
+                            Err(_) => {
+                                let _ = ssh.answer_interactive(&request_id, None);
                             }
                         }
                     }

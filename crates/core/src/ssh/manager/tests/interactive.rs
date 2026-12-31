@@ -1,0 +1,461 @@
+//! Keyboard-interactive against the test server, alone or after the host's own method.
+
+use russh::MethodKind::{KeyboardInteractive, Password, PublicKey};
+
+use super::super::interactive::{MAX_PROMPTS, MAX_ROUNDS};
+use super::*;
+use crate::ssh::{InteractivePrompt, InteractiveReason};
+
+const CODE: &str = "123456";
+
+fn code_round() -> Round {
+    Round::one("Verification code: ", false, CODE)
+}
+
+fn password_round() -> Round {
+    Round::one("Password: ", false, SERVER_PASSWORD)
+}
+
+fn password_auth(_: &Path) -> TargetAuth {
+    TargetAuth::Password { variable: None }
+}
+
+async fn trusted(seed: u8, auth: impl FnOnce(&Path) -> TargetAuth) -> (TestServer, Env) {
+    let server = start_server(seed).await;
+    let env = env(server.port, Duration::from_secs(10), auth);
+    trust_server(&env, &server);
+    (server, env)
+}
+
+#[derive(Debug, PartialEq)]
+struct Asked {
+    reason: Option<InteractiveReason>,
+    name: String,
+    instructions: String,
+    prompts: Vec<InteractivePrompt>,
+}
+
+/// Connects, giving `replies` to the prompts in order (`None` cancels); returns what was asked.
+async fn connect_answering(
+    env: &Env,
+    credential: Option<Credential>,
+    replies: &[Option<&[&str]>],
+) -> (Result<ConnectionInfo, SshError>, Vec<Asked>) {
+    let (mut task, mut rx) = start_connect_with(env, credential);
+    let mut asked = Vec::new();
+    let result = loop {
+        let event = tokio::select! {
+            biased;
+            Some(event) = rx.recv() => event,
+            result = &mut task => break result.unwrap(),
+            _ = tokio::time::sleep(Duration::from_secs(8)) => panic!("stuck after {asked:?}"),
+        };
+        let ConnectEvent::Interactive {
+            request_id,
+            hostname,
+            port,
+            username,
+            reason,
+            name,
+            instructions,
+            prompts,
+        } = event
+        else {
+            assert!(matches!(event, ConnectEvent::Status { .. }), "{event:?}");
+            continue;
+        };
+        assert_eq!(
+            (hostname.as_str(), port, username.as_str()),
+            ("127.0.0.1", env.target.port, "me")
+        );
+        let reply = replies.get(asked.len()).expect("one prompt too many");
+        let reply = reply.map(|r| r.iter().map(|a| SecretString::from(*a)).collect());
+        asked.push(Asked {
+            reason,
+            name,
+            instructions,
+            prompts,
+        });
+        env.manager.answer_interactive(&request_id, reply).unwrap();
+    };
+    assert_eq!(asked.len(), replies.len(), "a prompt is missing");
+    assert!(env.manager.answers.lock().unwrap().is_empty());
+    (result, asked)
+}
+
+fn reasons(asked: &[Asked]) -> Vec<Option<InteractiveReason>> {
+    asked.iter().map(|a| a.reason).collect()
+}
+
+async fn all_closed(server: &TestServer) {
+    for _ in 0..100 {
+        if server.open_sessions() == 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the connection stayed open");
+}
+
+#[tokio::test]
+async fn the_only_method_takes_the_saved_password_without_a_dialog() {
+    let (server, env) = trusted(120, password_auth).await;
+    server.ask_only(vec![password_round()]);
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    let (result, _) = connect_answering(&env, None, &[]).await;
+    result.unwrap();
+    assert_eq!(server.answers(), [[SERVER_PASSWORD]]);
+    assert!(server.passwords().is_empty(), "the method is not offered");
+}
+
+#[tokio::test]
+async fn a_typed_password_is_stored_once_a_prompt_accepted_it() {
+    let (server, env) = trusted(121, password_auth).await;
+    server.ask_only(vec![password_round(), code_round()]);
+    let typed = credential(SERVER_PASSWORD, true);
+    let (result, asked) = connect_answering(&env, typed, &[Some(&["wrong"]), None]).await;
+    assert_eq!(result.unwrap_err(), SshError::Cancelled);
+    assert_eq!(stored(&env, SecretKind::Password), None);
+    // The password was in an attempt that failed: it is not given again.
+    assert_eq!(
+        asked[1].reason,
+        Some(InteractiveReason::AnswerRefused),
+        "{asked:?}"
+    );
+    assert_eq!(asked[1].prompts[0].text, "Password:");
+
+    let typed = credential(SERVER_PASSWORD, true);
+    let (result, _) = connect_answering(&env, typed, &[Some(&[CODE])]).await;
+    result.unwrap();
+    assert_eq!(
+        stored(&env, SecretKind::Password).as_deref(),
+        Some(SERVER_PASSWORD)
+    );
+}
+
+#[tokio::test]
+async fn a_code_after_the_password() {
+    let (server, env) = trusted(122, password_auth).await;
+    server.ask_second(vec![Round {
+        name: "Two-factor".into(),
+        instructions: "Open your app.".into(),
+        ..code_round()
+    }]);
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    let (result, asked) = connect_answering(&env, None, &[Some(&[CODE])]).await;
+    result.unwrap();
+    assert_eq!(
+        asked,
+        [Asked {
+            reason: Some(InteractiveReason::MoreNeeded),
+            name: "Two-factor".into(),
+            instructions: "Open your app.".into(),
+            prompts: vec![InteractivePrompt {
+                text: "Verification code:".into(),
+                echo: false,
+            }],
+        }]
+    );
+    assert_eq!(server.passwords(), [SERVER_PASSWORD]);
+    assert_eq!(server.answers(), [[CODE]], "never the password");
+
+    // The user answered: another connection would have to ask again.
+    let sessions = env.manager.sessions.lock().await;
+    assert!(sessions["h1"].reuse.is_none());
+}
+
+#[tokio::test]
+async fn a_code_after_the_key_and_a_key_after_the_code() {
+    let (server, env) = trusted(123, key_auth).await;
+    server.ask_second(vec![code_round()]);
+    let (result, asked) = connect_answering(&env, None, &[Some(&[CODE])]).await;
+    result.unwrap();
+    assert_eq!(reasons(&asked), [Some(InteractiveReason::MoreNeeded)]);
+    env.manager.disconnect("h1").await.unwrap();
+
+    server.require(&[&[KeyboardInteractive], &[PublicKey]]);
+    let (result, asked) = connect_answering(&env, None, &[Some(&[CODE])]).await;
+    result.unwrap();
+    assert_eq!(reasons(&asked), [None], "the key was not refused");
+}
+
+#[tokio::test]
+async fn a_wrong_code_is_asked_again_three_times_and_keeps_the_saved_password() {
+    let (server, env) = trusted(124, password_auth).await;
+    server.ask_second(vec![code_round()]);
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    let (result, asked) = connect_answering(&env, None, &[Some(&["0"]), Some(&[CODE])]).await;
+    result.unwrap();
+    assert_eq!(
+        reasons(&asked),
+        [
+            Some(InteractiveReason::MoreNeeded),
+            Some(InteractiveReason::AnswerRefused)
+        ]
+    );
+    assert_eq!(server.passwords().len(), 1, "on the same connection");
+    env.manager.disconnect("h1").await.unwrap();
+
+    let wrong: Option<&[&str]> = Some(&["0"]);
+    let (result, _) = connect_answering(&env, None, &[wrong, wrong, wrong]).await;
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), "interactive_failed");
+    assert_eq!(error.to_string(), "the server refused the answers");
+    assert_eq!(
+        stored(&env, SecretKind::Password).as_deref(),
+        Some(SERVER_PASSWORD),
+        "the server accepted it"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_password_is_forgotten_and_never_stored() {
+    let (server, env) = trusted(125, password_auth).await;
+    server.require(&[&[Password, KeyboardInteractive]]);
+    server.ask(vec![password_round()]);
+    store_secret(&env, SecretKind::Password, "stale");
+    let (result, asked) = connect_answering(&env, None, &[Some(&[SERVER_PASSWORD])]).await;
+    result.unwrap();
+    assert_eq!(reasons(&asked), [Some(InteractiveReason::PasswordRefused)]);
+    assert_eq!(server.answers(), [[SERVER_PASSWORD]], "never the stale one");
+    assert_eq!(stored(&env, SecretKind::Password), None);
+    env.manager.disconnect("h1").await.unwrap();
+
+    let typed = credential("mistyped", true);
+    let (result, _) = connect_answering(&env, typed, &[Some(&[SERVER_PASSWORD])]).await;
+    result.unwrap();
+    assert_eq!(stored(&env, SecretKind::Password), None);
+}
+
+#[tokio::test]
+async fn a_password_refused_in_a_prompt_is_not_given_twice_nor_deleted() {
+    let (server, env) = trusted(126, password_auth).await;
+    server.ask_only(vec![code_round()]);
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    let (result, asked) = connect_answering(&env, None, &[Some(&[CODE])]).await;
+    result.unwrap();
+    assert_eq!(reasons(&asked), [Some(InteractiveReason::PasswordRefused)]);
+    assert_eq!(server.answers(), [[SERVER_PASSWORD], [CODE]]);
+    assert_eq!(
+        stored(&env, SecretKind::Password).as_deref(),
+        Some(SERVER_PASSWORD),
+        "the prompt was about something else"
+    );
+}
+
+#[tokio::test]
+async fn the_password_answers_neither_a_shown_prompt_nor_one_of_several() {
+    let (server, env) = trusted(127, password_auth).await;
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    server.ask_only(vec![Round::one("Token number: ", true, "7")]);
+    let (result, asked) = connect_answering(&env, None, &[Some(&["7"])]).await;
+    result.unwrap();
+    assert!(asked[0].prompts[0].echo);
+    env.manager.disconnect("h1").await.unwrap();
+
+    server.ask_only(vec![Round {
+        prompts: vec![("Password: ".into(), false), ("Code: ".into(), true)],
+        right: vec![SERVER_PASSWORD.into(), CODE.into()],
+        ..Round::default()
+    }]);
+    let (result, asked) = connect_answering(&env, None, &[Some(&[SERVER_PASSWORD, CODE])]).await;
+    result.unwrap();
+    assert_eq!(asked[0].prompts.len(), 2);
+}
+
+#[tokio::test]
+async fn rounds_follow_each_other_and_empty_ones_ask_nothing() {
+    let (server, env) = trusted(128, key_auth).await;
+    let notice = Round {
+        instructions: "Your password expires soon.".into(),
+        ..Round::default()
+    };
+    server.ask_second(vec![
+        notice.clone(),
+        code_round(),
+        notice.clone(),
+        Round::one("Token number: ", true, "7"),
+        notice,
+    ]);
+    let (result, asked) = connect_answering(&env, None, &[Some(&[CODE]), Some(&["7"])]).await;
+    result.unwrap();
+    assert_eq!(reasons(&asked), [Some(InteractiveReason::MoreNeeded), None]);
+    assert_eq!(server.answers().len(), 5);
+}
+
+#[tokio::test]
+async fn cancel_ends_the_connect_at_once() {
+    let (server, env) = trusted(129, key_auth).await;
+    server.ask_second(vec![code_round()]);
+    let started = Instant::now();
+    let (result, _) = connect_answering(&env, None, &[None]).await;
+    assert_eq!(result.unwrap_err(), SshError::Cancelled);
+    // A wrong number of answers is no answer.
+    let (result, _) = connect_answering(&env, None, &[Some(&[CODE, CODE])]).await;
+    assert_eq!(result.unwrap_err(), SshError::Cancelled);
+    // russh ignores a disconnect while it waits for the answers.
+    assert!(started.elapsed() < super::super::HANG_UP);
+    all_closed(&server).await;
+    assert!(server.answers().is_empty());
+    assert!(env.manager.list().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_prompt_outlasts_the_connect_timeout_and_ends_with_its_own() {
+    let server = start_server(130).await;
+    let (connect, prompt) = (Duration::from_millis(500), Duration::from_millis(1500));
+    let env = env_with(server.port, connect, prompt, key_auth);
+    trust_server(&env, &server);
+    server.ask_second(vec![code_round()]);
+    let (task, mut rx) = start_connect(&env);
+    let id = next_question(&mut rx).await;
+    tokio::time::sleep(connect * 2).await;
+    env.manager
+        .answer_interactive(&id, Some(vec![CODE.into()]))
+        .unwrap();
+    task.await.unwrap().unwrap();
+    env.manager.disconnect("h1").await.unwrap();
+
+    let (task, mut rx) = start_connect(&env);
+    let id = next_question(&mut rx).await;
+    assert_eq!(task.await.unwrap().unwrap_err(), SshError::Timeout);
+    let late = env.manager.answer_interactive(&id, None).unwrap_err();
+    assert_eq!(late.code(), "not_found");
+}
+
+async fn next_question(rx: &mut Events) -> String {
+    loop {
+        if let ConnectEvent::Interactive { request_id, .. } = rx.recv().await.expect("no prompt") {
+            return request_id;
+        }
+    }
+}
+
+#[tokio::test]
+async fn hostile_text_is_cleaned_and_endless_questions_end_the_connect() {
+    let (server, env) = trusted(131, key_auth).await;
+    server.ask_second(vec![Round {
+        name: "\u{1b}]0;owned\u{7}\nserver".into(),
+        instructions: "line\n".repeat(500),
+        prompts: vec![(format!("\u{202e}Code\0{}", "x".repeat(9000)), false)],
+        right: vec![CODE.into()],
+    }]);
+    let (result, asked) = connect_answering(&env, None, &[Some(&[CODE])]).await;
+    result.unwrap();
+    assert_eq!(asked[0].name, "]0;owned server");
+    assert_eq!(asked[0].instructions.lines().count(), 20);
+    let prompt = &asked[0].prompts[0].text;
+    assert!(prompt.starts_with("Codexxx") && prompt.ends_with("x…"));
+    assert_eq!(prompt.chars().count(), 1001);
+    env.manager.disconnect("h1").await.unwrap();
+
+    let crowd = |n: usize| Round {
+        prompts: vec![("?".into(), true); n],
+        right: vec!["1".into(); n],
+        ..Round::default()
+    };
+    server.ask(vec![crowd(MAX_PROMPTS)]);
+    let ones = ["1"; MAX_PROMPTS];
+    let (result, _) = connect_answering(&env, None, &[Some(&ones)]).await;
+    result.unwrap();
+    env.manager.disconnect("h1").await.unwrap();
+
+    server.ask(vec![crowd(MAX_PROMPTS + 1)]);
+    let (result, _) = connect_answering(&env, None, &[]).await;
+    assert_eq!(result.unwrap_err().code(), "interactive_failed");
+    let answered = server.answers().len();
+    server.ask(vec![Round::default(); MAX_ROUNDS + 1]);
+    let (result, _) = connect_answering(&env, None, &[]).await;
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "the server asked too many questions"
+    );
+    assert_eq!(server.answers().len() - answered, MAX_ROUNDS);
+    all_closed(&server).await;
+}
+
+#[tokio::test]
+async fn a_method_offered_without_questions_leaves_the_first_refusal() {
+    let (server, env) = trusted(132, password_auth).await;
+    server.require(&[&[Password, KeyboardInteractive]]);
+    let typed = credential("wrong", false);
+    let (result, _) = connect_answering(&env, typed, &[]).await;
+    assert_eq!(result.unwrap_err().code(), "auth_failed");
+
+    // Accepted, then a method the host has no secret for: asking the password again is no use.
+    server.require(&[&[Password], &[PublicKey]]);
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    let (result, _) = connect_answering(&env, None, &[]).await;
+    assert_eq!(result.unwrap_err().code(), "interactive_failed");
+    assert!(stored(&env, SecretKind::Password).is_some());
+}
+
+#[tokio::test]
+async fn the_host_key_is_checked_before_anything_is_sent() {
+    let server = start_server(133).await;
+    let env = env(server.port, Duration::from_secs(10), password_auth);
+    server.ask_only(vec![password_round()]);
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    let (task, mut rx) = start_connect(&env);
+    let (id, _) = next_prompt(&mut rx).await;
+    env.manager.answer_host_key(&id, false).unwrap();
+    assert_eq!(task.await.unwrap().unwrap_err(), SshError::HostKeyRejected);
+    assert!(server.answers().is_empty() && server.passwords().is_empty());
+}
+
+#[tokio::test]
+async fn a_test_asks_too_and_keeps_nothing() {
+    let (server, env) = trusted(134, password_auth).await;
+    server.ask_second(vec![code_round()]);
+    let start = |id: &'static str| {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let emit: Emit = Arc::new(move |e| {
+            let _ = tx.send(e);
+        });
+        let (manager, target) = (env.manager.clone(), env.target.clone());
+        let task = tokio::spawn(async move {
+            let mut ticket = manager.start_test(id)?;
+            let typed = credential(SERVER_PASSWORD, true);
+            manager.probe(&mut ticket, &target, typed, emit).await
+        });
+        (task, rx)
+    };
+    let (task, mut rx) = start("t1");
+    let id = next_question(&mut rx).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    env.manager
+        .answer_interactive(&id, Some(vec![CODE.into()]))
+        .unwrap();
+    let result = task.await.unwrap().unwrap();
+    assert!(result.duration_ms < 600, "the prompt is not counted");
+    assert!(env.mem.accounts().is_empty());
+
+    let (task, mut rx) = start("t2");
+    next_question(&mut rx).await;
+    env.manager.cancel_test("t2").unwrap();
+    assert_eq!(task.await.unwrap().unwrap_err(), SshError::Cancelled);
+    assert!(env.manager.answers.lock().unwrap().is_empty());
+    all_closed(&server).await;
+}
+
+#[tokio::test]
+async fn an_extra_connection_answers_with_the_password_and_asks_nobody() {
+    let server = start_server(135).await;
+    let connected = password_manager_for(&server, "x1");
+    server.ask_only(vec![password_round()]);
+    connected.save_password(SERVER_PASSWORD);
+    connected.connect().await.unwrap();
+    server.set_max_sessions(1);
+    let first = connected.manager.open_channel("x1").await.unwrap();
+    let second = connected.manager.open_channel("x1").await.unwrap();
+    assert_eq!(connected.manager.extra_count("x1").await, 1);
+    drop((first, second));
+
+    // The server asks for a code from now on.
+    connected.manager.disconnect("x1").await.unwrap();
+    connected.connect().await.unwrap();
+    server.ask(vec![password_round(), code_round()]);
+    let _first = connected.manager.open_channel("x1").await.unwrap();
+    let refused = connected.manager.open_channel("x1").await.err().unwrap();
+    assert!(matches!(refused, crate::ssh::ChannelError::Refused));
+}

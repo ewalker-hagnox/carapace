@@ -1,5 +1,5 @@
 //! In-process russh server on 127.0.0.1 for unit tests: accepts any public key and one
-//! password, runs a fake shell that echoes its input, and serves an in-memory SFTP subsystem.
+//! password, or asks what a test sets up, runs a fake shell that echoes its input, and serves an in-memory SFTP subsystem.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -11,7 +11,7 @@ use russh::keys::PrivateKey;
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::ssh_key::private::{Ed25519Keypair, KeypairData};
 use russh::server::{self, Msg, Session};
-use russh::{Channel, ChannelId};
+use russh::{Channel, ChannelId, MethodKind, MethodSet};
 
 use super::known_hosts::KnownHosts;
 use super::manager::{Emit, Timeouts};
@@ -69,7 +69,35 @@ struct Shared {
     forward_delay: Arc<Mutex<Duration>>,
     /// Every password a client sent.
     passwords: Arc<Mutex<Vec<String>>>,
+    /// What each step of the authentication takes, like OpenSSH `AuthenticationMethods`; empty:
+    /// one step with any method.
+    steps: Arc<Mutex<Vec<Vec<MethodKind>>>>,
+    /// What keyboard-interactive asks, one round after the other.
+    rounds: Arc<Mutex<Vec<Round>>>,
+    /// The answers of every round a client answered.
+    answers: Arc<Mutex<Vec<Vec<String>>>>,
     fs: MemFs,
+}
+
+/// A round of keyboard-interactive and the answers that pass it.
+#[derive(Clone, Default)]
+pub struct Round {
+    pub name: String,
+    pub instructions: String,
+    /// The text, and whether the answer may be shown.
+    pub prompts: Vec<(String, bool)>,
+    pub right: Vec<String>,
+}
+
+impl Round {
+    /// One prompt.
+    pub fn one(text: &str, echo: bool, right: &str) -> Self {
+        Self {
+            prompts: vec![(text.into(), echo)],
+            right: vec![right.into()],
+            ..Self::default()
+        }
+    }
 }
 
 impl TestServer {
@@ -129,6 +157,35 @@ impl TestServer {
     /// Every password clients sent, accepted or not.
     pub fn passwords(&self) -> Vec<String> {
         self.shared.passwords.lock().unwrap().clone()
+    }
+
+    /// Connections accepted from now on authenticate with one method of each step, in order.
+    pub fn require(&self, steps: &[&[MethodKind]]) {
+        *self.shared.steps.lock().unwrap() = steps.iter().map(|s| s.to_vec()).collect();
+    }
+
+    /// Only keyboard-interactive, asking `rounds`.
+    pub fn ask_only(&self, rounds: Vec<Round>) {
+        self.require(&[&[MethodKind::KeyboardInteractive]]);
+        self.ask(rounds);
+    }
+
+    /// Password or key first, then keyboard-interactive asking `rounds`.
+    pub fn ask_second(&self, rounds: Vec<Round>) {
+        self.require(&[
+            &[MethodKind::Password, MethodKind::PublicKey],
+            &[MethodKind::KeyboardInteractive],
+        ]);
+        self.ask(rounds);
+    }
+
+    pub fn ask(&self, rounds: Vec<Round>) {
+        *self.shared.rounds.lock().unwrap() = rounds;
+    }
+
+    /// The answers of every round clients answered, right or not.
+    pub fn answers(&self) -> Vec<Vec<String>> {
+        self.shared.answers.lock().unwrap().clone()
     }
 
     /// TCP connections accepted so far, served or not.
@@ -194,10 +251,80 @@ struct AcceptAll {
     sftp: HashSet<ChannelId>,
     /// Session channels of this connection the client has not closed yet.
     open: HashSet<ChannelId>,
+    /// Authentication steps passed.
+    passed: usize,
+    /// The keyboard-interactive round waiting for its answers.
+    round: usize,
+}
+
+impl AcceptAll {
+    /// What the current step takes; `None`: any method.
+    fn takes(&self) -> Option<Vec<MethodKind>> {
+        self.shared.steps.lock().unwrap().get(self.passed).cloned()
+    }
+
+    /// The answer to a client that used `method`, rightly or not.
+    fn verdict(&mut self, method: MethodKind, right: bool) -> server::Auth {
+        let Some(takes) = self.takes() else {
+            return if right {
+                server::Auth::Accept
+            } else {
+                server::Auth::reject()
+            };
+        };
+        let passed = right && takes.contains(&method);
+        self.passed += usize::from(passed);
+        match self.takes() {
+            Some(next) => server::Auth::Reject {
+                proceed_with_methods: Some(MethodSet::from(next.as_slice())),
+                partial_success: passed,
+            },
+            None => server::Auth::Accept,
+        }
+    }
 }
 
 impl server::Handler for AcceptAll {
     type Error = russh::Error;
+
+    async fn auth_none(&mut self, _user: &str) -> Result<server::Auth, Self::Error> {
+        Ok(self.verdict(MethodKind::None, false))
+    }
+
+    async fn auth_keyboard_interactive<'a>(
+        &'a mut self,
+        _user: &str,
+        _submethods: &str,
+        response: Option<server::Response<'a>>,
+    ) -> Result<server::Auth, Self::Error> {
+        let rounds = self.shared.rounds.lock().unwrap().clone();
+        match response {
+            None => self.round = 0,
+            Some(response) => {
+                let given: Vec<String> = response
+                    .map(|a| String::from_utf8_lossy(&a).into_owned())
+                    .collect();
+                let right = rounds[self.round].right == given;
+                self.shared.answers.lock().unwrap().push(given);
+                self.round += 1;
+                if !right || self.round == rounds.len() {
+                    return Ok(self.verdict(MethodKind::KeyboardInteractive, right));
+                }
+            }
+        }
+        let Some(round) = rounds.get(self.round).cloned() else {
+            return Ok(self.verdict(MethodKind::KeyboardInteractive, false));
+        };
+        Ok(server::Auth::Partial {
+            name: round.name.into(),
+            instructions: round.instructions.into(),
+            prompts: round
+                .prompts
+                .into_iter()
+                .map(|(text, echo)| (text.into(), echo))
+                .collect(),
+        })
+    }
 
     async fn auth_password(
         &mut self,
@@ -209,13 +336,8 @@ impl server::Handler for AcceptAll {
             .lock()
             .unwrap()
             .push(password.to_owned());
-        Ok(
-            if password == SERVER_PASSWORD || password == long_password() {
-                server::Auth::Accept
-            } else {
-                server::Auth::reject()
-            },
-        )
+        let right = password == SERVER_PASSWORD || password == long_password();
+        Ok(self.verdict(MethodKind::Password, right))
     }
 
     async fn auth_publickey(
@@ -223,7 +345,7 @@ impl server::Handler for AcceptAll {
         _user: &str,
         _key: server::VerifiedPublicKey<'_>,
     ) -> Result<server::Auth, Self::Error> {
-        Ok(server::Auth::Accept)
+        Ok(self.verdict(MethodKind::PublicKey, true))
     }
 
     async fn channel_open_session(
@@ -446,6 +568,8 @@ pub async fn start_server(seed: u8) -> TestServer {
                 channels: HashMap::new(),
                 sftp: HashSet::new(),
                 open: HashSet::new(),
+                passed: 0,
+                round: 0,
             };
             let open = accepted.open_sessions.clone();
             open.fetch_add(1, Ordering::SeqCst);

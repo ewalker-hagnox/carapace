@@ -73,6 +73,12 @@ When a password or passphrase is needed and none is stored, Carapace asks for it
 
 A saved secret is tied to the host's resolved address (user, hostname, port) or key path. If you change those, the saved secret is no longer used and Carapace asks again. To remove it yourself, open the host page and choose **Forget saved password** (or passphrase).
 
+### Questions of the server
+
+Some servers ask their own questions to sign in: a one-time code, or a password asked by PAM. This is called keyboard-interactive authentication. It can come after the host's password or key, or replace it. Carapace shows the questions in the **Server questions** dialog, with the address of the host asking. The text is the server's own. Fill in the fields and choose **Continue**. The server can ask several times in a row, and after a wrong answer it can ask again. **Cancel** stops the connection.
+
+Answers are not saved, so a server that asks for a code asks again at each connection. When the server does not accept the password method and its question is a single hidden field, Carapace answers it once with the host's password, if there is one, without showing the dialog.
+
 ## Open a host in your system terminal
 
 Right-click a host in the sidebar and choose **New system terminal**. Carapace opens your operating system's terminal running the `ssh` client installed on your computer, with the host's user, hostname, port and key file, resolved with the environment selected for its project.

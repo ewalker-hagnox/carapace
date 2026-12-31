@@ -24,6 +24,8 @@ use crate::backend::{Backend, BackendExt as _, NoLauncher};
 use crate::model::AppModel;
 use crate::terminal::{Phase, TerminalView};
 
+mod interactive;
+
 struct Chain {
     window: AnyWindowHandle,
     connections: Entity<Connections>,
