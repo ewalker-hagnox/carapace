@@ -354,3 +354,32 @@ fn a_connect_that_starts_while_the_user_types_waits(cx: &mut TestAppContext) {
     c.type_password(cx);
     finish(connect, cx).unwrap();
 }
+
+#[gpui_kit::test]
+fn the_dialog_says_why_a_saved_password_is_asked_for(cx: &mut TestAppContext) {
+    let c = Chain::new(cx, 162, &["db"]);
+    c.save_password(0, cx);
+    let password = Round::one("Password:", false, SERVER_PASSWORD);
+    c.servers[0].ask_only([vec![password], code()].concat());
+    let connect = c.connect(0, cx);
+    c.wait_for("interactive-cancel", cx);
+    c.click("interactive-cancel", cx);
+    assert!(finish(connect, cx).is_err());
+
+    // Nothing was refused: straight to the code, which is mistyped this time.
+    let connect = c.connect(0, cx);
+    c.answer("wrong", cx);
+    c.wait_for("interactive-refusal", cx);
+    c.click("interactive-cancel", cx);
+    assert!(finish(connect, cx).is_err());
+
+    let test = c.test(0, cx);
+    c.wait_for("credential-in-doubt", cx);
+    c.click("credential-cancel", cx);
+    assert!(tested(test, cx).state == TestState::Cancelled);
+    let connect = c.connect(0, cx);
+    c.wait_for("credential-in-doubt", cx);
+    c.type_password(cx);
+    c.answer("123", cx);
+    finish(connect, cx).unwrap();
+}

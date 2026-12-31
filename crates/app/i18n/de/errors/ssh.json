@@ -14,6 +14,7 @@
   "interactiveNotFound": "Authentifizierungsanfrage nicht gefunden",
   "interactiveRefused": "der Server hat die Antworten abgelehnt",
   "interactiveTooLong": "der Server hat zu viele Fragen gestellt",
+  "savedInDoubt": "der Server hat das gespeicherte Passwort beim letzten Mal weder klar angenommen noch abgelehnt; es wurde deshalb nicht erneut gesendet",
   "invalidPassphrase": "die Passphrase entsperrt den privaten Schlüssel nicht",
   "io": "eine lokale Datei konnte nicht gelesen oder geschrieben werden",
   "keyNotRegular": "der Pfad des privaten Schlüssels ist keine reguläre Datei",

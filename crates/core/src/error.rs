@@ -156,6 +156,7 @@ mod tests {
             (SshError::HostKeyRevoked, "host_key_revoked"),
             (SshError::AuthFailed("no".into()), "auth_failed"),
             (SshError::SecretRequired, "secret_required"),
+            (SshError::SavedInDoubt, "password_in_doubt"),
             (SshError::InvalidPassphrase, "invalid_passphrase"),
             (
                 SshError::PassphraseRefused("no".into()),
