@@ -95,7 +95,7 @@ fn request_taken_in(name: &str, target: Option<&str>) -> ConfigError {
 
 /// Checks that `parent_id` can hold nodes of `project_id`; returns how many collections deep
 /// that location is.
-fn location_depth(
+pub(super) fn location_depth(
     cfg: &ConfigFile,
     project_id: Option<&str>,
     parent_id: Option<&str>,
@@ -128,7 +128,7 @@ fn location_depth(
         .ok_or(ConfigError::Corrupt)
 }
 
-fn too_deep() -> ConfigError {
+pub(super) fn too_deep() -> ConfigError {
     ConfigError::InvalidInput(crate::text!(
         "errors.config.tooDeep",
         "collections can be nested {max} levels deep at most",
@@ -136,13 +136,17 @@ fn too_deep() -> ConfigError {
     ))
 }
 
+pub(super) fn too_many_nodes() -> ConfigError {
+    ConfigError::InvalidInput(crate::text!(
+        "errors.config.tooManyNodes",
+        "the configuration holds at most {max} hosts and collections",
+        max = MAX_NODES
+    ))
+}
+
 fn check_room(cfg: &ConfigFile) -> Result<(), ConfigError> {
     if cfg.nodes.len() >= MAX_NODES {
-        return Err(ConfigError::InvalidInput(crate::text!(
-            "errors.config.tooManyNodes",
-            "the configuration holds at most {max} hosts and collections",
-            max = MAX_NODES
-        )));
+        return Err(too_many_nodes());
     }
     Ok(())
 }
@@ -727,21 +731,34 @@ impl TreeNode {
 /// Names already used under one parent, per kind, and where the suffix search resumes, so a
 /// thousand siblings with one name cost a thousand lookups, not a million.
 #[derive(Default)]
-struct Names {
+pub(crate) struct Names {
     taken: HashSet<String>,
     next: HashMap<String, usize>,
 }
 
 impl Names {
+    pub(crate) fn take(&mut self, name: &str) {
+        self.taken.insert(name.to_lowercase());
+    }
+
     /// `base`, then `base 2`, `base 3`...; the name stays within 100 chars.
     fn claim(&mut self, base: &str) -> String {
+        self.claim_with(base, |n| format!(" {n}"))
+    }
+
+    /// `base`, then `base (2)`, `base (3)`...
+    pub(crate) fn claim_numbered(&mut self, base: &str) -> String {
+        self.claim_with(base, |n| format!(" ({n})"))
+    }
+
+    fn claim_with(&mut self, base: &str, suffix: impl Fn(usize) -> String) -> String {
         let key = base.to_lowercase();
         if self.taken.insert(key.clone()) {
             return base.to_owned();
         }
         let mut n = self.next.get(&key).copied().unwrap_or(2);
         loop {
-            let suffix = format!(" {n}");
+            let suffix = suffix(n);
             let keep = 100usize.saturating_sub(suffix.chars().count());
             let candidate = format!("{}{suffix}", base.chars().take(keep).collect::<String>());
             n += 1;
@@ -824,11 +841,7 @@ impl ConfigStore {
                 return Err(too_deep());
             }
             if cfg.nodes.len() + total > MAX_NODES {
-                return Err(ConfigError::InvalidInput(crate::text!(
-                    "errors.config.tooManyNodes",
-                    "the configuration holds at most {max} hosts and collections",
-                    max = MAX_NODES
-                )));
+                return Err(too_many_nodes());
             }
             let mut out = Vec::with_capacity(total);
             place_tree(cfg, project_id, parent_id, nodes, &mut out)?;
