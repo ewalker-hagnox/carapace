@@ -52,6 +52,12 @@ Host corp-db
   ProxyCommand nc %h %p
 ";
 
+const IMPORT: &str = if cfg!(target_os = "macos") {
+    "cmd-enter"
+} else {
+    "ctrl-enter"
+};
+
 fn input(name: &str, hostname: &str, user: &str) -> HostInput {
     HostInput {
         name: name.into(),
@@ -375,7 +381,7 @@ fn select_all_is_mixed_then_acts_on_the_hosts_that_can_be_imported(cx: &mut Test
     d.act(cx, |w, _| {
         assert_eq!(w.find("ssh-import-submit").disabled(), Some(true));
     });
-    d.press(cx, "ctrl-enter");
+    d.press(cx, IMPORT);
     assert!(d.hosts().is_empty() && d.is_open(cx));
 }
 
@@ -505,7 +511,7 @@ fn the_import_creates_the_hosts_in_a_new_collection(cx: &mut TestAppContext) {
     d.act(cx, |w, _| {
         assert_eq!(w.find("ssh-import-collection").checked(), Some(true));
     });
-    d.press(cx, "ctrl-enter");
+    d.press(cx, IMPORT);
     wait(cx, |cx| !d.is_open(cx));
     let saved = d.saved();
     let collection = saved
@@ -609,7 +615,7 @@ fn the_key_choice_shows_when_a_default_key_exists(cx: &mut TestAppContext) {
     fs::write(d.home.path().join(".ssh/id_ed25519"), "").unwrap();
     d.pick(cx, "config-2", SHOP.as_bytes());
     d.click(cx, "ssh-import-key-file");
-    d.press(cx, "ctrl-enter");
+    d.press(cx, IMPORT);
     wait(cx, |cx| !d.is_open(cx));
     for host in d.hosts() {
         assert_eq!(
