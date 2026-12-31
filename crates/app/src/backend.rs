@@ -15,7 +15,7 @@ use carapace_core::secrets::SecretStore;
 use carapace_core::sftp::SftpManager;
 use carapace_core::ssh::{SshManager, Target};
 use carapace_core::terminal::TerminalManager;
-use carapace_core::transfer::{self, Connections, RemoteFuture, TransferManager};
+use carapace_core::transfer::{self, Connections, Finished, RemoteFuture, TransferManager};
 use carapace_core::tunnel::Tunnels;
 use carapace_core::updates::ops::{self as updates, AppUpdates};
 use carapace_core::{keychain, native_text, resolve};
@@ -60,6 +60,32 @@ impl Connections for AppConnections {
 }
 
 impl Global for Backend {}
+
+/// The transfer queue, which removes what interrupted uploads left on a server each time an SFTP
+/// channel to it opens.
+fn transfer_queue(
+    home: &std::path::Path,
+    ssh: &Arc<SshManager>,
+    sftp: &Arc<SftpManager>,
+    finished: Finished,
+) -> Arc<TransferManager> {
+    let transfers = Arc::new(TransferManager::with_observer(
+        Arc::new(AppConnections {
+            ssh: ssh.clone(),
+            sftp: sftp.clone(),
+        }),
+        finished,
+        home,
+    ));
+    // Weak: the queue already holds the SFTP manager.
+    let queue = Arc::downgrade(&transfers);
+    sftp.on_open(Box::new(move |remote| {
+        if let Some(queue) = queue.upgrade() {
+            tokio::spawn(queue.clean_remote(remote.clone()));
+        }
+    }));
+    transfers
+}
 
 /// External edits over `home`, opening copies with the app the settings name at each launch.
 fn external_edits(
@@ -125,13 +151,7 @@ impl Backend {
         ));
         drop(_guard);
         let sftp = Arc::new(SftpManager::default());
-        let transfers = Arc::new(TransferManager::with_observer(
-            Arc::new(AppConnections {
-                ssh: ssh.clone(),
-                sftp: sftp.clone(),
-            }),
-            transfer::observer(analytics.clone()),
-        ));
+        let transfers = transfer_queue(&home, &ssh, &sftp, transfer::observer(analytics.clone()));
         // The watchers of recovered copies start on the core runtime.
         let _guard = runtime.enter();
         let edits = external_edits(&home, &store, &ssh, &sftp, Arc::new(OsLauncher));
@@ -182,13 +202,7 @@ impl Backend {
         let store = Arc::new(ConfigStore::new(home.clone()));
         let ssh = Arc::new(ssh);
         let sftp = Arc::new(SftpManager::default());
-        let transfers = Arc::new(TransferManager::with_observer(
-            Arc::new(AppConnections {
-                ssh: ssh.clone(),
-                sftp: sftp.clone(),
-            }),
-            Arc::new(|_| {}),
-        ));
+        let transfers = transfer_queue(&home, &ssh, &sftp, Arc::new(|_| {}));
         let _guard = runtime.enter();
         let edits = external_edits(&home, &store, &ssh, &sftp, launcher);
         drop(_guard);
@@ -232,6 +246,7 @@ impl Backend {
     /// Work done once at start, the periodic analytics work and the daily update check, on the
     /// core runtime.
     pub fn start_background(&self) {
+        self.runtime.spawn(self.transfers.clean_local());
         let (history, store) = (self.history.clone(), self.store.clone());
         self.runtime.spawn_blocking(move || {
             if let Err(e) = history.forget_orphans(|| store.request_ids().ok().flatten()) {
@@ -327,5 +342,88 @@ pub trait BackendExt {
 impl BackendExt for App {
     fn backend(&self) -> &Backend {
         self.global::<Backend>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    use carapace_core::ssh::test_server::{Connected, manager_for, start_server};
+    use carapace_core::ssh::test_sftp::HOME;
+    use carapace_core::transfer::{ConflictPolicy, Direction, EnqueueRequest, TransferEvent};
+
+    use super::*;
+
+    #[test]
+    fn opening_files_removes_what_an_interrupted_upload_left() {
+        let runtime = Backend::test_runtime();
+        let (home, local) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let server = runtime.block_on(start_server(90));
+        let Connected {
+            _dir,
+            manager,
+            target,
+            secrets,
+            ..
+        } = manager_for(&server, "h1");
+        let backend = Backend::for_tests_with(
+            home.path().to_path_buf(),
+            runtime,
+            secrets,
+            manager,
+            Arc::new(NoLauncher),
+        );
+        let source = local.path().join("big");
+        std::fs::write(&source, vec![7; 4 * 1024 * 1024]).unwrap();
+        let part = format!("{HOME}/.big.carapace-part");
+        let until = |what: &str, done: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !done() {
+                assert!(Instant::now() < deadline, "timed out waiting for {what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let connect = || {
+            backend
+                .block_on_for_tests(
+                    backend
+                        .ssh
+                        .connect(&target, None, &|| true, Arc::new(|_| {})),
+                )
+                .unwrap();
+        };
+
+        connect();
+        server.fs().set_delay(5);
+        let sent = Arc::new(Mutex::new(0));
+        let seen = sent.clone();
+        backend.transfers.subscribe(Arc::new(move |event| {
+            if let TransferEvent::Updated { transfer } = event {
+                *seen.lock().unwrap() = transfer.done_bytes;
+            }
+            true
+        }));
+        backend
+            .block_on_for_tests(backend.transfers.enqueue(EnqueueRequest {
+                connection_id: "h1".into(),
+                direction: Direction::Upload,
+                sources: vec![source.to_string_lossy().into_owned()],
+                target_dir: HOME.into(),
+                conflict: ConflictPolicy::Ask,
+            }))
+            .unwrap();
+        until("progress", &|| *sent.lock().unwrap() > 0);
+        backend.block_on_for_tests(server.drop_clients());
+        until("the upload to fail", &|| !backend.transfers.has_active());
+        server.fs().set_delay(0);
+        assert!(server.fs().get(&part).is_some());
+
+        connect();
+        backend
+            .block_on_for_tests(backend.sftp.list(&backend.ssh, "h1", HOME))
+            .unwrap();
+        until("the part file to go", &|| server.fs().get(&part).is_none());
     }
 }

@@ -37,7 +37,7 @@ The **Transfers** panel at the bottom lists each job with its progress. Up to th
 
 How files are written:
 
-- Data goes first to a hidden temporary file (`.name.carapace-part`) next to the target, which is renamed into place when complete. A cancelled or failed transfer removes its temporary file; the target is either the old file or the complete new one.
+- Data goes first to a hidden temporary file (`.name.carapace-part`) next to the target, which is renamed into place when complete. A cancelled or failed transfer removes its temporary file; the target is either the old file or the complete new one. The file left by a crash or a lost connection is removed later, see [Leftover `.carapace-part` files](faq.md#leftover-carapace-part-files).
 - Folders are copied recursively. Symbolic links inside them are skipped, as are names that are not valid on the destination system (for example `CON` or `a:b` on Windows). Skipped entries are counted in the job.
 - Uploaded files keep the mode of the source file (`0644` for files coming from Windows). An overwritten remote file keeps its previous mode.
 - If the connection drops, its running and queued transfers fail. Reconnecting does not resume them; start them again.

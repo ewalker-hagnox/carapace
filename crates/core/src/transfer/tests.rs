@@ -16,6 +16,8 @@ use crate::sftp::SftpManager;
 use crate::ssh::test_server::{Connected, TestServer, manager_for, start_server};
 use crate::ssh::test_sftp::{HOME, Node};
 
+mod leftovers;
+
 const CONN: &str = "h1";
 
 struct TestConns {
@@ -85,7 +87,9 @@ impl Seen {
 struct World {
     server: TestServer,
     conns: Arc<TestConns>,
-    m: TransferManager,
+    m: Arc<TransferManager>,
+    /// App home, with the journal of temporary files.
+    home: tempfile::TempDir,
     rx: mpsc::UnboundedReceiver<TransferEvent>,
     seen: Seen,
     local: tempfile::TempDir,
@@ -99,6 +103,16 @@ fn home(rest: &str) -> String {
     format!("{HOME}/{rest}")
 }
 
+fn queue(
+    conns: &Arc<TestConns>,
+    home: &Path,
+) -> (Arc<TransferManager>, mpsc::UnboundedReceiver<TransferEvent>) {
+    let m = Arc::new(TransferManager::with_home(conns.clone(), home));
+    let (tx, rx) = mpsc::unbounded_channel();
+    m.subscribe(Arc::new(move |e| tx.send(e).is_ok()));
+    (m, rx)
+}
+
 async fn world(seed: u8) -> World {
     let server = start_server(seed).await;
     let ssh = manager_for(&server, CONN);
@@ -107,13 +121,13 @@ async fn world(seed: u8) -> World {
         ssh,
         sftp: SftpManager::default(),
     });
-    let m = TransferManager::new(conns.clone());
-    let (tx, rx) = mpsc::unbounded_channel();
-    m.subscribe(Arc::new(move |e| tx.send(e).is_ok()));
+    let home = tempfile::tempdir().unwrap();
+    let (m, rx) = queue(&conns, home.path());
     World {
         server,
         conns,
         m,
+        home,
         rx,
         seen: Seen::default(),
         local: tempfile::tempdir().unwrap(),
@@ -1163,13 +1177,14 @@ async fn the_observer_sees_each_finished_job_once() {
         sftp: SftpManager::default(),
     });
     let (tx, mut rx) = mpsc::unbounded_channel();
+    let local = tempfile::tempdir().unwrap();
     let m = TransferManager::with_observer(
         conns,
         Arc::new(move |v: &TransferView| {
             let _ = tx.send(v.clone());
         }),
+        s(local.path()).as_ref(),
     );
-    let local = tempfile::tempdir().unwrap();
     fs::write(local.path().join("a.txt"), b"hi").unwrap();
     let ids = m
         .enqueue(EnqueueRequest {

@@ -27,6 +27,11 @@ pub fn is_temp(name: &str) -> bool {
     name.starts_with('.') && (name.ends_with(TEMP_SUFFIX) || name.ends_with(BACKUP_SUFFIX))
 }
 
+/// A temporary file a transfer writes to. Backups are left out: one holds the replaced file.
+pub fn is_part(name: &str) -> bool {
+    is_temp(name) && name.ends_with(TEMP_SUFFIX)
+}
+
 /// `name (n).ext` for files, `name (n)` for directories. A leading dot is not an extension
 /// separator (`.bashrc (1)`).
 pub fn numbered(name: &str, n: u32, is_dir: bool) -> String {
@@ -62,6 +67,9 @@ mod tests {
         assert!(is_temp(".a.txt.1.carapace-part"));
         assert!(is_temp(".a.txt.carapace-old"));
         assert!(!is_temp("a.txt"));
+        assert!(is_part(".a.txt.1.carapace-part"));
+        assert!(!is_part(".a.txt.carapace-old"));
+        assert!(!is_part("a.txt.carapace-part"));
         assert_eq!(
             temp_name(&"x".repeat(250), 0).unwrap_err().code(),
             "invalid_input"

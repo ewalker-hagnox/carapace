@@ -87,6 +87,7 @@ In the data folder: `~/.carapace` by default, `%USERPROFILE%\.carapace` on Windo
 | - | - |
 | `data.json` | Projects, collections, hosts, variables (secret ones without value), registered key paths |
 | `settings.toml` | App settings: theme, language, default key type, terminal font size, last key folder, external editor, usage data choices, sidebar filter |
+| `transfers.jsonl` | Paths of the temporary files of transfers under way or interrupted, to remove them later. `transfers.lock` next to it is always empty |
 | `known_hosts` | Host keys you accepted in Carapace |
 | `keys/` | Keys generated in the default folder |
 | `edit/` | Copies of files open in an external editor |
@@ -132,4 +133,12 @@ If `data.json` is damaged or was edited by hand into an invalid state, Carapace 
 
 ### Leftover `.carapace-part` files
 
-An interrupted transfer (crash, lost connection) can leave a hidden `.name.carapace-part` file next to the target. Carapace never deletes these on its own, because it cannot tell them from a transfer still running in another instance of Carapace. Delete them by hand.
+An interrupted transfer (crash, lost connection) leaves a hidden `.name.carapace-part` file next to the target. Carapace records the temporary files it creates and removes the ones left behind: local files at the next start, files on a server the next time you open its files. The server must be the same one: same address, port, user and host key.
+
+Some files stay, because Carapace deletes only what it can tell is its own:
+
+- files left by a version without this cleanup, or left more than 90 days ago;
+- files of a second Carapace instance that crashed while the first one was running;
+- a local file that was replaced since, or a link.
+
+Delete these by hand once no transfer is running.

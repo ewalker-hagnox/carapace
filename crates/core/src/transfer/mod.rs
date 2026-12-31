@@ -1,7 +1,9 @@
 //! Upload and download queue between the local disk and a connection's SFTP channel.
 
+mod cleanup;
 mod finished;
 mod job;
+mod journal;
 mod manager;
 mod names;
 mod side;

@@ -4,7 +4,9 @@ mod pinned;
 #[cfg(windows)]
 mod windows;
 
-pub use pinned::{DirHandle, DirId, FileId, file_id, open_dir, open_for_delete};
+pub use pinned::{
+    DirHandle, DirId, FileId, file_id, open_dir, open_for_delete, open_unread_for_delete,
+};
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
