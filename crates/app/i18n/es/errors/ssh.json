@@ -14,6 +14,7 @@
   "interactiveNotFound": "solicitud de autenticación no encontrada",
   "interactiveRefused": "el servidor rechazó las respuestas",
   "interactiveTooLong": "el servidor hizo demasiadas preguntas",
+  "savedInDoubt": "la última vez, el servidor no dio una respuesta clara a la contraseña guardada, por eso no se ha vuelto a enviar",
   "invalidPassphrase": "la frase de contraseña no desbloquea la clave privada",
   "io": "no se pudo leer ni escribir un archivo local",
   "keyNotRegular": "la ruta de la clave privada no es un archivo normal",

@@ -26,6 +26,11 @@ pub enum SshError {
     Interactive(Text),
     #[error("a password or passphrase is required")]
     SecretRequired,
+    /// The saved password was sent before, without a clear answer: the user has to type it.
+    #[error(
+        "the server gave no clear answer to the saved password last time, so it was not sent again"
+    )]
+    SavedInDoubt,
     #[error("the passphrase does not unlock the private key")]
     InvalidPassphrase,
     /// A stored passphrase that does not unlock the key, with where it came from.
@@ -70,6 +75,7 @@ impl SshError {
             Self::AuthFailed(_) => "auth_failed",
             Self::Interactive(_) => "interactive_failed",
             Self::SecretRequired => "secret_required",
+            Self::SavedInDoubt => "password_in_doubt",
             Self::InvalidPassphrase | Self::PassphraseRefused(_) => "invalid_passphrase",
             Self::JumpProhibited { .. } => "jump_prohibited",
             Self::JumpUnreachable { .. } => "jump_unreachable",
@@ -145,6 +151,10 @@ impl Localized for SshError {
             Self::SecretRequired => crate::text!(
                 "errors.ssh.secretRequired",
                 "a password or passphrase is required"
+            ),
+            Self::SavedInDoubt => crate::text!(
+                "errors.ssh.savedInDoubt",
+                "the server gave no clear answer to the saved password last time, so it was not sent again"
             ),
             Self::InvalidPassphrase => crate::text!(
                 "errors.ssh.invalidPassphrase",

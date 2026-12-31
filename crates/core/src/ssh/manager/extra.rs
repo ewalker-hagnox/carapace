@@ -276,7 +276,7 @@ impl SshManager {
         // Read only (`Purpose::Test`): an extra connection never forgets a stored secret.
         let loaded = match load_blocking(&self.secrets, &target, None, Purpose::Test).await {
             Ok(loaded) => loaded,
-            Err(SshError::SecretRequired) => {
+            Err(SshError::SecretRequired | SshError::SavedInDoubt) => {
                 return Err(no_extra(connection_id, "no stored secret is available"));
             }
             Err(e) => {

@@ -1045,11 +1045,10 @@ fn secret_dialog(
         let (enter, escape) = (state.settling.clone(), state.settling.clone());
         let toggle = remember.clone();
         let field = prompt.field();
-        let refusal = SecretPrompt {
+        let shown = SecretPrompt {
             refused: state.refused.get(),
             ..prompt
-        }
-        .error();
+        };
         dialog
             .title(prompt.title())
             .child(
@@ -1057,7 +1056,17 @@ fn secret_dialog(
                     .gap_3()
                     .children(hop.as_ref().map(|h| hop_line("secret-hop", h, cx)))
                     .child(mono(subject.clone(), cx))
-                    .children(refusal.map(|message| Alert::error("credential-error", message)))
+                    .children(shown.note().map(|note| {
+                        div()
+                            .id("credential-in-doubt")
+                            .test_support()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(note)
+                    }))
+                    .children(
+                        (shown.error()).map(|message| Alert::error("credential-error", message)),
+                    )
                     .child(
                         v_flex()
                             .gap_1()

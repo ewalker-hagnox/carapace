@@ -162,6 +162,7 @@ fn password() -> SecretPrompt {
     SecretPrompt {
         kind: SecretKind::Password,
         refused: true,
+        in_doubt: false,
     }
 }
 
