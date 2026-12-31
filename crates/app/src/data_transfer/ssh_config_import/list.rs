@@ -269,7 +269,9 @@ impl SshConfigImportView {
             .aria_size_of_set(p.list.shown.len())
             .h(rems(ROW_REMS))
             .w_full()
-            .px_2()
+            .pl_2()
+            // Room for the scrollbar, which is drawn over the rows.
+            .pr_4()
             .gap_3()
             .items_center()
             .border_1()
