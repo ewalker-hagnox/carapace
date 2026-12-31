@@ -12,6 +12,7 @@ mod external;
 mod files;
 mod http;
 mod i18n;
+mod instance;
 mod keys;
 mod manage;
 mod model;
@@ -33,6 +34,16 @@ fn main() {
         "warn,russh=error,carapace_core=info,carapace_app=info"
     };
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(default)).init();
+
+    // Before anything reads or writes the app home. Held until the process ends.
+    let _instance = match instance::claim() {
+        instance::Start::Run(lock) => lock,
+        instance::Start::AlreadyOpen(home) => {
+            log::warn!("Carapace is already open on this app home");
+            instance::say_already_open(&home);
+            return;
+        }
+    };
 
     let backend = match backend::Backend::start() {
         Ok(backend) => backend,
