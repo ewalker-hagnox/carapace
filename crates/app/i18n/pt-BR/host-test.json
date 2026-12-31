@@ -44,6 +44,10 @@
       "title": "O agente SSH não ofereceu nenhuma chave aceita",
       "detail": "{detail}Verifique se o agente está em execução e contém uma chave autorizada no servidor."
     },
+    "interactive": {
+      "title": "Autenticação não concluída",
+      "detail": "{detail}Verifique o que o servidor pede e teste novamente."
+    },
     "wrongPassphrase": {
       "title": "Frase secreta incorreta para {path}",
       "detail": "Verifique a variável secreta ou escolha “Solicitar ao conectar” e digite-a."

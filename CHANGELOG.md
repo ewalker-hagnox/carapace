@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+### Features
+
+- Keyboard-interactive authentication: Carapace shows the questions of servers that ask for a one-time code or use PAM, alone or after the host's password or key. It also works through jump hosts and with **Test connection**.
+
 ### Fixes
 
+- Password prompt: **Cancel** also works while the server checks the password, and Enter on **Cancel** cancels. Before, it sent the password.
+- The dialogs of a connection wait for their turn: they no longer open over another dialog or while you type somewhere else.
 - Editor: when the environment of an open file is deleted, the bar gives the environment's name. Before, it showed its internal id.
 - Editor: when a jump host ends, the bar names it and the dot of the tab shows the connection as lost. Before, the file only read "Disconnected".
 - Transfers: the hidden `.carapace-part` file left by a crash is removed at the next start, and one left on a server by a crash or a lost connection is removed the next time its files are opened. Only a file that Carapace recorded as its own is deleted; the files left by earlier versions stay.

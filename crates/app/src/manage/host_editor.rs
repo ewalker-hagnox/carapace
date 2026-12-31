@@ -1278,9 +1278,13 @@ mod tests {
                 crate::model::init(cx);
             });
             let port = carapace_core::ssh::test_server::free_port();
-            let (editor, cx) = cx.add_window_view(|window, cx| {
-                HostEditor::new("tab".into(), None, None, None, window, cx)
+            let mut editor = None;
+            let (_, cx) = cx.add_window_view(|window, cx| {
+                let view = cx.new(|cx| HostEditor::new("tab".into(), None, None, None, window, cx));
+                editor = Some(view.clone());
+                gpui_kit::component::Root::new(view, window, cx)
             });
+            let editor = editor.unwrap();
             cx.update(|window, cx| {
                 editor.update(cx, |e, cx| {
                     for (input, value) in [

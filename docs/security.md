@@ -20,9 +20,21 @@ Three kinds of entries are stored:
 
 A secret is never written to `data.json` or `settings.toml`, to logs or to error messages, The interface only learns whether a value is set. It reads a secret variable's value only when you press the eye next to it, and clears it from the field when you hide it again unchanged. Error messages may name a variable, never its value.
 
-Secrets are removed from the keychain when you delete the host, project, variable or key they belong to, when you use **Forget saved password** / **Forget passphrase**, and when a host moves to another scope. A saved secret the server refuses is deleted. A password typed for **Test connection** is never stored.
+Secrets are removed from the keychain when you delete the host, project, variable or key they belong to, when you use **Forget saved password** / **Forget passphrase**, and when a host moves to another scope. A saved secret the server refuses is deleted, except when it was the answer to a question of the server, which may have been about something else. A password typed for **Test connection** is never stored.
 
 Plain variables cannot be used in password or passphrase fields, and secret variables cannot be used in hostname, port, username or key path fields, which are displayed and logged.
+
+## Questions of the server
+
+With keyboard-interactive authentication, the server writes the questions. They are asked only after the host key is verified, and the dialog names the host asking.
+
+- The text of the server is shown as plain text, without control, invisible or text direction characters, and long texts are cut. A server that asks more than 8 questions at once, or more than 20 times, is refused.
+- Your answers are sent to that server only. They are not logged or saved, and the fields are cleared when you submit.
+- The host's password answers a question on its own only if the host is set to password authentication, the server has not already accepted or refused it, and the only question asks for a password, in a field that hides the answer. The question has to be the word "password", in one of about twenty languages, with nothing more than your user name, the host or words such as "Enter your". Any other word, as in "One-time password" or "VPN password", leaves the question to you, and so does any other text sent by the server. It does so once per connection.
+- A saved password refused as the answer to such a question is deleted from the system keychain, like one refused by the password method. If you answered other questions in the same try, or something else came after the password, such as an approval on your phone, the server does not say what was wrong: the password is kept, and deleted only if you then sign in with another one.
+- A saved password that was sent without a clear answer, for example because the server closed the connection, is not sent again: Carapace asks you for the password until a connection succeeds with the saved one, or until it is restarted. This avoids locking the account with a wrong password.
+
+The server can ask anything in this dialog. Do not type the password of another service in it.
 
 ## Host key verification
 

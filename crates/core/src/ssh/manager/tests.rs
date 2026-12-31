@@ -905,4 +905,5 @@ fn connection_ids_and_bound_targets() {
     assert_eq!(k.bound_to(SecretKind::Passphrase), "~/.ssh/id");
 }
 
+mod interactive;
 mod probe;

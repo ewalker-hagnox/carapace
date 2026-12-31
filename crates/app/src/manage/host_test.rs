@@ -14,8 +14,7 @@ use carapace_core::ssh::{
     AuthKind, ConnectEvent, Credential, Emit, HostTestResult, SecretSource, TargetAuth,
 };
 use futures::channel::{mpsc, oneshot};
-use futures::future::{Either, LocalBoxFuture};
-use futures::stream::FuturesUnordered;
+use futures::future::Either;
 use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::{AsyncWindowContext, SharedString};
 
@@ -23,7 +22,7 @@ use crate::backend::BackendExt;
 use crate::connect::prompts::{
     HopContext, SecretKind, SecretPrompt, missing_names, sentence, unresolved,
 };
-use crate::connect::{HostKeyQuestion, ask_test_host_key, ask_test_secret};
+use crate::connect::{Acted, Questions, Turn, ask_test_secret};
 use crate::i18n::{error_text, t, tf};
 use crate::model::AppModel;
 
@@ -352,6 +351,20 @@ pub fn failure_view(
                 ),
             };
         }
+        "interactive_failed" => {
+            return failure(
+                code,
+                t(
+                    "hostTest.failure.interactive.title",
+                    "Authentication not completed",
+                ),
+                tf(
+                    "hostTest.failure.interactive.detail",
+                    "{detail}Check what the server asks for, then test again.",
+                    &[("detail", &detail)],
+                ),
+            );
+        }
         "invalid_passphrase" if is_key => {
             return failure(
                 code,
@@ -586,11 +599,12 @@ fn planned(leg: &Leg, auth: AuthMethod) -> Planned {
 }
 
 /// Runs `work` on the core with the test, which comes back with the result. Dropping the future
-/// drops the test on the core side, closing what it opened.
+/// drops the test on the core side, closing what it opened. `None` once the user gave up.
 async fn step(
     mut test: Test,
     credential: Option<Credential>,
     hop: Option<&HopContext>,
+    turn: &Turn,
     cx: &mut AsyncWindowContext,
 ) -> Option<(Test, Result<Option<HostTestResult>, CommandError>)> {
     let (tx, mut events) = mpsc::unbounded::<ConnectEvent>();
@@ -618,33 +632,21 @@ async fn step(
         })
         .ok()?;
     let mut run = pin!(run.fuse());
-    let mut answers: FuturesUnordered<LocalBoxFuture<'static, (String, bool)>> =
-        FuturesUnordered::new();
-    // Closed with the step: a prompt the core stopped waiting for has nothing to answer.
-    let mut open = Vec::new();
+    let mut questions = Questions::new(ssh, hop, true, turn, None);
     loop {
         futures::select_biased! {
-            (request_id, accept) = answers.select_next_some() => {
-                let _ = ssh.answer_host_key(&request_id, accept);
+            act = pin!(questions.next().fuse()) => {
+                if questions.act(act, &mut None, cx) == Acted::GaveUp {
+                    return None;
+                }
             }
             event = events.select_next_some() => {
-                if let ConnectEvent::HostKeyPrompt { request_id, hostname, port, algorithm, fingerprint, .. } = event {
-                    let question = HostKeyQuestion { hostname, port, algorithm, fingerprint };
-                    match cx.update(|window, cx| ask_test_host_key(question, hop, window, cx)) {
-                        Ok(pending) => {
-                            open.push(pending.close);
-                            answers.push(
-                                async move { (request_id, pending.answer.await == Ok(true)) }
-                                    .boxed_local(),
-                            );
-                        }
-                        Err(_) => {
-                            let _ = ssh.answer_host_key(&request_id, false);
-                        }
-                    }
-                }
-            },
-            result = run => return result,
+                questions.event(event, &mut None, cx);
+            }
+            result = run => {
+                questions.finish(cx);
+                return result;
+            }
         }
     }
 }
@@ -680,6 +682,9 @@ pub async fn run(
         None => return cancelled_view(),
     };
     let names: Vec<String> = test.names();
+    let Ok(turn) = cx.update(Turn::new) else {
+        return cancelled_view();
+    };
     loop {
         let place = test.place();
         let last = place.n == place.total;
@@ -713,7 +718,8 @@ pub async fn run(
         let mut credential: Option<Credential> = None;
         loop {
             let typed = credential.is_some();
-            let Some((back, result)) = step(test, credential.take(), hop.as_ref(), cx).await else {
+            let Some((back, result)) = step(test, credential.take(), hop.as_ref(), &turn, cx).await
+            else {
                 return cancelled_view();
             };
             test = back;
@@ -736,15 +742,18 @@ pub async fn run(
                 SecretKind::Password => planned.address.clone(),
                 SecretKind::Passphrase => planned.key_path.clone(),
             };
-            let Ok(pending) =
-                cx.update(|window, cx| ask_test_secret(prompt, subject, hop.as_ref(), window, cx))
-            else {
+            turn.comes(cx).await;
+            let Ok(pending) = cx.update(|window, cx| {
+                let unexpected = turn.unexpected(cx);
+                ask_test_secret(prompt, subject, hop.as_ref(), unexpected, window, cx)
+            }) else {
                 return cancelled_view();
             };
             match pending.answer.await {
                 Ok(Some(c)) => credential = Some(c),
                 _ => return cancelled_view(),
             }
+            turn.answered(cx);
         }
     }
 }

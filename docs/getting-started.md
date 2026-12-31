@@ -73,6 +73,16 @@ When a password or passphrase is needed and none is stored, Carapace asks for it
 
 A saved secret is tied to the host's resolved address (user, hostname, port) or key path. If you change those, the saved secret is no longer used and Carapace asks again. To remove it yourself, open the host page and choose **Forget saved password** (or passphrase).
 
+### Questions of the server
+
+Some servers ask their own questions to sign in: a one-time code, or a password asked by PAM. This is called keyboard-interactive authentication. It can come after the host's password or key, or replace it. Carapace shows the questions in the **Server questions** dialog, with the address of the host asking. The text is the server's own. Fill in the fields and choose **Continue**. The server can ask several times in a row, and after a wrong answer it can ask again. **Cancel** stops the connection.
+
+Answers are not saved, so a server that asks for a code asks again at each connection. When the server does not accept the password method and its only question asks for a password, Carapace answers it once with the host's password, if there is one, without showing the dialog. Any other question, such as a code, is shown.
+
+When the server takes more than a second to reply, a dialog says so and shows what the server wrote, for example a request to approve the sign-in on your phone. **Cancel** works during that time too. In all, the server has two minutes to reply, not counting the time you take to answer.
+
+A question waits until no other dialog is open and you have not pressed a key for a second. In the half second after it opens, keys are ignored, so that what you were typing somewhere else does not end up in it.
+
 ## Open a host in your system terminal
 
 Right-click a host in the sidebar and choose **New system terminal**. Carapace opens your operating system's terminal running the `ssh` client installed on your computer, with the host's user, hostname, port and key file, resolved with the environment selected for its project.

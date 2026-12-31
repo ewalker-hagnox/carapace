@@ -2,6 +2,8 @@
 //! owns its stream and outlives a cancelled connect, and a channel of another connection has no
 //! socket to shut down, so the stream itself is made to fail.
 
+use std::collections::VecDeque;
+use std::future::poll_fn;
 use std::io;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -23,6 +25,12 @@ struct State {
     /// russh reads and writes from two halves, which may wait in different tasks.
     reader: Option<Waker>,
     writer: Option<Waker>,
+    /// `None` once the connection let go of the stream.
+    inner: Option<Box<dyn Wire>>,
+    /// Read by [`Cutter::hung_up`] and not yet by the connection.
+    ahead: VecDeque<u8>,
+    /// The peer closed, seen by [`Cutter::hung_up`].
+    over: bool,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -32,7 +40,6 @@ fn lock(state: &Shared) -> MutexGuard<'_, State> {
 }
 
 pub struct Cuttable {
-    inner: Box<dyn Wire>,
     state: Shared,
     /// Dropped with the stream, which tells the [`Cutter`].
     _open: oneshot::Sender<()>,
@@ -46,11 +53,13 @@ pub struct Cutter {
 }
 
 pub fn cuttable(inner: impl Wire + 'static) -> (Cuttable, Cutter) {
-    let state = Shared::default();
+    let state = Arc::new(Mutex::new(State {
+        inner: Some(Box::new(inner)),
+        ..State::default()
+    }));
     let (open, dropped) = oneshot::channel();
     (
         Cuttable {
-            inner: Box::new(inner),
             state: state.clone(),
             _open: open,
         },
@@ -69,6 +78,51 @@ impl Cutter {
             let _ = (&mut self.open).await;
             self.armed = false;
         }
+    }
+
+    /// Resolves once the peer closed the stream, for a time when the connection does not read:
+    /// russh stops while it waits for the answers to a server's questions. What comes meanwhile
+    /// is kept for it; over `AHEAD` bytes, the peer is no longer listened to.
+    pub fn hung_up(&self) -> impl Future<Output = ()> + use<'_> {
+        /// The stream keeps one waker for its reads: the connection has to give its own again.
+        struct GiveBack<'a>(&'a Shared);
+        impl Drop for GiveBack<'_> {
+            fn drop(&mut self) {
+                let reader = lock(self.0).reader.take();
+                if let Some(waker) = reader {
+                    waker.wake();
+                }
+            }
+        }
+        let back = GiveBack(&self.state);
+        poll_fn(move |cx| {
+            // The whole guard moves in: its field alone would be copied, and the guard dropped now.
+            let back = &back;
+            let mut state = lock(back.0);
+            let State {
+                inner,
+                ahead,
+                over,
+                cut,
+                ..
+            } = &mut *state;
+            let Some(inner) = inner.as_mut().filter(|_| !*over && !*cut) else {
+                return Poll::Ready(());
+            };
+            while ahead.len() < AHEAD {
+                let mut chunk = [0; 4096];
+                let mut buf = ReadBuf::new(&mut chunk);
+                match Pin::new(&mut *inner).poll_read(cx, &mut buf) {
+                    Poll::Pending => return Poll::Pending,
+                    Poll::Ready(Ok(())) if !buf.filled().is_empty() => ahead.extend(buf.filled()),
+                    Poll::Ready(_) => {
+                        *over = true;
+                        return Poll::Ready(());
+                    }
+                }
+            }
+            Poll::Pending
+        })
     }
 }
 
@@ -229,54 +283,78 @@ fn aborted<T>() -> Poll<io::Result<T>> {
 
 impl AsyncRead for Cuttable {
     fn poll_read(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        {
-            let mut state = lock(&self.state);
-            if state.cut {
-                return aborted();
-            }
-            state.reader = Some(cx.waker().clone());
+        let mut state = lock(&self.state);
+        if state.cut {
+            return aborted();
         }
-        Pin::new(&mut self.inner).poll_read(cx, buf)
+        if !state.ahead.is_empty() {
+            let n = buf.remaining().min(state.ahead.len());
+            for byte in state.ahead.drain(..n) {
+                buf.put_slice(&[byte]);
+            }
+            return Poll::Ready(Ok(()));
+        }
+        if state.over {
+            return Poll::Ready(Ok(()));
+        }
+        state.reader = Some(cx.waker().clone());
+        match &mut state.inner {
+            Some(inner) => Pin::new(inner).poll_read(cx, buf),
+            None => aborted(),
+        }
     }
 }
 
 impl Cuttable {
-    /// `false` once cut; otherwise the writer is woken by a later cut.
-    fn writable(&self, cx: &Context<'_>) -> bool {
+    /// `poll` on the stream, unless it is cut; a later cut wakes the writer.
+    fn write_with<T>(
+        &self,
+        cx: &mut Context<'_>,
+        poll: impl FnOnce(Pin<&mut Box<dyn Wire>>, &mut Context<'_>) -> Poll<io::Result<T>>,
+    ) -> Poll<io::Result<T>> {
         let mut state = lock(&self.state);
-        if !state.cut {
-            state.writer = Some(cx.waker().clone());
+        if state.cut {
+            return aborted();
         }
-        !state.cut
+        state.writer = Some(cx.waker().clone());
+        match &mut state.inner {
+            Some(inner) => poll(Pin::new(inner), cx),
+            None => aborted(),
+        }
     }
 }
 
 impl AsyncWrite for Cuttable {
     fn poll_write(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        if !self.writable(cx) {
-            return aborted();
-        }
-        Pin::new(&mut self.inner).poll_write(cx, buf)
+        self.write_with(cx, |inner, cx| inner.poll_write(cx, buf))
     }
 
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        if !self.writable(cx) {
-            return aborted();
-        }
-        Pin::new(&mut self.inner).poll_flush(cx)
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.write_with(cx, |inner, cx| inner.poll_flush(cx))
     }
 
     /// Goes through after a cut too: it is how the peer learns the stream is over.
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.inner).poll_shutdown(cx)
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        match &mut lock(&self.state).inner {
+            Some(inner) => Pin::new(inner).poll_shutdown(cx),
+            None => aborted(),
+        }
+    }
+}
+
+impl Drop for Cuttable {
+    /// Before `_open` goes: once the cutter knows, the stream is closed.
+    fn drop(&mut self) {
+        let inner = lock(&self.state).inner.take();
+        drop(inner);
     }
 }
 
@@ -298,6 +376,40 @@ mod tests {
         let err = reading.await.unwrap().unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::ConnectionAborted);
         assert!(write.write_all(b"x").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_hang_up_is_seen_while_nobody_reads_and_loses_nothing() {
+        let (near, mut far) = tokio::io::duplex(64);
+        let (mut stream, cutter) = cuttable(near);
+        // Given up with a byte read ahead: a pending read gets it.
+        let reading = tokio::spawn(async move {
+            let first = stream.read_u8().await.unwrap();
+            (first, stream)
+        });
+        tokio::task::yield_now().await;
+        {
+            let hung_up = cutter.hung_up();
+            tokio::pin!(hung_up);
+            assert!(futures_now(&mut hung_up).await.is_none());
+            far.write_all(b"a").await.unwrap();
+            assert!(futures_now(&mut hung_up).await.is_none());
+        }
+        let (first, mut stream) = reading.await.unwrap();
+        assert_eq!(first, b'a');
+
+        far.write_all(b"bc").await.unwrap();
+        drop(far);
+        cutter.hung_up().await;
+        let mut rest = Vec::new();
+        stream.read_to_end(&mut rest).await.unwrap();
+        assert_eq!(rest, b"bc");
+    }
+
+    async fn futures_now<F: Future + Unpin>(future: &mut F) -> Option<F::Output> {
+        tokio::time::timeout(Duration::from_millis(10), future)
+            .await
+            .ok()
     }
 
     #[tokio::test]

@@ -238,12 +238,15 @@ async fn deploy_to(
             .map(|c| target_label(&c.nodes, &host_id))
             .unwrap_or_else(|| host.name.clone());
         let env = model.active_environment(&host_id);
+        // The dialog of this deployment stays open meanwhile.
+        let waits = crate::connect::dialog_waits(window.window_handle(), cx);
         Some((
             crate::connect::connect(host_id.clone(), env, window, cx),
+            waits,
             label,
         ))
     });
-    let Ok(Some((connecting, label))) = connecting else {
+    let Ok(Some((connecting, waits, label))) = connecting else {
         cx.update(|cx| {
             notify(
                 notice::error(t("keys.actions.hostGone", "The host no longer exists."))
@@ -254,7 +257,9 @@ async fn deploy_to(
         return false;
     };
     // The connect flow tells the user why it failed.
-    let Ok(info) = connecting.await else {
+    let connected = connecting.await;
+    drop(waits);
+    let Ok(info) = connected else {
         return false;
     };
     let run = cx.update(|cx| {

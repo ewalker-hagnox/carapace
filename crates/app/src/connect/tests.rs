@@ -12,6 +12,8 @@ use super::dialogs::{self, ChangedKey, HostKeyQuestion, Pending, SecretAsk};
 use super::prompts::{SecretKind, SecretPrompt};
 use super::route::Kind;
 
+mod interactive;
+
 struct Blank;
 
 impl Render for Blank {
@@ -84,7 +86,7 @@ fn act(
 async fn unknown_key_is_trusted_only_by_its_accept_button(cx: &mut TestAppContext) {
     let handle = window(cx);
     let mut answer = open(handle, cx, |w, cx| {
-        dialogs::ask_host_key(question(), None, w, cx)
+        dialogs::ask_host_key(question(), None, false, w, cx)
     });
     act(handle, cx, |w, cx| w.click("host-key-accept", cx));
     settled(handle, cx).await;
@@ -96,14 +98,14 @@ async fn unknown_key_is_rejected_by_escape_enter_and_reject(cx: &mut TestAppCont
     let handle = window(cx);
     for key in ["escape", "enter"] {
         let mut answer = open(handle, cx, |w, cx| {
-            dialogs::ask_host_key(question(), None, w, cx)
+            dialogs::ask_host_key(question(), None, false, w, cx)
         });
         act(handle, cx, |w, cx| w.press(key, cx));
         settled(handle, cx).await;
         assert_eq!(answer.answer.try_recv(), Ok(Some(false)), "{key}");
     }
     let mut answer = open(handle, cx, |w, cx| {
-        dialogs::ask_host_key(question(), None, w, cx)
+        dialogs::ask_host_key(question(), None, false, w, cx)
     });
     act(handle, cx, |w, cx| {
         assert_eq!(w.find("host-key-reject").focused(), Some(true));
@@ -117,7 +119,7 @@ async fn unknown_key_is_rejected_by_escape_enter_and_reject(cx: &mut TestAppCont
 async fn a_dialog_closed_from_outside_rejects(cx: &mut TestAppContext) {
     let handle = window(cx);
     let mut answer = open(handle, cx, |w, cx| {
-        dialogs::ask_host_key(question(), None, w, cx)
+        dialogs::ask_host_key(question(), None, false, w, cx)
     });
     act(handle, cx, |w, cx| {
         use gpui_kit::component::WindowExt as _;
@@ -131,7 +133,7 @@ async fn a_dialog_closed_from_outside_rejects(cx: &mut TestAppContext) {
 async fn a_changed_key_is_replaced_only_on_request(cx: &mut TestAppContext) {
     let handle = window(cx);
     let mut answer = open(handle, cx, |w, cx| {
-        dialogs::confirm_replace(changed(), None, w, cx)
+        dialogs::confirm_replace(changed(), None, false, w, cx)
     });
     act(handle, cx, |w, cx| w.press("escape", cx));
     settled(handle, cx).await;
@@ -139,7 +141,7 @@ async fn a_changed_key_is_replaced_only_on_request(cx: &mut TestAppContext) {
 
     // Enter answers with the focused Close, never Replace.
     let mut answer = open(handle, cx, |w, cx| {
-        dialogs::confirm_replace(changed(), None, w, cx)
+        dialogs::confirm_replace(changed(), None, false, w, cx)
     });
     act(handle, cx, |w, cx| {
         assert_eq!(w.find("host-key-close").focused(), Some(true));
@@ -149,7 +151,7 @@ async fn a_changed_key_is_replaced_only_on_request(cx: &mut TestAppContext) {
     assert_eq!(answer.answer.try_recv(), Ok(Some(false)));
 
     let mut answer = open(handle, cx, |w, cx| {
-        dialogs::confirm_replace(changed(), None, w, cx)
+        dialogs::confirm_replace(changed(), None, false, w, cx)
     });
     act(handle, cx, |w, cx| w.click("host-key-replace", cx));
     settled(handle, cx).await;
@@ -166,7 +168,7 @@ fn password() -> SecretPrompt {
 fn ask(handle: AnyWindowHandle, cx: &mut TestAppContext) -> SecretAsk {
     let ask = cx
         .update_window(handle, |_, w, cx| {
-            dialogs::ask_secret(password(), "me@example.test:22".into(), None, w, cx)
+            dialogs::ask_secret(password(), "me@example.test:22".into(), None, false, w, cx)
         })
         .unwrap();
     cx.run_until_parked();
@@ -278,7 +280,7 @@ async fn cancel_and_connect_are_footer_buttons_of_one_size(cx: &mut TestAppConte
 async fn a_test_secret_closes_its_dialog_on_submit(cx: &mut TestAppContext) {
     let handle = window(cx);
     let mut answer = open(handle, cx, |w, cx| {
-        dialogs::ask_test_secret(password(), "me@example.test:22".into(), None, w, cx)
+        dialogs::ask_test_secret(password(), "me@example.test:22".into(), None, false, w, cx)
     });
     act(handle, cx, |w, cx| {
         w.input("pw", cx);
@@ -294,7 +296,7 @@ async fn a_test_secret_closes_its_dialog_on_submit(cx: &mut TestAppContext) {
 async fn host_key_fingerprints_can_be_copied(cx: &mut TestAppContext) {
     let handle = window(cx);
     let _answer = open(handle, cx, |w, cx| {
-        dialogs::ask_host_key(question(), None, w, cx)
+        dialogs::ask_host_key(question(), None, false, w, cx)
     });
     act(handle, cx, |w, cx| {
         let copy = w.find("host-key-fingerprint-copy");
@@ -421,7 +423,8 @@ async fn a_dropped_prompt_closes_its_dialog(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-async fn a_secret_being_tried_cannot_be_cancelled(cx: &mut TestAppContext) {
+async fn a_secret_being_tried_can_be_given_up(cx: &mut TestAppContext) {
+    use futures::FutureExt as _;
     let handle = window(cx);
     let mut ask = ask(handle, cx);
     act(handle, cx, |w, cx| {
@@ -429,17 +432,42 @@ async fn a_secret_being_tried_cannot_be_cancelled(cx: &mut TestAppContext) {
         w.press("enter", cx);
     });
     assert_eq!(submitted(&mut ask), Some(Some("pw".to_owned())));
-    // Escape and Cancel leave the dialog while the server answers, and send nothing.
-    act(handle, cx, |w, cx| w.press("escape", cx));
+    assert!(ask.given_up().now_or_never().is_none());
     act(handle, cx, |w, cx| w.click("credential-cancel", cx));
-    assert!(shown(handle, cx, "dialog"));
-    assert_eq!(submitted(&mut ask), None);
+    assert_eq!(ask.given_up().now_or_never(), Some(Ok(())));
+    assert!(!shown(handle, cx, "dialog"));
 
-    // Once refused, the user can cancel again.
-    act(handle, cx, |w, cx| ask.refused(w, cx));
-    act(handle, cx, |w, cx| w.click("credential-cancel", cx));
+    // A dialog closed by the connect gives nothing up.
+    let ask = self::ask(handle, cx);
+    let given_up = ask.given_up();
+    act(handle, cx, |w, cx| ask.close(w, cx));
+    assert_ne!(given_up.now_or_never(), Some(Ok(())));
+}
+
+#[gpui_kit::test]
+async fn enter_on_the_cancel_button_of_a_secret_cancels(cx: &mut TestAppContext) {
+    let handle = window(cx);
+    let mut ask = ask(handle, cx);
+    act(handle, cx, |w, cx| w.input("pw", cx));
+    tab_to("credential-cancel", handle, cx);
+    act(handle, cx, |w, cx| w.press("enter", cx));
     assert_eq!(submitted(&mut ask), Some(None));
     assert!(!shown(handle, cx, "dialog"));
+}
+
+fn tab_to(id: &'static str, handle: AnyWindowHandle, cx: &mut TestAppContext) {
+    for _ in 0..6 {
+        let mut there = false;
+        act(handle, cx, |w, cx| {
+            w.press("tab", cx);
+            w.render_frame(cx);
+            there = w.find(id).focused() == Some(true);
+        });
+        if there {
+            return;
+        }
+    }
+    panic!("Tab does not reach {id}");
 }
 
 #[gpui_kit::test]

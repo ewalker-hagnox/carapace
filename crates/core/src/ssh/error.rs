@@ -20,6 +20,10 @@ pub enum SshError {
     HostKeyRevoked,
     #[error("{0}")]
     AuthFailed(Text),
+    /// Keyboard-interactive, after the host's own method did what it could: asking for the
+    /// password again would not help.
+    #[error("{0}")]
+    Interactive(Text),
     #[error("a password or passphrase is required")]
     SecretRequired,
     #[error("the passphrase does not unlock the private key")]
@@ -64,6 +68,7 @@ impl SshError {
             Self::HostKeyChanged => "host_key_changed",
             Self::HostKeyRevoked => "host_key_revoked",
             Self::AuthFailed(_) => "auth_failed",
+            Self::Interactive(_) => "interactive_failed",
             Self::SecretRequired => "secret_required",
             Self::InvalidPassphrase | Self::PassphraseRefused(_) => "invalid_passphrase",
             Self::JumpProhibited { .. } => "jump_prohibited",
@@ -110,6 +115,10 @@ impl Localized for SshError {
                 "errors.ssh.hostKeyRequestNotFound",
                 "host key request not found"
             ),
+            Self::NotFound("authentication request") => crate::text!(
+                "errors.ssh.interactiveNotFound",
+                "authentication request not found"
+            ),
             Self::NotFound(what) => {
                 crate::text!("errors.ssh.notFound", "{what} not found", what = *what)
             }
@@ -117,7 +126,10 @@ impl Localized for SshError {
                 "errors.ssh.hostChanged",
                 "the host changed while connecting; connect again"
             ),
-            Self::InvalidInput(t) | Self::AuthFailed(t) | Self::PassphraseRefused(t) => t.clone(),
+            Self::InvalidInput(t)
+            | Self::AuthFailed(t)
+            | Self::Interactive(t)
+            | Self::PassphraseRefused(t) => t.clone(),
             Self::HostKeyRejected => {
                 crate::text!(
                     "errors.ssh.hostKeyRejected",

@@ -44,6 +44,10 @@
       "title": "The SSH agent offered no accepted key",
       "detail": "{detail}Check that the agent is running and holds a key authorized on the server."
     },
+    "interactive": {
+      "title": "Authentication not completed",
+      "detail": "{detail}Check what the server asks for, then test again."
+    },
     "wrongPassphrase": {
       "title": "Wrong passphrase for {path}",
       "detail": "Check the secret variable, or choose “Ask when connecting” and type it."
