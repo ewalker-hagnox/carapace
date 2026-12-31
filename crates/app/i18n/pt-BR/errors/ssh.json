@@ -22,6 +22,7 @@
   "keyTooLarge": "o arquivo da chave privada é grande demais",
   "keyUnparseable": "não foi possível interpretar o arquivo da chave privada",
   "keychainUnavailable": "o chaveiro do sistema não está disponível",
+  "methodNotOffered": "o servidor não aceita senha; escolha outra autenticação para este host",
   "moreNotSupported": "o servidor aceitou a primeira etapa e depois pediu um método que não está configurado para este host",
   "network": "não foi possível acessar o host ou a conexão foi perdida",
   "notFound": "não encontrado: {what}",

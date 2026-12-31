@@ -22,6 +22,7 @@
   "keyTooLarge": "le fichier de clé privée est trop volumineux",
   "keyUnparseable": "le fichier de clé privée n’a pas pu être analysé",
   "keychainUnavailable": "le trousseau du système n’est pas disponible",
+  "methodNotOffered": "le serveur n’accepte pas de mot de passe ; choisissez une autre authentification pour cet hôte",
   "moreNotSupported": "le serveur a accepté la première étape, puis a demandé une méthode qui n’est pas configurée pour cet hôte",
   "network": "impossible de joindre l’hôte, ou la connexion a été perdue",
   "notFound": "{what} introuvable",

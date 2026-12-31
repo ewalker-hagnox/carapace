@@ -22,6 +22,7 @@
   "keyTooLarge": "私钥文件过大",
   "keyUnparseable": "无法解析私钥文件",
   "keychainUnavailable": "系统钥匙串不可用",
+  "methodNotOffered": "服务器不接受密码；请为此主机选择其他认证方式",
   "moreNotSupported": "服务器通过了第一步，随后要求使用此主机未配置的认证方法",
   "network": "无法访问该主机，或连接已丢失",
   "notFound": "未找到 {what}",

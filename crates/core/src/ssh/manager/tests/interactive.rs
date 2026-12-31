@@ -61,7 +61,15 @@ async fn connect_answering(
             prompts,
         } = event
         else {
-            assert!(matches!(event, ConnectEvent::Status { .. }), "{event:?}");
+            assert!(
+                matches!(
+                    event,
+                    ConnectEvent::Status { .. }
+                        | ConnectEvent::InteractiveStarted { .. }
+                        | ConnectEvent::InteractiveNotice { .. }
+                ),
+                "{event:?}"
+            );
             continue;
         };
         assert_eq!(
@@ -228,19 +236,120 @@ async fn a_refused_password_is_forgotten_and_never_stored() {
 }
 
 #[tokio::test]
-async fn a_password_refused_in_a_prompt_is_not_given_twice_nor_deleted() {
+async fn a_password_refused_in_its_prompt_is_forgotten_and_not_given_twice() {
     let (server, env) = trusted(126, password_auth).await;
-    server.ask_only(vec![code_round()]);
-    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
-    let (result, asked) = connect_answering(&env, None, &[Some(&[CODE])]).await;
-    result.unwrap();
+    server.ask_only(vec![password_round()]);
+    store_secret(&env, SecretKind::Password, "stale");
+    let (result, asked) = connect_answering(&env, None, &[None]).await;
+    assert_eq!(result.unwrap_err(), SshError::Cancelled);
     assert_eq!(reasons(&asked), [Some(InteractiveReason::PasswordRefused)]);
-    assert_eq!(server.answers(), [[SERVER_PASSWORD], [CODE]]);
-    assert_eq!(
-        stored(&env, SecretKind::Password).as_deref(),
-        Some(SERVER_PASSWORD),
-        "the prompt was about something else"
-    );
+    assert_eq!(server.answers(), [["stale"]]);
+    assert_eq!(stored(&env, SecretKind::Password), None);
+}
+
+#[tokio::test]
+async fn the_password_never_answers_a_prompt_for_something_else() {
+    let (server, env) = trusted(126, password_auth).await;
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    let one_time = Round {
+        instructions: "Enter your one-time password.".into(),
+        ..password_round()
+    };
+    for round in [
+        code_round(),
+        Round::one("New password: ", false, CODE),
+        Round::one("One-time password: ", false, CODE),
+        Round::one("Answer: ", false, CODE),
+        one_time,
+    ] {
+        let right = round.right[0].clone();
+        server.ask_only(vec![round]);
+        let (result, asked) = connect_answering(&env, None, &[Some(&[&right])]).await;
+        result.unwrap();
+        assert_eq!(reasons(&asked), [None]);
+        env.manager.disconnect("h1").await.unwrap();
+    }
+    assert_eq!(server.answers().len(), 5);
+    assert!(stored(&env, SecretKind::Password).is_some());
+}
+
+#[tokio::test]
+async fn a_password_refused_with_a_code_is_kept_until_another_one_passes() {
+    let (server, env) = trusted(136, password_auth).await;
+    // Like PAM: which of the two was wrong is not said.
+    server.ask_only(vec![password_round(), code_round()]);
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    let (result, _) = connect_answering(
+        &env,
+        None,
+        &[Some(&["0"]), Some(&[SERVER_PASSWORD]), Some(&[CODE])],
+    )
+    .await;
+    result.unwrap();
+    assert!(stored(&env, SecretKind::Password).is_some(), "the code was");
+    env.manager.disconnect("h1").await.unwrap();
+
+    // The other way round, and given up.
+    server.ask_only(vec![
+        code_round(),
+        Round::one("Password: ", false, "changed"),
+    ]);
+    let (result, _) = connect_answering(&env, None, &[Some(&[CODE]), None]).await;
+    assert_eq!(result.unwrap_err(), SshError::Cancelled);
+    assert!(stored(&env, SecretKind::Password).is_some());
+}
+
+#[tokio::test]
+async fn a_password_followed_by_something_else_is_kept_when_refused() {
+    let (server, env) = trusted(145, password_auth).await;
+    // An approval denied on the phone.
+    let push = Round {
+        instructions: "Approve on your phone.".into(),
+        right: vec!["never".into()],
+        ..Round::default()
+    };
+    server.ask_only(vec![password_round(), push]);
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    let (result, asked) = connect_answering(&env, None, &[None]).await;
+    assert_eq!(result.unwrap_err(), SshError::Cancelled);
+    assert_eq!(reasons(&asked), [Some(InteractiveReason::AnswerRefused)]);
+    assert!(stored(&env, SecretKind::Password).is_some());
+}
+
+#[tokio::test]
+async fn a_typed_password_is_remembered_after_a_mistyped_code() {
+    let (server, env) = trusted(146, password_auth).await;
+    server.ask_only(vec![password_round(), code_round()]);
+    let typed = credential(SERVER_PASSWORD, true);
+    let replies: [Option<&[&str]>; 3] = [Some(&["0"]), Some(&[SERVER_PASSWORD]), Some(&[CODE])];
+    let (result, _) = connect_answering(&env, typed, &replies).await;
+    result.unwrap();
+    assert!(stored(&env, SecretKind::Password).is_some());
+}
+
+#[tokio::test]
+async fn a_password_accepted_in_a_prompt_is_not_sent_again_nor_deleted() {
+    let (server, env) = trusted(137, password_auth).await;
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    server.ask(vec![password_round()]);
+    server.require(&[&[KeyboardInteractive], &[PublicKey]]);
+    let (result, _) = connect_answering(&env, None, &[]).await;
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), "interactive_failed");
+    assert!(error.to_string().contains("accepted the first step"));
+    // Neither method: the server never sees the password.
+    server.require(&[&[PublicKey]]);
+    let (result, _) = connect_answering(&env, None, &[]).await;
+    assert_eq!(result.unwrap_err().code(), "interactive_failed");
+    assert!(server.passwords().is_empty());
+    assert!(stored(&env, SecretKind::Password).is_some());
+
+    // Wanted by its own method too.
+    server.require(&[&[KeyboardInteractive], &[Password]]);
+    let (result, _) = connect_answering(&env, None, &[]).await;
+    result.unwrap();
+    assert_eq!(server.passwords(), [SERVER_PASSWORD]);
+    assert!(stored(&env, SecretKind::Password).is_some());
 }
 
 #[tokio::test]
@@ -323,6 +432,117 @@ async fn a_prompt_outlasts_the_connect_timeout_and_ends_with_its_own() {
     assert_eq!(late.code(), "not_found");
 }
 
+/// A server that sends an empty round, then nothing.
+fn silent() -> Vec<Round> {
+    vec![Round {
+        delay: Duration::from_secs(30),
+        ..Round::default()
+    }]
+}
+
+#[tokio::test]
+async fn a_connect_kept_waiting_by_the_server_can_be_cancelled() {
+    let (server, env) = trusted(138, password_auth).await;
+    server.ask_only(silent());
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let emit: Emit = Arc::new(move |e| {
+        let _ = tx.send(e);
+    });
+    let (stop, cancel) = tokio::sync::oneshot::channel();
+    let typed = credential(SERVER_PASSWORD, true);
+    let connect = env
+        .manager
+        .connect_timed(&env.target, typed, &|| true, cancel, emit);
+    let cancelling = async {
+        while !matches!(
+            rx.recv().await,
+            Some(ConnectEvent::InteractiveStarted { .. })
+        ) {}
+        while server.answers().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        drop(stop);
+        Instant::now()
+    };
+    let (result, cancelled) = tokio::join!(connect, cancelling);
+    assert_eq!(result.err(), Some(SshError::Cancelled));
+    assert!(cancelled.elapsed() < Duration::from_secs(1));
+    assert_eq!(stored(&env, SecretKind::Password), None);
+    assert!(env.manager.list().await.is_empty());
+}
+
+#[tokio::test]
+async fn the_waits_for_the_server_add_up_and_the_prompts_do_not() {
+    let server = start_server(139).await;
+    let prompt = Duration::from_millis(1000);
+    let env = env_with(server.port, Duration::from_millis(500), prompt, key_auth);
+    trust_server(&env, &server);
+    let slow = Round {
+        delay: Duration::from_millis(400),
+        ..Round::default()
+    };
+    server.ask_second(vec![slow; 10]);
+    let started = Instant::now();
+    let (result, _) = connect_answering(&env, None, &[]).await;
+    assert_eq!(result.unwrap_err(), SshError::Timeout);
+    assert!(started.elapsed() < prompt * 2);
+
+    server.ask_second(vec![code_round(), code_round()]);
+    let (task, mut rx) = start_connect(&env);
+    for _ in 0..2 {
+        let id = next_question(&mut rx).await;
+        tokio::time::sleep(prompt * 7 / 10).await;
+        let code = Some(vec![CODE.into()]);
+        env.manager.answer_interactive(&id, code).unwrap();
+    }
+    task.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_server_that_hangs_up_ends_its_question() {
+    let (server, env) = trusted(143, key_auth).await;
+    server.ask_second(vec![code_round()]);
+    let (task, mut rx) = start_connect(&env);
+    let id = next_question(&mut rx).await;
+    server.hang_up();
+    let ended = tokio::time::timeout(Duration::from_secs(2), task).await;
+    assert_eq!(ended.unwrap().unwrap().unwrap_err(), SshError::Network);
+    assert!(env.manager.answer_interactive(&id, None).is_err());
+}
+
+#[tokio::test]
+async fn what_the_server_says_without_a_question_is_passed_on() {
+    let (server, env) = trusted(144, key_auth).await;
+    server.ask_second(vec![
+        Round::default(),
+        Round {
+            name: "Sign-in".into(),
+            instructions: "Approve on\u{202e} your phone.".into(),
+            ..Round::default()
+        },
+    ]);
+    let (task, mut rx) = start_connect(&env);
+    task.await.unwrap().unwrap();
+    let mut said = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        if let ConnectEvent::InteractiveNotice { name, instructions } = event {
+            said.push((name, instructions));
+        }
+    }
+    assert_eq!(
+        said,
+        [("Sign-in".to_owned(), "Approve on your phone.".to_owned())]
+    );
+    // An extra connection would send another request to the phone.
+    assert!(env.manager.sessions.lock().await["h1"].reuse.is_none());
+    env.manager.disconnect("h1").await.unwrap();
+
+    // OpenSSH ends every PAM sign-in with an empty round: nothing was asked.
+    server.ask(vec![Round::default()]);
+    connect_once(&env, None).await.unwrap();
+    assert!(env.manager.sessions.lock().await["h1"].reuse.is_some());
+}
+
 async fn next_question(rx: &mut Events) -> String {
     loop {
         if let ConnectEvent::Interactive { request_id, .. } = rx.recv().await.expect("no prompt") {
@@ -339,6 +559,7 @@ async fn hostile_text_is_cleaned_and_endless_questions_end_the_connect() {
         instructions: "line\n".repeat(500),
         prompts: vec![(format!("\u{202e}Code\0{}", "x".repeat(9000)), false)],
         right: vec![CODE.into()],
+        ..Round::default()
     }]);
     let (result, asked) = connect_answering(&env, None, &[Some(&[CODE])]).await;
     result.unwrap();

@@ -22,6 +22,7 @@
   "keyTooLarge": "die private Schlüsseldatei ist zu groß",
   "keyUnparseable": "die private Schlüsseldatei konnte nicht analysiert werden",
   "keychainUnavailable": "der Systemschlüsselbund ist nicht verfügbar",
+  "methodNotOffered": "der Server akzeptiert kein Passwort; wählen Sie eine andere Authentifizierung für diesen Host",
   "moreNotSupported": "der Server hat den ersten Schritt akzeptiert und dann eine Methode verlangt, die für diesen Host nicht eingerichtet ist",
   "network": "der Host ist nicht erreichbar oder die Verbindung wurde unterbrochen",
   "notFound": "{what} nicht gefunden",

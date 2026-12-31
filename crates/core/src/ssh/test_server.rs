@@ -76,6 +76,8 @@ struct Shared {
     rounds: Arc<Mutex<Vec<Round>>>,
     /// The answers of every round a client answered.
     answers: Arc<Mutex<Vec<Vec<String>>>>,
+    /// Closes the TCP connections, without a word.
+    hang_up: Arc<tokio::sync::Notify>,
     fs: MemFs,
 }
 
@@ -87,6 +89,8 @@ pub struct Round {
     /// The text, and whether the answer may be shown.
     pub prompts: Vec<(String, bool)>,
     pub right: Vec<String>,
+    /// How long the server takes to reply to the answers.
+    pub delay: Duration,
 }
 
 impl Round {
@@ -186,6 +190,11 @@ impl TestServer {
     /// The answers of every round clients answered, right or not.
     pub fn answers(&self) -> Vec<Vec<String>> {
         self.shared.answers.lock().unwrap().clone()
+    }
+
+    /// Drops every client, without an SSH disconnect.
+    pub fn hang_up(&self) {
+        self.shared.hang_up.notify_waiters();
     }
 
     /// TCP connections accepted so far, served or not.
@@ -306,6 +315,7 @@ impl server::Handler for AcceptAll {
                     .collect();
                 let right = rounds[self.round].right == given;
                 self.shared.answers.lock().unwrap().push(given);
+                tokio::time::sleep(rounds[self.round].delay).await;
                 self.round += 1;
                 if !right || self.round == rounds.len() {
                     return Ok(self.verdict(MethodKind::KeyboardInteractive, right));
@@ -571,11 +581,19 @@ pub async fn start_server(seed: u8) -> TestServer {
                 passed: 0,
                 round: 0,
             };
+            let hang_up = accepted.hang_up.clone();
             let open = accepted.open_sessions.clone();
             open.fetch_add(1, Ordering::SeqCst);
             tokio::spawn(async move {
-                if let Ok(session) = server::run_stream(config, socket, handler).await {
-                    let _ = session.await;
+                let (socket, _cutter) = super::cut::cuttable(socket);
+                let serve = async {
+                    if let Ok(session) = server::run_stream(config, socket, handler).await {
+                        let _ = session.await;
+                    }
+                };
+                tokio::select! {
+                    () = serve => {}
+                    () = hang_up.notified() => {}
                 }
                 open.fetch_sub(1, Ordering::SeqCst);
             });

@@ -22,6 +22,7 @@
   "keyTooLarge": "the private key file is too large",
   "keyUnparseable": "the private key file could not be parsed",
   "keychainUnavailable": "the system keychain is not available",
+  "methodNotOffered": "the server does not accept a password; choose another authentication for this host",
   "moreNotSupported": "the server accepted the first step, then asked for a method this host is not set up for",
   "network": "could not reach the host or the connection was lost",
   "notFound": "{what} not found",

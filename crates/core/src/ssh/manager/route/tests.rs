@@ -316,7 +316,10 @@ async fn every_hop_is_checked_against_known_hosts() {
                 assert_eq!(port, c.servers[2].port);
                 fingerprint = Some(f);
             }
-            ConnectEvent::HostKeyPrompt { .. } | ConnectEvent::Interactive { .. } => {
+            ConnectEvent::HostKeyPrompt { .. }
+            | ConnectEvent::Interactive { .. }
+            | ConnectEvent::InteractiveStarted { .. }
+            | ConnectEvent::InteractiveNotice { .. } => {
                 panic!("a changed key is not a prompt")
             }
             ConnectEvent::Status { .. } => {}

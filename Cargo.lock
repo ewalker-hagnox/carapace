@@ -1154,6 +1154,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "icu_properties",
  "keyring",
  "libc",
  "log",

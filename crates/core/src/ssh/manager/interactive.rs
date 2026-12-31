@@ -15,6 +15,7 @@ use tokio::sync::oneshot;
 use tokio::time::timeout;
 use uuid::Uuid;
 
+use super::super::cut::Cutter;
 use super::{
     ClientHandler, ConnectEvent, Credentials, Emit, InPrompt, Shared, SshError, Target,
     try_configured,
@@ -33,6 +34,10 @@ const NAME_CHARS: usize = 80;
 /// Some modules put a menu in the prompt itself, one line per device.
 const TEXT_CHARS: usize = 1000;
 const TEXT_LINES: usize = 20;
+/// Marks stacked on one character; Vietnamese or Hebrew use two or three.
+const MARKS: usize = 3;
+/// A reply slower than this may have waited for the user, on a phone for example.
+const BY_HAND: Duration = Duration::from_secs(3);
 
 /// Why the server asks, when there is something to say about what came before.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -65,21 +70,33 @@ pub(super) enum PasswordUse {
     #[default]
     Unused,
     Accepted,
-    /// By the password method: it is wrong.
+    /// It is wrong: refused by the password method, or as the only answer to a prompt that asks
+    /// for a password.
     Refused,
-    /// As the answer to a prompt, which may have been about something else.
-    RefusedInPrompt,
+    /// Refused with other answers, any of which may be the wrong one, or after something else
+    /// happened, such as an approval on a phone.
+    Doubtful,
 }
 
 /// What a caller of `open` needs to know about the authentication, failed ones included.
 #[derive(Debug, Default)]
 pub(super) struct Seen {
     pub password: PasswordUse,
-    /// The user answered prompts: the connection cannot be made again without them.
+    /// The user answered prompts or had something to do elsewhere: the connection cannot be made
+    /// again without them.
     pub asked: bool,
     /// The server waits for answers that will not come. russh reads nothing else until then, a
     /// disconnect included.
     pub unanswered: bool,
+}
+
+impl Seen {
+    /// One that was accepted once stays right, whatever the server says of a later use.
+    fn refused(&mut self, how: PasswordUse) {
+        if self.password != PasswordUse::Accepted {
+            self.password = how;
+        }
+    }
 }
 
 /// How far one method got.
@@ -111,6 +128,8 @@ pub(super) struct Asker<'a> {
     pub emit: &'a Emit,
     pub pending: &'a PendingAnswers,
     pub shared: &'a Arc<Shared>,
+    pub wire: &'a Cutter,
+    /// Of one prompt, and of all the time spent waiting for the server.
     pub timeout: Duration,
     /// `false` for an extra connection: nobody is there to answer.
     pub allowed: bool,
@@ -171,30 +190,126 @@ impl Asker<'_> {
                 })
                 .collect(),
         });
-        match timeout(self.timeout, rx).await {
+        let answered = tokio::select! {
+            biased;
+            answered = timeout(self.timeout, rx) => answered,
+            () = self.wire.hung_up() => return Err(SshError::Network),
+        };
+        match answered {
             Ok(Ok(Some(answers))) if answers.len() == prompts.len() => Ok(answers),
             Ok(_) => Err(SshError::Cancelled),
             Err(_) => Err(SshError::Timeout),
         }
     }
+
+    fn started(&self) {
+        (self.emit)(ConnectEvent::InteractiveStarted {
+            hostname: self.target.hostname.clone(),
+            port: self.target.port,
+            username: self.target.username.clone(),
+        });
+    }
+
+    /// Shows what the server says without asking anything; `false` when it said nothing.
+    fn notice(&self, name: &str, instructions: &str) -> bool {
+        let name = clean(name, NAME_CHARS, 1);
+        let instructions = clean(instructions, TEXT_CHARS, TEXT_LINES);
+        let said = !name.is_empty() || !instructions.is_empty();
+        if said {
+            (self.emit)(ConnectEvent::InteractiveNotice { name, instructions });
+        }
+        said
+    }
+}
+
+/// The time the server may take over all its replies, prompts apart: one that keeps the user
+/// waiting round after round is given up.
+struct Patience(Duration);
+
+impl Patience {
+    async fn wait<T>(
+        &mut self,
+        limit: Duration,
+        call: impl Future<Output = Result<T, SshError>>,
+    ) -> Result<T, SshError> {
+        let started = Instant::now();
+        let result = timeout(limit.min(self.0), call).await;
+        self.0 = self.0.saturating_sub(started.elapsed());
+        result.map_err(|_| SshError::Timeout)?
+    }
+}
+
+/// Words that ask for a password, in the languages of the servers' systems. Matched anywhere:
+/// compounds are common.
+const PASSWORD: &str = "\
+    password|passwd|passwort|kennwort|mot de passe|contraseña|senha|palavra-passe|\
+    wachtwoord|lösenord|adgangskode|passord|salasana|hasło|heslo|jelszó|parola|пароль|密码|密碼|\
+    口令|パスワード|암호|비밀번호";
+
+/// Whole words that make it another secret: a code, or a new password.
+const OTHER: &str = "\
+    new|code|codes|otp|totp|hotp|token|pin|one|once|time|temporary|current|old|expired|\
+    again|retype|repeat|confirm|reenter|re|sms|duo|2fa|mfa|factor|second|neues|neue|neuen|\
+    altes|aktuelles|wiederholen|nouveau|actuel|ancien|unique|usage|jeton|confirmer|\
+    confirmez|nueva|nuevo|actual|único|uso|código|nova|novo|atual|nuova|nieuw|nieuwe|nytt|\
+    новый|одноразовый|код|nya|nuvarande|upprepa|gammalt|ny|nyt|nye|nuværende|nåværende|\
+    gentag|gjenta|gammel|gammelt|uusi|uuden|nykyinen|toista|vahvista|vanha|nowe|obecne|\
+    aktualne|powtórz|stare|nové|současné|aktuální|zopakujte|znovu|staré|új|jelenlegi|\
+    ismét|régi|attuale|vecchia|ripeti|conferma|nouă|unică|actuală|yeni|tek|eski|нового|\
+    текущий|старый|huidig|huidige|oud|oude|herhaal|kod|kód|kode|koodi|codice|cod|codigo";
+
+/// The same inside a word, or in a script without spaces.
+const OTHER_PART: &str = "\
+    passcode|onetime|verif|authenticat|einmal|bestätig|新|一次|动态|動態|验证|驗證|确认|確認|再次|ワンタイム|\
+    コード|새|일회용|인증|jednoraz|jednoráz|eenmalig|engång|engang|kertakäyttö|egyszer|monouso|\
+    одноразов|повтор|подтверд|tempor|expir|confirm|bevestig|bekräft|bekræft|bekreft|\
+    potwierd|potvr|旧|舊|当前|當前|現在|古い|現|현재|기존|확인";
+
+/// Whether `text` says a secret is something else than the usual password.
+fn other_secret(text: &str) -> bool {
+    let text = text.to_lowercase();
+    OTHER_PART.split('|').any(|w| text.contains(w))
+        || text
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| OTHER.split('|').any(|w| w == word))
+}
+
+/// Whether a prompt asks for the user's password, and nothing makes it doubtful. Letters written
+/// with separate accents could hide a word of the lists: also doubtful.
+fn asks_password(prompt: &str) -> bool {
+    let text = clean(prompt, TEXT_CHARS, TEXT_LINES).to_lowercase();
+    !text.chars().any(mark) && PASSWORD.split('|').any(|w| text.contains(w)) && !other_secret(&text)
 }
 
 /// Characters that show nothing or reorder the text around them.
 fn invisible(c: char) -> bool {
     c.is_control()
         || matches!(c,
-            '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
+            | '\u{ffa0}' | '\u{1d173}'..='\u{1d17a}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
             | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}'
-            | '\u{e0000}'..='\u{e007f}')
+            | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// Marks drawn on the character before them, which pile up over the lines around.
+fn mark(c: char) -> bool {
+    use icu_properties::CodePointMapData;
+    use icu_properties::props::GeneralCategory::{self, EnclosingMark, NonspacingMark};
+    matches!(
+        CodePointMapData::<GeneralCategory>::new().get(c),
+        NonspacingMark | EnclosingMark
+    )
 }
 
 /// Server text made safe to show: line breaks kept (as spaces when `max_lines` is 1), other
-/// control and invisible characters removed, at most `max_chars` characters and `max_lines`
-/// lines, with an ellipsis where it was cut.
+/// control and invisible characters removed, few marks on one character, at most
+/// `max_chars` characters and `max_lines` lines, with an ellipsis where it was cut.
 fn clean(text: &str, max_chars: usize, max_lines: usize) -> String {
     let mut out = String::new();
     let (mut chars, mut lines, mut breaks) = (0, 1, 0);
     let mut spaces = String::new();
+    let mut marks = 0;
     for c in text.chars() {
         let c = match c {
             '\n' | '\u{2028}' | '\u{2029}' if max_lines > 1 => {
@@ -206,6 +321,10 @@ fn clean(text: &str, max_chars: usize, max_lines: usize) -> String {
             c if invisible(c) => continue,
             c => c,
         };
+        marks = if mark(c) { marks + 1 } else { 0 };
+        if marks > MARKS {
+            continue;
+        }
         if c.is_whitespace() {
             // Kept back: spaces at the end of a line are dropped.
             if chars + spaces.chars().count() < max_chars {
@@ -267,6 +386,13 @@ fn more_not_supported() -> SshError {
     ))
 }
 
+fn not_offered() -> SshError {
+    SshError::Interactive(crate::text!(
+        "errors.ssh.methodNotOffered",
+        "the server does not accept a password; choose another authentication for this host"
+    ))
+}
+
 /// Whether the host's own method is still to be run.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Own {
@@ -286,7 +412,8 @@ enum Exchange {
 }
 
 /// `limit` bounds the host's own method. A keyboard-interactive reply can wait for something the
-/// user does elsewhere, such as approving a sign-in on a phone: it gets the time of a prompt.
+/// user does elsewhere, such as approving a sign-in on a phone: it gets the time of a prompt, once
+/// for the whole connect.
 pub(super) async fn authenticate(
     handle: &mut Handle<ClientHandler>,
     credentials: &Credentials,
@@ -295,34 +422,35 @@ pub(super) async fn authenticate(
     seen: &mut Seen,
 ) -> Result<(), SshError> {
     let username = asker.target.username.as_str();
-    let (method, own_refused) = match credentials {
-        Credentials::Password(_) => (MethodKind::Password, InteractiveReason::PasswordRefused),
-        _ => (MethodKind::PublicKey, InteractiveReason::KeyRefused),
+    let mut patience = Patience(asker.timeout.max(limit));
+    let is_password = matches!(credentials, Credentials::Password(_));
+    let (method, own_refused) = if is_password {
+        (MethodKind::Password, InteractiveReason::PasswordRefused)
+    } else {
+        (MethodKind::PublicKey, InteractiveReason::KeyRefused)
     };
-    // Asked first for a password: one the server does not take by this method is not refused, and
-    // can answer its prompt instead.
-    let mut offered = match credentials {
-        Credentials::Password(_) => match limited(limit, handle.authenticate_none(username)).await?
-        {
+    // Asked first for a password: one the server does not take by this method is not sent to it,
+    // and can answer its prompt instead.
+    let mut offered = None;
+    if is_password {
+        let none = network(handle.authenticate_none(username));
+        match patience.wait(limit, none).await? {
             AuthResult::Success => return Ok(()),
             AuthResult::Failure {
                 remaining_methods, ..
-            } => Some(remaining_methods),
-        },
-        _ => None,
-    };
+            } => offered = Some(remaining_methods).filter(|m| !m.is_empty()),
+        }
+    }
     let mut own = Own::Waiting;
+    let mut accepted = false;
     let mut reason = None;
     let mut rounds = 0;
     for _ in 0..MAX_STEPS {
+        // Not known yet: only the method itself will tell.
         let has = |m: MethodKind| offered.as_ref().is_some_and(|o| o.contains(&m));
-        let interactive = has(MethodKind::KeyboardInteractive);
-        if own == Own::Waiting && (has(method) || !interactive) {
-            let step = timeout(limit, try_configured(handle, username, credentials))
-                .await
-                .map_err(|_| SshError::Timeout)??;
-            let is_password = method == MethodKind::Password;
-            let (left, failure) = match step {
+        if own == Own::Waiting && (offered.is_none() || has(method)) {
+            let step = try_configured(handle, username, credentials);
+            let (left, failure) = match patience.wait(limit, step).await? {
                 Step::Done => {
                     if is_password {
                         seen.password = PasswordUse::Accepted;
@@ -331,6 +459,7 @@ pub(super) async fn authenticate(
                 }
                 Step::Partial(left) => {
                     own = Own::Accepted;
+                    accepted = true;
                     reason = Some(InteractiveReason::MoreNeeded);
                     if is_password {
                         seen.password = PasswordUse::Accepted;
@@ -339,7 +468,7 @@ pub(super) async fn authenticate(
                 }
                 Step::Refused(left) => {
                     if is_password {
-                        seen.password = PasswordUse::Refused;
+                        seen.refused(PasswordUse::Refused);
                     }
                     // A key can be wanted after keyboard-interactive only.
                     if is_password || left.contains(&method) {
@@ -355,8 +484,12 @@ pub(super) async fn authenticate(
             offered = Some(left);
             continue;
         }
-        if !interactive {
-            return Err(more_not_supported());
+        if !has(MethodKind::KeyboardInteractive) {
+            return Err(if accepted {
+                more_not_supported()
+            } else {
+                not_offered()
+            });
         }
         let password = match credentials {
             Credentials::Password(p)
@@ -366,10 +499,18 @@ pub(super) async fn authenticate(
             }
             _ => None,
         };
-        match exchange(handle, asker, password, reason, &mut rounds, seen).await? {
+        let mut exchange = Exchanging {
+            handle,
+            asker,
+            patience: &mut patience,
+            rounds: &mut rounds,
+            seen,
+        };
+        match exchange.run(password, reason).await? {
             Exchange::Done => return Ok(()),
             Exchange::Partial(left) => {
                 offered = Some(left);
+                accepted = true;
                 reason = Some(InteractiveReason::MoreNeeded);
             }
             Exchange::Refused { by_user: true } => return Err(answers_refused()),
@@ -379,110 +520,165 @@ pub(super) async fn authenticate(
     Err(too_many_questions())
 }
 
-/// Runs keyboard-interactive until the server accepts, refuses for good or wants another method.
-/// `password` answers the first round that is a single masked prompt, once.
-async fn exchange(
-    handle: &mut Handle<ClientHandler>,
-    asker: &Asker<'_>,
-    mut password: Option<&SecretString>,
-    mut reason: Option<InteractiveReason>,
-    rounds: &mut usize,
-    seen: &mut Seen,
-) -> Result<Exchange, SshError> {
-    let username = asker.target.username.as_str();
-    let mut tries = 0;
-    loop {
-        let (mut by_user, mut by_password) = (false, false);
-        let mut reply = limited(
-            asker.timeout,
-            handle.authenticate_keyboard_interactive_start(username, None),
-        )
-        .await?;
-        let left = loop {
-            let (name, instructions, prompts) = match reply {
-                Reply::Success => {
-                    if by_password {
-                        seen.password = PasswordUse::Accepted;
+/// What answered the rounds of one try.
+#[derive(Default)]
+struct Try {
+    by_user: bool,
+    /// The host's password.
+    by_password: bool,
+    /// More came after the host's password, or its reply took long: it may be right.
+    more: bool,
+    /// The user answered a prompt for a password, with the host's.
+    repeated: bool,
+    /// The same, with another one.
+    corrected: bool,
+}
+
+struct Exchanging<'a, 'h> {
+    handle: &'h mut Handle<ClientHandler>,
+    asker: &'a Asker<'a>,
+    patience: &'a mut Patience,
+    rounds: &'a mut usize,
+    seen: &'a mut Seen,
+}
+
+impl Exchanging<'_, '_> {
+    /// Runs keyboard-interactive until the server accepts, refuses for good or wants another
+    /// method. `own` answers the first round that is a single masked prompt for a password, once.
+    async fn run(
+        &mut self,
+        own: Option<&SecretString>,
+        mut reason: Option<InteractiveReason>,
+    ) -> Result<Exchange, SshError> {
+        let username = self.asker.target.username.as_str();
+        let mut unused = own;
+        let mut tries = 0;
+        loop {
+            let mut this = Try::default();
+            // What the server said before a prompt can make it about something else.
+            let mut other = false;
+            self.asker.started();
+            let start = self
+                .handle
+                .authenticate_keyboard_interactive_start(username, None);
+            let mut reply = self
+                .patience
+                .wait(self.asker.timeout, network(start))
+                .await?;
+            let left = loop {
+                let (name, instructions, prompts) = match reply {
+                    Reply::Success => {
+                        self.passed(&this);
+                        return Ok(Exchange::Done);
                     }
-                    return Ok(Exchange::Done);
-                }
-                Reply::Failure {
-                    remaining_methods,
-                    partial_success: true,
-                } => {
-                    if by_password {
-                        seen.password = PasswordUse::Accepted;
+                    Reply::Failure {
+                        remaining_methods,
+                        partial_success: true,
+                    } => {
+                        self.passed(&this);
+                        return Ok(Exchange::Partial(remaining_methods));
                     }
-                    return Ok(Exchange::Partial(remaining_methods));
+                    Reply::Failure {
+                        remaining_methods, ..
+                    } => break remaining_methods,
+                    Reply::InfoRequest {
+                        name,
+                        instructions,
+                        prompts,
+                    } => (name, instructions, prompts),
+                };
+                *self.rounds += 1;
+                this.more |= this.by_password;
+                if *self.rounds > MAX_ROUNDS || prompts.len() > MAX_PROMPTS {
+                    self.seen.unanswered = true;
+                    return Err(too_many_questions());
                 }
-                Reply::Failure {
-                    remaining_methods, ..
-                } => break remaining_methods,
-                Reply::InfoRequest {
-                    name,
-                    instructions,
-                    prompts,
-                } => (name, instructions, prompts),
+                other |= other_secret(&name) || other_secret(&instructions);
+                let for_password = matches!(prompts.as_slice(),
+                    [only] if !only.echo && !other && asks_password(&only.prompt));
+                let answers = if prompts.is_empty() {
+                    if self.asker.notice(&name, &instructions) {
+                        self.seen.asked = true;
+                        if !self.asker.allowed {
+                            self.seen.unanswered = true;
+                            return Err(SshError::SecretRequired);
+                        }
+                    }
+                    Vec::new()
+                } else if for_password && let Some(password) = unused.take() {
+                    this.by_password = true;
+                    vec![password.clone()]
+                } else {
+                    this.by_user = true;
+                    self.seen.asked = true;
+                    let asked = self
+                        .asker
+                        .ask(reason.take(), &name, &instructions, &prompts)
+                        .await;
+                    let answers = asked.inspect_err(|_| self.seen.unanswered = true)?;
+                    if for_password && let Some(own) = own {
+                        let same = own.expose_secret() == answers[0].expose_secret();
+                        this.repeated |= same;
+                        this.corrected |= !same;
+                    }
+                    self.asker.started();
+                    answers
+                };
+                // russh takes plain strings.
+                let answers = answers
+                    .iter()
+                    .map(|a| a.expose_secret().to_owned())
+                    .collect();
+                let sent = Instant::now();
+                let respond = self
+                    .handle
+                    .authenticate_keyboard_interactive_respond(answers);
+                reply = self
+                    .patience
+                    .wait(self.asker.timeout, network(respond))
+                    .await?;
+                if sent.elapsed() > BY_HAND {
+                    self.seen.asked = true;
+                    this.more |= this.by_password;
+                }
             };
-            *rounds += 1;
-            if *rounds > MAX_ROUNDS || prompts.len() > MAX_PROMPTS {
-                seen.unanswered = true;
-                return Err(too_many_questions());
+            if this.by_password {
+                self.seen.refused(if this.more || this.by_user {
+                    PasswordUse::Doubtful
+                } else {
+                    PasswordUse::Refused
+                });
             }
-            let masked = matches!(prompts.as_slice(), [only] if !only.echo);
-            let answers = if prompts.is_empty() {
-                Vec::new()
-            } else if masked && let Some(password) = password.take() {
-                by_password = true;
-                vec![password.clone()]
+            tries += usize::from(this.by_user);
+            let again = left.contains(&MethodKind::KeyboardInteractive) && tries < MAX_TRIES;
+            if !again || !(this.by_user || this.by_password) {
+                return Ok(Exchange::Refused { by_user: tries > 0 });
+            }
+            reason = Some(if this.by_user || this.more {
+                InteractiveReason::AnswerRefused
             } else {
-                by_user = true;
-                seen.asked = true;
-                let asked = asker
-                    .ask(reason.take(), &name, &instructions, &prompts)
-                    .await;
-                asked.inspect_err(|_| seen.unanswered = true)?
-            };
-            // russh takes plain strings.
-            let answers = answers
-                .iter()
-                .map(|a| a.expose_secret().to_owned())
-                .collect();
-            reply = limited(
-                asker.timeout,
-                handle.authenticate_keyboard_interactive_respond(answers),
-            )
-            .await?;
-        };
-        if by_password {
-            seen.password = PasswordUse::RefusedInPrompt;
+                InteractiveReason::PasswordRefused
+            });
         }
-        tries += usize::from(by_user);
-        let again = left.contains(&MethodKind::KeyboardInteractive) && tries < MAX_TRIES;
-        if !again || !(by_user || by_password) {
-            return Ok(Exchange::Refused { by_user: tries > 0 });
+    }
+
+    fn passed(&mut self, this: &Try) {
+        if this.by_password || this.repeated {
+            self.seen.password = PasswordUse::Accepted;
+        } else if this.corrected && self.seen.password == PasswordUse::Doubtful {
+            // Another password did it.
+            self.seen.password = PasswordUse::Refused;
         }
-        reason = Some(if by_user {
-            InteractiveReason::AnswerRefused
-        } else {
-            InteractiveReason::PasswordRefused
-        });
     }
 }
 
-async fn limited<T>(
-    limit: Duration,
-    call: impl Future<Output = Result<T, russh::Error>>,
-) -> Result<T, SshError> {
-    timeout(limit, call)
-        .await
-        .map_err(|_| SshError::Timeout)?
-        .map_err(|_| SshError::Network)
+async fn network<T>(call: impl Future<Output = Result<T, russh::Error>>) -> Result<T, SshError> {
+    call.await.map_err(|_| SshError::Network)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::clean;
+    use super::{asks_password, clean};
 
     fn text(s: &str) -> String {
         clean(s, 1000, 20)
@@ -515,6 +711,86 @@ mod tests {
             text("Clé à usage unique : 验证码"),
             "Clé à usage unique : 验证码"
         );
+    }
+
+    #[test]
+    fn fillers_and_piles_of_marks_are_removed() {
+        assert_eq!(
+            text("a\u{34f}b\u{115f}c\u{1160}d\u{3164}e\u{2800}f\u{fe0f}g\u{e0101}h"),
+            "abcdefgh"
+        );
+        assert_eq!(text("\u{3164}\u{2800}"), "", "nothing to show");
+        let pile = format!("a{}b", "\u{301}".repeat(50));
+        assert_eq!(text(&pile), "a\u{301}\u{301}\u{301}b");
+        // Of any script, whatever the order.
+        let mixed = format!("a{}b", "\u{8e4}\u{301}\u{6df}".repeat(20));
+        assert_eq!(text(&mixed), "a\u{8e4}\u{301}\u{6df}b");
+        assert_eq!(text("Mâ\u{323}t khâ\u{309}u"), "Mâ\u{323}t khâ\u{309}u");
+    }
+
+    #[test]
+    fn only_a_plain_password_prompt_gets_the_password() {
+        for prompt in [
+            "Password: ",
+            "Password for me@host:",
+            "(me@db1) Password:",
+            "Passwort: ",
+            "Mot de passe : ",
+            "Contraseña: ",
+            "Senha:",
+            "密码：",
+            "パスワード:",
+            "Wachtwoord:",
+            "Lösenord:",
+            "Hasło:",
+            "Heslo:",
+            "Jelszó:",
+            "Salasana:",
+            "Пароль:",
+            "비밀번호:",
+        ] {
+            assert!(asks_password(prompt), "{prompt}");
+        }
+        for prompt in [
+            "",
+            "Verification code: ",
+            "One-time password (OATH) for `me': ",
+            "One time password:",
+            "New password: ",
+            "Retype new password: ",
+            "Current password: ",
+            "Password code:",
+            "Passcode or option (1-3): ",
+            "Neues Passwort: ",
+            "Einmalpasswort: ",
+            "Nouveau mot de passe : ",
+            "Mot de passe à usage unique : ",
+            "Nueva contraseña: ",
+            "新密码：",
+            "一次性密码：",
+            "Hasło jednorazowe:",
+            "Jednorázové heslo:",
+            "Eenmalig wachtwoord:",
+            "Engångslösenord:",
+            "Engangspassord:",
+            "Kertakäyttösalasana:",
+            "Password monouso:",
+            "Nowe hasło:",
+            "Nové heslo:",
+            "Nove\u{301} heslo:",
+            "Uusi salasana:",
+            "Új jelszó:",
+            "Ny adgangskode:",
+            "Nytt lösenord:",
+            "Новый пароль:",
+            "Одноразовый пароль:",
+            "新しいパスワード:",
+            "새 비밀번호:",
+            "PIN: ",
+            "Answer: ",
+        ] {
+            assert!(!asks_password(prompt), "{prompt}");
+        }
     }
 
     #[test]

@@ -8,6 +8,8 @@
 
 ### Fixes
 
+- Password prompt: **Cancel** also works while the server checks the password, and Enter on **Cancel** cancels. Before, it sent the password.
+- The dialogs of a connection wait for their turn: they no longer open over another dialog or while you type somewhere else.
 - Editor: when the environment of an open file is deleted, the bar gives the environment's name. Before, it showed its internal id.
 - Editor: when a jump host ends, the bar names it and the dot of the tab shows the connection as lost. Before, the file only read "Disconnected".
 

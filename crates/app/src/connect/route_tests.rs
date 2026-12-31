@@ -115,6 +115,22 @@ impl Chain {
         });
     }
 
+    /// Takes the jump host of a host away.
+    fn direct(&self, i: usize, cx: &mut TestAppContext) {
+        cx.read(|cx| {
+            let host = AppModel::global(cx).read(cx).host(&self.hosts[i]).unwrap();
+            let input = HostInput {
+                name: host.name.clone(),
+                hostname: host.hostname.clone(),
+                port: host.port.to_string(),
+                username: host.username.clone(),
+                auth: host.auth.clone(),
+                jump_host_id: None,
+            };
+            cx.backend().store.update_host(&host.id, &input).unwrap();
+        });
+    }
+
     fn connect(&self, i: usize, cx: &mut TestAppContext) -> Connect {
         let id = self.hosts[i].clone();
         cx.update_window(self.window, |_, w, cx| super::connect(id, None, w, cx))
@@ -149,6 +165,8 @@ impl Chain {
     /// Answers the password prompt that is open.
     fn type_password(&self, cx: &mut TestAppContext) {
         self.wait_for("credential-submit", cx);
+        // An unexpected dialog ignores the first keys.
+        cx.executor().advance_clock(Duration::from_millis(600));
         cx.update_window(self.window, |_, w, cx| {
             w.input(SERVER_PASSWORD, cx);
             w.press("enter", cx);

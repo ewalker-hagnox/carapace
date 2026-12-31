@@ -28,9 +28,10 @@ Plain variables cannot be used in password or passphrase fields, and secret vari
 
 With keyboard-interactive authentication, the server writes the questions. They are asked only after the host key is verified, and the dialog names the host asking.
 
-- The text of the server is shown as plain text, without control or text direction characters, and long texts are cut. A server that asks more than 8 questions at once, or more than 20 times, is refused.
+- The text of the server is shown as plain text, without control, invisible or text direction characters, and long texts are cut. A server that asks more than 8 questions at once, or more than 20 times, is refused.
 - Your answers are sent to that server only. They are not logged or saved, and the fields are cleared when you submit.
-- The host's password answers a question on its own only if the host is set to password authentication, the server has not already accepted or refused it, and the question is a single one whose answer must stay hidden. It does so once per connection.
+- The host's password answers a question on its own only if the host is set to password authentication, the server has not already accepted or refused it, and the only question asks for a password, in a field that hides the answer. Carapace recognizes the word "password" in about twenty languages; a question that also mentions a code, a one-time password or a new password is left to you, and so is one it does not recognize. It does so once per connection.
+- A saved password refused as the answer to such a question is deleted from the system keychain, like one refused by the password method. If you answered other questions in the same try, or something else came after the password, such as an approval on your phone, the server does not say what was wrong: the password is kept, and deleted only if you then sign in with another one.
 
 The server can ask anything in this dialog. Do not type the password of another service in it.
 

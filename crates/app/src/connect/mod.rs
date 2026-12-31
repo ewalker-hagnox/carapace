@@ -1,13 +1,13 @@
 //! Opening a host's SSH connection from the UI: resolves the host, runs the core connect and
 //! answers its prompts (unknown host key, changed host key, missing or refused secret, questions
-//! of the server). A host
-//! with jump hosts is reached through them, connected first ([`route`]). One connection per (host, environment), shared by every terminal and files tab of that host.
+//! of the server). A host with jump hosts is reached through them, connected first ([`route`]). One connection per (host, environment), shared by every terminal and files tab of that host.
 //!
 //! Screens call [`connect`], [`disconnect`] and [`status`], and observe [`Connections`].
 //! [`connect`] tells the user about a failure itself; callers only use the result.
 
 mod dialogs;
 pub mod prompts;
+mod questions;
 mod registry;
 mod route;
 
@@ -18,12 +18,10 @@ use carapace_core::error::CommandError;
 use carapace_core::keychain::check_secret;
 use carapace_core::resolve;
 use carapace_core::ssh::{
-    ConnectEvent, ConnectionInfo, Credential, Emit, Hop, InteractiveAnswers, SshError, SshManager,
-    Target, connection_id,
+    ConnectEvent, ConnectionInfo, Credential, Emit, Hop, SshError, SshManager, Target,
+    connection_id,
 };
 use futures::channel::mpsc;
-use futures::future::LocalBoxFuture;
-use futures::stream::FuturesUnordered;
 use futures::{FutureExt as _, StreamExt as _};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::WindowExt as _;
@@ -34,14 +32,13 @@ use crate::backend::BackendExt;
 use crate::i18n::t;
 use crate::model::AppModel;
 use crate::ui::{DotStatus, notice};
-use dialogs::{ChangedKey, CloseOnDrop, SecretAsk};
+use dialogs::{ChangedKey, SecretAsk};
 use prompts::{HopContext, Next};
 use registry::ConnectFailed;
 use route::{Failure, LegResult};
 
-pub use dialogs::{
-    HostKeyQuestion, InteractiveQuestion, ask_interactive, ask_test_host_key, ask_test_secret,
-};
+pub use dialogs::ask_test_secret;
+pub use questions::{Acted, Questions, Turn, dialog_waits};
 pub use registry::{ConnState, ConnectionStatus, Connections, init, jump_ended_text};
 pub use route::name_list;
 
@@ -314,6 +311,7 @@ impl Flow {
         asking: &mut Option<SecretAsk>,
         cx: &mut AsyncWindowContext,
     ) -> LegResult {
+        let turn = cx.update(Turn::new).map_err(|_| cancelled())?;
         let mut credential: Option<Credential> = None;
         // What the prompts of this connect show: an answer never goes to a host edited since.
         let mut shown: Option<Target> = None;
@@ -323,7 +321,7 @@ impl Flow {
                 changed,
                 target,
             } = self
-                .attempt(credential.take(), shown.clone(), asking, cx)
+                .attempt(credential.take(), shown.clone(), &turn, asking, cx)
                 .await?;
             shown = shown.or(target);
             let err = match result {
@@ -352,7 +350,7 @@ impl Flow {
                         return Err(err.into());
                     };
                     self.set_state(ConnState::AwaitingHostKey, cx);
-                    if !self.replace_key(changed, cx).await? {
+                    if !self.replace_key(changed, &turn, cx).await? {
                         return Err(Failure::declined(err));
                     }
                     self.set_state(ConnState::Connecting, cx);
@@ -369,12 +367,14 @@ impl Flow {
                                 return Err(err.into());
                             };
                             let subject = prompts::subject(prompt.kind, target);
+                            turn.comes(cx).await;
                             let opened = cx
                                 .update(|window, cx| {
                                     dialogs::ask_secret(
                                         prompt,
                                         subject,
                                         self.hop.as_ref(),
+                                        turn.unexpected(cx),
                                         window,
                                         cx,
                                     )
@@ -385,6 +385,7 @@ impl Flow {
                     };
                     match ask.next().await {
                         Some(typed) => {
+                            turn.answered(cx);
                             self.set_state(ConnState::Connecting, cx);
                             credential = Some(typed);
                         }
@@ -405,11 +406,12 @@ impl Flow {
 
     /// Runs one core connect, answering its host key prompts and the server's questions while it
     /// waits. Refused when the host is no longer the one `shown`. The credential prompt still
-    /// open in `asking` makes way for the questions.
+    /// open in `asking` makes way for the questions; its Cancel stops the core connect.
     async fn attempt(
         &self,
         credential: Option<Credential>,
         shown: Option<Target>,
+        turn: &Turn,
         asking: &mut Option<SecretAsk>,
         cx: &mut AsyncWindowContext,
     ) -> Result<Attempt, CommandError> {
@@ -458,75 +460,29 @@ impl Flow {
             .map_err(|_| cancelled())?;
 
         let mut run = pin!(run.fuse());
-        let mut answers: FuturesUnordered<LocalBoxFuture<'static, (String, bool)>> =
-            FuturesUnordered::new();
-        let mut replies: FuturesUnordered<LocalBoxFuture<'static, (String, InteractiveAnswers)>> =
-            FuturesUnordered::new();
-        // Closed with the attempt: a prompt the core stopped waiting for has nothing to answer.
-        let mut open: Vec<CloseOnDrop> = Vec::new();
+        let mut questions = Questions::new(ssh, self.hop.as_ref(), false, turn, asking.as_ref());
         let mut changed = None;
         let result = loop {
             futures::select_biased! {
-                (request_id, accept) = answers.select_next_some() => {
-                    // A request already gone (timed out) fails the connect by itself.
-                    let _ = ssh.answer_host_key(&request_id, accept);
-                    if accept {
-                        self.set_state(ConnState::Authenticating, cx);
-                    }
-                }
-                (request_id, reply) = replies.select_next_some() => {
-                    let _ = ssh.answer_interactive(&request_id, reply);
-                }
-                event = events.select_next_some() => match event {
-                    ConnectEvent::Status { state } => self.set_state(state.into(), cx),
-                    ConnectEvent::HostKeyPrompt { request_id, hostname, port, algorithm, fingerprint, .. } => {
-                        self.set_state(ConnState::AwaitingHostKey, cx);
-                        let question = HostKeyQuestion { hostname, port, algorithm, fingerprint };
-                        match cx.update(|window, cx| dialogs::ask_host_key(question, self.hop.as_ref(), window, cx)) {
-                            Ok(pending) => {
-                                open.push(pending.close);
-                                answers.push(
-                                    async move { (request_id, pending.answer.await == Ok(true)) }
-                                        .boxed_local(),
-                                );
-                            }
-                            Err(_) => {
-                                let _ = ssh.answer_host_key(&request_id, false);
-                            }
-                        }
-                    }
-                    ConnectEvent::Interactive { request_id, hostname, port, username, reason, name, instructions, prompts } => {
-                        let question = InteractiveQuestion {
-                            subject: format!("{username}@{hostname}:{port}"),
-                            reason,
-                            name,
-                            instructions,
-                            prompts,
-                        };
-                        let asked = cx.update(|window, cx| {
-                            if let Some(ask) = asking.take() {
-                                ask.close(window, cx);
-                            }
-                            dialogs::ask_interactive(question, self.hop.as_ref(), window, cx)
-                        });
-                        match asked {
-                            Ok(pending) => {
-                                open.push(pending.close);
-                                replies.push(
-                                    async move { (request_id, pending.answer.await.ok().flatten()) }
-                                        .boxed_local(),
-                                );
-                            }
-                            Err(_) => {
-                                let _ = ssh.answer_interactive(&request_id, None);
-                            }
-                        }
-                    }
-                    other => changed = changed_key(other).or(changed),
+                act = pin!(questions.next().fuse()) => match questions.act(act, asking, cx) {
+                    Acted::Other => {}
+                    Acted::HostKeyAccepted => self.set_state(ConnState::Authenticating, cx),
+                    Acted::GaveUp => return Err(cancelled()),
                 },
+                event = events.select_next_some() => {
+                    if matches!(event, ConnectEvent::HostKeyPrompt { .. }) {
+                        self.set_state(ConnState::AwaitingHostKey, cx);
+                    }
+                    match questions.event(event, asking, cx) {
+                        Some(ConnectEvent::Status { state }) => self.set_state(state.into(), cx),
+                        Some(other) => changed = changed_key(other).or(changed),
+                        None => {}
+                    }
+                }
                 result = run => break result.unwrap_or_else(|| Err(cancelled())),
             }
         };
+        questions.finish(cx);
         while let Ok(event) = events.try_recv() {
             changed = changed_key(event).or(changed);
         }
@@ -546,15 +502,21 @@ impl Flow {
     async fn replace_key(
         &self,
         changed: ChangedKey,
+        turn: &Turn,
         cx: &mut AsyncWindowContext,
     ) -> Result<bool, CommandError> {
         let fingerprint = changed.fingerprint.clone();
+        turn.comes(cx).await;
         let pending = cx
-            .update(|window, cx| dialogs::confirm_replace(changed, self.hop.as_ref(), window, cx))
+            .update(|window, cx| {
+                let unexpected = turn.unexpected(cx);
+                dialogs::confirm_replace(changed, self.hop.as_ref(), unexpected, window, cx)
+            })
             .map_err(|_| cancelled())?;
         if pending.answer.await != Ok(true) {
             return Ok(false);
         }
+        turn.answered(cx);
         let replaced = cx
             .update(|_, cx| {
                 cx.backend()

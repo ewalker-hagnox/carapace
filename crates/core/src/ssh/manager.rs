@@ -81,6 +81,18 @@ pub enum ConnectEvent {
         instructions: String,
         prompts: Vec<InteractivePrompt>,
     },
+    /// The server's questions begin, or go on after an answer: it can take a while, such as an
+    /// approval on a phone.
+    InteractiveStarted {
+        hostname: String,
+        port: u16,
+        username: String,
+    },
+    /// What the server says without a question, cleaned. One of the two is not empty.
+    InteractiveNotice {
+        name: String,
+        instructions: String,
+    },
     Status {
         state: ConnectState,
     },
@@ -1124,7 +1136,15 @@ impl SshManager {
         if let Ok(mut map) = self.changed.lock() {
             map.remove(&target.connection_id);
         }
-        let mut seen = Seen::default();
+        let mut attempt = Attempted {
+            seen: Seen::default(),
+            saved: match (&source, &credentials) {
+                (Some(Source::Saved), Credentials::Password(p)) => Some(p),
+                _ => None,
+            },
+            secrets: &self.secrets,
+            target,
+        };
         let opened = self
             .open(
                 target,
@@ -1132,15 +1152,11 @@ impl SshManager {
                 &credentials,
                 &emit,
                 Mode::Connect,
-                &mut seen,
+                &mut attempt.seen,
             )
             .await;
-        // Also when the connect went on: the user may have typed the right one in a prompt.
-        if let (PasswordUse::Refused, Some(Source::Saved), Credentials::Password(p)) =
-            (seen.password, &source, &credentials)
-        {
-            forget_if_unchanged(&self.secrets, target, SecretKind::Password, p);
-        }
+        let (password, asked) = (attempt.seen.password, attempt.seen.asked);
+        drop(attempt);
         let Opened {
             handle,
             ended,
@@ -1148,9 +1164,8 @@ impl SshManager {
             guard: _guard,
             cutter,
         } = opened?;
-        let remember = remember.filter(|(kind, _)| {
-            *kind != SecretKind::Password || seen.password == PasswordUse::Accepted
-        });
+        let remember = remember
+            .filter(|(kind, _)| *kind != SecretKind::Password || password == PasswordUse::Accepted);
 
         // The host-key prompt can last minutes; the host may have been edited, moved or deleted
         // meanwhile. Checked under the lifecycle lock, which deletes and moves hold while they
@@ -1221,7 +1236,7 @@ impl SshManager {
                         .unwrap_or_default(),
                     endpoint: target.endpoint(),
                 }),
-                reuse: (!seen.asked && (source != Some(Source::Typed) || stored))
+                reuse: (!asked && (source != Some(Source::Typed) || stored))
                     .then(|| target.clone()),
                 extras: Vec::new(),
                 path,
@@ -1341,6 +1356,7 @@ impl SshManager {
             emit,
             pending: &self.answers,
             shared: &shared,
+            wire: &cutter,
             timeout: self.timeouts.prompt,
             allowed: mode != Mode::Extra,
         };
@@ -1570,6 +1586,23 @@ fn provided_or_stored(
         });
     }
     Err(SshError::SecretRequired)
+}
+
+/// A connect under way. Dropped, cancelled included, it deletes the saved password the server
+/// refused. Also when the connect goes on: the user may have typed the right one in a prompt.
+struct Attempted<'a> {
+    seen: Seen,
+    saved: Option<&'a SecretString>,
+    secrets: &'a SecretStore,
+    target: &'a Target,
+}
+
+impl Drop for Attempted<'_> {
+    fn drop(&mut self) {
+        if let (PasswordUse::Refused, Some(password)) = (self.seen.password, self.saved) {
+            forget_if_unchanged(self.secrets, self.target, SecretKind::Password, password);
+        }
+    }
 }
 
 /// Drops a saved secret the server or the key file rejected, unless it was replaced meanwhile.
