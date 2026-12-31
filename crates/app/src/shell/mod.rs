@@ -79,11 +79,16 @@ fn window_failed(reason: &str) {
         "Carapace cannot open its window.\n\n{reason}",
         &[("reason", reason)],
     );
+    native_message(&text);
+}
+
+/// A message for when no window of the app can show it.
+pub(crate) fn native_message(text: &str) {
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-        let (text, title) = (wide(&text), wide("Carapace"));
+        let (text, title) = (wide(text), wide("Carapace"));
         // SAFETY: both strings are NUL-terminated UTF-16 that outlive the call; no owner window.
         unsafe {
             MessageBoxW(

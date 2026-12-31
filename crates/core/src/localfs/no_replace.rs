@@ -8,7 +8,7 @@ pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
 
-    let wide = |p: &Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
+    let wide = |p: &Path| -> Vec<u16> { long(p).as_os_str().encode_wide().chain([0]).collect() };
     let (from, to) = (wide(from), wide(to));
     // No MOVEFILE_REPLACE_EXISTING (and no copy fallback): an existing target fails the call.
     // SAFETY: both buffers are NUL-terminated UTF-16 that outlive the call.
@@ -18,6 +18,28 @@ pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     } else {
         Ok(())
     }
+}
+
+/// A drive path near the 260 characters Windows takes otherwise gets the `\\?\` prefix, as the
+/// standard library does for its own calls.
+#[cfg(windows)]
+fn long(path: &Path) -> std::borrow::Cow<'_, Path> {
+    use std::path::{Component, PathBuf, Prefix};
+    const NEAR_MAX_PATH: usize = 240;
+
+    let mut parts = path.components();
+    let drive = matches!(
+        parts.next(),
+        Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_))
+    );
+    let plain = parts.all(|c| matches!(c, Component::RootDir | Component::Normal(_)));
+    if !drive || !plain || !path.is_absolute() || path.as_os_str().len() < NEAR_MAX_PATH {
+        return path.into();
+    }
+    // Collected again: the prefix turns off the conversion of `/`.
+    let mut out = std::ffi::OsString::from(r"\\?\");
+    out.push(path.components().collect::<PathBuf>());
+    PathBuf::from(out).into()
 }
 
 #[cfg(unix)]

@@ -9,6 +9,5 @@
   "queueFull": "the transfer queue is too large to process",
   "remoteRoot": "cannot transfer /",
   "required": "{name} is required",
-  "sourceCount": "a transfer takes 1 to {max} sources",
-  "tempNameTooLong": "{name} is too long to be written through a temporary file"
+  "sourceCount": "a transfer takes 1 to {max} sources"
 }

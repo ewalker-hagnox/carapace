@@ -63,6 +63,7 @@ pub const OWN_AREAS: &[&str] = &[
     "host_test",
     "http",
     "i18n",
+    "instance",
     "key_edit",
     "keychain",
     "keys",

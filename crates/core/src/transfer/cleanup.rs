@@ -1,0 +1,269 @@
+//! Removal of the temporary files that interrupted transfers left, as the journal knows them.
+//! A file is deleted only when it still is the recorded one; in doubt it stays and its entry
+//! goes.
+
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::oneshot;
+
+use super::journal::{Leftover, LocalId, local_id, server_key, volume};
+use super::manager::Inner;
+use super::side::blocking;
+use crate::files::{EntryKind, FsError};
+use crate::fsutil;
+use crate::localfs;
+use crate::sftp::Remote;
+
+/// An instance that quits or is being replaced by an update can still hold the journal.
+const OPEN_TRIES: u32 = 10;
+const OPEN_WAIT: Duration = Duration::from_secs(1);
+/// A job cut by a lost connection holds its file while it stops, at most about ten seconds.
+const CLAIMED_TRIES: u32 = 5;
+const CLAIMED_WAIT: Duration = Duration::from_secs(3);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Outcome {
+    Removed,
+    /// Missing, or not the file the entry is about.
+    NotOurs,
+    /// Could not be decided now: the entry stays for another time.
+    Later,
+}
+
+/// Runs `f` on a thread of its own. An offline network drive can block it for minutes, and a
+/// runtime waits for its blocking pool when it shuts down, which would keep the app from quitting.
+async fn detached<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (tx, rx) = oneshot::channel();
+    std::thread::Builder::new()
+        .name("carapace-cleanup".into())
+        .spawn(move || {
+            let _ = tx.send(f());
+        })
+        .ok()?;
+    rx.await.ok()
+}
+
+pub async fn local(inner: Arc<Inner>) {
+    for n in 0..OPEN_TRIES {
+        if n > 0 {
+            tokio::time::sleep(OPEN_WAIT).await;
+        }
+        let journal = inner.journal.clone();
+        if blocking(move || Ok(journal.open())).await.unwrap_or(true) {
+            break;
+        }
+    }
+    let mut removed = 0;
+    for left in leftovers(&inner, None).await {
+        let Some(_claim) = inner.claim(format!("local:{}", left.path)) else {
+            continue;
+        };
+        // A job may have finished with the name since the list was made.
+        if !holds(&inner, left.id).await {
+            continue;
+        }
+        let outcome = match left.file {
+            Some(file) => detached(move || remove_local(Path::new(&left.path), file))
+                .await
+                .unwrap_or(Outcome::Later),
+            None => Outcome::NotOurs,
+        };
+        if outcome != Outcome::Later {
+            done(&inner, left.id).await;
+        }
+        removed += u32::from(outcome == Outcome::Removed);
+    }
+    finish(&inner, removed).await;
+}
+
+/// Checks the identity and deletes through one handle, so a file or link swapped in meanwhile is
+/// not deleted.
+fn remove_local(path: &Path, file: LocalId) -> Outcome {
+    match fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() && !localfs::is_link(&m) => {}
+        Ok(_) => return Outcome::NotOurs,
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return missing(path, file);
+        }
+        Err(_) => return Outcome::Later,
+    }
+    let doomed = match fsutil::open_unread_for_delete(path) {
+        Ok(Some(d)) => d,
+        Ok(None) => return missing(path, file),
+        Err(e) if e.kind() == ErrorKind::InvalidInput => return Outcome::NotOurs,
+        Err(_) => return Outcome::Later,
+    };
+    match local_id(doomed.file()) {
+        Some(id) if id == file => {}
+        // Another disk took the place of the one the file is on.
+        Some(id) if volume(id) != volume(file) => return Outcome::Later,
+        _ => return Outcome::NotOurs,
+    }
+    match doomed.delete() {
+        Ok(()) => Outcome::Removed,
+        Err(e) if matches!(e.kind(), ErrorKind::InvalidInput | ErrorKind::NotFound) => {
+            Outcome::NotOurs
+        }
+        Err(_) => Outcome::Later,
+    }
+}
+
+/// A missing file is gone only if its folder is there, on the same volume: the drive can be
+/// unplugged, or not mounted yet.
+fn missing(path: &Path, file: LocalId) -> Outcome {
+    let Some(parent) = path.parent() else {
+        return Outcome::NotOurs;
+    };
+    match fsutil::open_dir(parent) {
+        Ok(dir) if dir.id.volume() == volume(file) => Outcome::NotOurs,
+        // Not a real folder any more.
+        Err(e) if e.kind() == ErrorKind::InvalidInput => Outcome::NotOurs,
+        Ok(_) | Err(_) => Outcome::Later,
+    }
+}
+
+pub async fn remote(inner: Arc<Inner>, remote: Arc<Remote>) {
+    let Some(server) = server_key(remote.identity()) else {
+        return;
+    };
+    let journal = inner.journal.clone();
+    let _ = blocking(move || Ok(journal.open())).await;
+    let channel = Arc::downgrade(&remote);
+    drop(remote);
+    let mut removed = 0;
+    for n in 0..CLAIMED_TRIES {
+        if n > 0 {
+            tokio::time::sleep(CLAIMED_WAIT).await;
+        }
+        // Not held while waiting, so that an unused channel can close.
+        let Some(remote) = channel.upgrade() else {
+            break;
+        };
+        match remote_pass(&inner, &remote, &server, &mut removed).await {
+            Pass::Claimed => {}
+            Pass::Over => break,
+        }
+    }
+    finish(&inner, removed).await;
+}
+
+enum Pass {
+    Over,
+    /// Some files are still claimed by a job.
+    Claimed,
+}
+
+async fn remote_pass(inner: &Inner, remote: &Remote, server: &str, removed: &mut u32) -> Pass {
+    let mut pass = Pass::Over;
+    for left in leftovers(inner, Some(server.to_owned())).await {
+        let Some(_claim) = inner.claim(format!("remote:{}", left.path)) else {
+            pass = Pass::Claimed;
+            continue;
+        };
+        if !holds(inner, left.id).await {
+            continue;
+        }
+        match remove_remote(remote, &left.path).await {
+            // The channel is gone; the next one goes on from here.
+            Outcome::Later => return Pass::Over,
+            Outcome::Removed => *removed += 1,
+            Outcome::NotOurs => {}
+        }
+        done(inner, left.id).await;
+    }
+    pass
+}
+
+async fn remove_remote(remote: &Remote, path: &str) -> Outcome {
+    let gone = |e: FsError| match e {
+        FsError::Network | FsError::NotConnected | FsError::Timeout => Outcome::Later,
+        _ => Outcome::NotOurs,
+    };
+    match remote.stat_link(path).await {
+        Ok(Some(m)) if m.kind == EntryKind::File => {}
+        Ok(_) => return Outcome::NotOurs,
+        Err(e) => return gone(e),
+    }
+    match remote.remove_entry(path).await {
+        Ok(()) => Outcome::Removed,
+        Err(e) => gone(e),
+    }
+}
+
+async fn leftovers(inner: &Inner, server: Option<String>) -> Vec<Leftover> {
+    let journal = inner.journal.clone();
+    blocking(move || Ok(journal.leftovers(server.as_deref())))
+        .await
+        .unwrap_or_default()
+}
+
+async fn holds(inner: &Inner, id: u64) -> bool {
+    let journal = inner.journal.clone();
+    blocking(move || Ok(journal.holds(id)))
+        .await
+        .unwrap_or(false)
+}
+
+async fn done(inner: &Inner, id: u64) {
+    let journal = inner.journal.clone();
+    let _ = blocking(move || {
+        journal.done(id);
+        Ok(())
+    })
+    .await;
+}
+
+async fn finish(inner: &Inner, removed: u32) {
+    inner.settle().await;
+    if removed > 0 {
+        log::info!("temporary files of interrupted transfers removed: {removed}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    #[test]
+    fn a_blocked_cleanup_does_not_hold_the_runtime() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .build()
+            .unwrap();
+        let (started, running) = std::sync::mpsc::channel();
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        runtime.spawn(detached(move || {
+            started.send(()).unwrap();
+            let _ = blocked.recv_timeout(Duration::from_secs(20));
+        }));
+        running.recv().unwrap();
+        let quit = Instant::now();
+        drop(runtime);
+        assert!(quit.elapsed() < Duration::from_secs(5));
+        drop(release);
+    }
+
+    #[test]
+    fn a_file_on_a_volume_that_is_away_is_for_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = fsutil::canonical(dir.path()).unwrap();
+        let path = root.join("f");
+        fs::write(&path, b"x").unwrap();
+        let id = local_id(&fs::File::open(&path).unwrap()).unwrap();
+        let away = [id[0] ^ 1, id[1], id[2]];
+        assert_eq!(remove_local(&path, away), Outcome::Later);
+        assert_eq!(remove_local(&root.join("gone"), away), Outcome::Later);
+        assert_eq!(remove_local(&root.join("gone"), id), Outcome::NotOurs);
+        assert_eq!(remove_local(&root.join("no").join("f"), id), Outcome::Later);
+        assert_eq!(remove_local(&path.join("f"), id), Outcome::NotOurs);
+        assert!(path.exists());
+        assert_eq!(remove_local(&path, id), Outcome::Removed);
+        assert!(!path.exists());
+    }
+}

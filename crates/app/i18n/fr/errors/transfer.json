@@ -9,6 +9,5 @@
   "queueFull": "la file des transferts est trop longue",
   "remoteRoot": "impossible de transférer /",
   "required": "{name} est requis",
-  "sourceCount": "un transfert prend de 1 à {max} sources",
-  "tempNameTooLong": "{name} est trop long pour être écrit via un fichier temporaire"
+  "sourceCount": "un transfert prend de 1 à {max} sources"
 }

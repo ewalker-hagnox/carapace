@@ -9,6 +9,5 @@
   "queueFull": "a fila de transferências é grande demais para processar",
   "remoteRoot": "não é possível transferir /",
   "required": "{name} é obrigatório",
-  "sourceCount": "uma transferência aceita de 1 a {max} origens",
-  "tempNameTooLong": "{name} é longo demais para ser gravado por meio de um arquivo temporário"
+  "sourceCount": "uma transferência aceita de 1 a {max} origens"
 }

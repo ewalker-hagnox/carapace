@@ -193,7 +193,7 @@ impl Remote {
     }
 
     pub async fn close_handle(&self, handle: &str, path: &str) -> Result<(), FsError> {
-        if self.broken.load(Ordering::SeqCst) {
+        if !self.usable() {
             return Ok(());
         }
         self.raw
