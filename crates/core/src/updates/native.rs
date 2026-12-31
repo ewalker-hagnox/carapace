@@ -306,9 +306,16 @@ pub fn install(release: &Release, bytes: &[u8]) -> Result<PathBuf, UpdateError> 
     Ok(exe)
 }
 
+fn relaunch_command(exe: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new(exe);
+    // This process still holds the instance lock: the new one waits for it.
+    command.arg(crate::instance::AFTER_UPDATE_ARG);
+    command
+}
+
 /// Starts the installed executable; the caller then quits.
 pub fn relaunch(exe: &Path) -> Result<(), UpdateError> {
-    std::process::Command::new(exe)
+    relaunch_command(exe)
         .spawn()
         .map(|_| ())
         .map_err(|_| UpdateError::RestartRequired)
@@ -330,6 +337,15 @@ pub fn clean_up() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_relaunch_after_an_update_says_so() {
+        let command = super::relaunch_command(std::path::Path::new("carapace"));
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            [crate::instance::AFTER_UPDATE_ARG]
+        );
+    }
+
     #[test]
     fn asset_names_match_the_release_workflow() {
         let cases = [

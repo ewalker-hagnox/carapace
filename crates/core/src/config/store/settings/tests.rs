@@ -506,3 +506,32 @@ fn an_unknown_sidebar_filter_reads_as_unset() {
     .unwrap();
     assert_eq!(s.settings().unwrap().sidebar_filter, None);
 }
+
+#[test]
+fn a_peek_reads_the_settings_and_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let names = || {
+        let mut names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(peek_settings(dir.path()), None);
+
+    // An old single file, which loading through the store would split.
+    std::fs::write(dir.path().join(LEGACY_NAME), V3_LEGACY).unwrap();
+    assert_eq!(peek_settings(dir.path()), None);
+    assert_eq!(names(), [LEGACY_NAME]);
+
+    std::fs::write(dir.path().join(SETTINGS_NAME), "language = \"fr\"\n").unwrap();
+    assert_eq!(
+        peek_settings(dir.path()).and_then(|s| s.language),
+        Some(Language::Fr)
+    );
+
+    std::fs::write(dir.path().join(SETTINGS_NAME), "not toml [").unwrap();
+    assert_eq!(peek_settings(dir.path()), None);
+    assert_eq!(names(), [LEGACY_NAME, SETTINGS_NAME]);
+}

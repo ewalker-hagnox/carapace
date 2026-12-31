@@ -91,8 +91,19 @@ In the data folder: `~/.carapace` by default, `%USERPROFILE%\.carapace` on Windo
 | `keys/` | Keys generated in the default folder |
 | `edit/` | Copies of files open in an external editor |
 | `backups/` | Copies of `data.json` taken before each import (the last 10) |
+| `instance.lock` | Empty file, locked while Carapace runs on this folder |
 
 Passwords and passphrases are in the system keychain, not in this folder.
+
+### "Carapace is already open"
+
+Only one Carapace runs on a data folder at a time: two would overwrite each other's `data.json` and `settings.toml`. A second start shows this message in a small window and exits without changing anything. Switch to the window that is already open.
+
+If no window shows, Carapace may still be closing: wait a few seconds and start it again. If it stays, end the Carapace process in Task Manager, Activity Monitor or your system monitor. The lock goes away with the process, so a crash never blocks the next start. Do not delete `instance.lock` to get around the message.
+
+On a file system without file locks, Carapace logs a warning and starts without this check.
+
+To run two Carapaces side by side, give each its own data folder (below).
 
 ### Using another data folder (`$CARAPACE_HOME`)
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Only one Carapace runs on a data folder. A second start says that Carapace is already open and exits; before, two could run and overwrite each other's `data.json` and `settings.toml`. Another `CARAPACE_HOME` is another instance. See [the FAQ](docs/faq.md#carapace-is-already-open).
+
 ## 0.6.0 (2026-12-31)
 
 ### Features

@@ -36,6 +36,10 @@
     "dark": "深色",
     "colors": "颜色…"
   },
+  "alreadyOpen": {
+    "title": "Carapace 已经打开",
+    "text": "另一个 Carapace 正在使用 {path} 中的数据。请切换到它的窗口。如果看不到任何窗口，它可能仍在关闭中：请稍后再试。"
+  },
   "windowFailed": "Carapace 无法打开窗口。\n\n{reason}",
   "tabStrip": {
     "newTerminalOn": "在 {host} 上新建终端",

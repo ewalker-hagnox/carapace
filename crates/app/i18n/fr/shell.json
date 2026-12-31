@@ -36,6 +36,10 @@
     "dark": "Sombre",
     "colors": "Couleurs…"
   },
+  "alreadyOpen": {
+    "title": "Carapace est déjà ouvert",
+    "text": "Un autre Carapace utilise les données de {path}. Passez à sa fenêtre. Si vous n’en voyez aucune, il est peut-être en train de se fermer : réessayez dans un instant."
+  },
   "windowFailed": "Carapace ne peut pas ouvrir sa fenêtre.\n\n{reason}",
   "tabStrip": {
     "newTerminalOn": "Nouveau terminal sur {host}",
