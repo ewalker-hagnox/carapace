@@ -193,6 +193,8 @@ impl gpui_kit::EventEmitter<OpenFailed> for EditorTab {}
 pub struct EditorTab {
     file: FileRef,
     name: String,
+    /// The environment's name while it exists: the banner needs it once it is deleted.
+    environment_name: Option<String>,
     editor: Entity<EditorState>,
     focus: FocusHandle,
     pub phase: Phase,
@@ -227,10 +229,14 @@ impl EditorTab {
                     this.refresh_dirty(cx);
                 }
             }),
-            cx.observe(&AppModel::global(cx), |_, _, cx| cx.notify()),
+            cx.observe(&AppModel::global(cx), |tab, _, cx| {
+                tab.remember_environment(cx);
+                cx.notify();
+            }),
         ];
         let mut tab = Self {
             name: file.name(),
+            environment_name: None,
             file,
             editor,
             focus: cx.focus_handle(),
@@ -257,6 +263,7 @@ impl EditorTab {
             tab._subscriptions
                 .push(cx.observe(&c, |_, _, cx| cx.notify()));
         }
+        tab.remember_environment(cx);
         tab.load(window, cx);
         tab
     }
@@ -398,9 +405,8 @@ impl EditorTab {
             .is_none_or(|(state, _)| state == ConnState::Connected)
     }
 
-    /// The tab's environment was deleted: saving or reconnecting would write through another
-    /// target than the one the buffer was read from.
-    fn environment_deleted(&self, cx: &App) -> Option<String> {
+    /// The name the tab's environment has now; `None` without one, or once it is deleted.
+    fn current_environment_name(&self, cx: &App) -> Option<String> {
         let FileRef::Remote {
             host_id,
             environment_id: Some(env),
@@ -410,14 +416,26 @@ impl EditorTab {
             return None;
         };
         let model = AppModel::global(cx).read(cx);
-        let project = model
-            .host(host_id)
-            .and_then(|h| h.project_id.as_deref())
-            .and_then(|p| model.project(p));
-        match project {
-            Some(p) if p.environment(env).is_some() => None,
-            _ => Some(env.clone()),
+        let project_id = model.host(host_id)?.project_id.as_deref()?;
+        Some(model.project(project_id)?.environment(env)?.name.clone())
+    }
+
+    fn remember_environment(&mut self, cx: &App) {
+        if let Some(name) = self.current_environment_name(cx) {
+            self.environment_name = Some(name);
         }
+    }
+
+    /// The tab's environment was deleted: saving or reconnecting would write through another
+    /// target than the one the buffer was read from.
+    fn environment_deleted(&self, cx: &App) -> bool {
+        matches!(
+            self.file,
+            FileRef::Remote {
+                environment_id: Some(_),
+                ..
+            }
+        ) && self.current_environment_name(cx).is_none()
     }
 
     async fn ensure_connected(this: &WeakEntity<Self>, cx: &mut AsyncWindowContext) -> bool {
@@ -430,7 +448,7 @@ impl EditorTab {
             } => Some((
                 host_id.clone(),
                 environment_id.clone(),
-                tab.connected(cx) && tab.environment_deleted(cx).is_none(),
+                tab.connected(cx) && !tab.environment_deleted(cx),
             )),
         }) else {
             return true;
@@ -440,7 +458,7 @@ impl EditorTab {
         }
         let blocked = this
             .update(cx, |tab, cx| {
-                let blocked = tab.environment_deleted(cx).is_some();
+                let blocked = tab.environment_deleted(cx);
                 tab.reconnecting = !blocked;
                 cx.notify();
                 blocked
@@ -672,28 +690,49 @@ impl EditorTab {
         }
     }
 
-    fn banner(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        if self.phase == Phase::Loading {
+    /// What to say of a session that ended, and whether reconnecting is offered.
+    pub(super) fn session_banner(&self, cx: &App) -> Option<(SharedString, bool)> {
+        let FileRef::Remote {
+            host_id,
+            environment_id,
+            ..
+        } = &self.file
+        else {
             return None;
-        }
-        if let Some(env) = self.environment_deleted(cx) {
-            return Some(
-                Alert::warning(
-                    "editor-env-deleted",
-                    tf(
-                        "editor.panel.environmentDeleted",
-                        "Session ended: environment “{name}” was deleted. Your changes cannot be saved here; you can still copy them.",
-                        &[("name", &env)],
-                    ),
-                )
-                .into_any_element(),
-            );
+        };
+        if self.environment_deleted(cx) {
+            let text = match &self.environment_name {
+                Some(name) => tf(
+                    "editor.panel.environmentDeleted",
+                    "Session ended: environment “{name}” was deleted. Your changes cannot be saved here; you can still copy them.",
+                    &[("name", name)],
+                ),
+                None => t(
+                    "editor.panel.environmentDeletedUnnamed",
+                    "Session ended: its environment was deleted. Your changes cannot be saved here; you can still copy them.",
+                ),
+            };
+            return Some((text, false));
         }
         let (state, end) = self.connection_state(cx)?;
         if state == ConnState::Connected {
             return None;
         }
-        let text = if end == Some(EndReason::Lost) {
+        // A new attempt clears the reason but keeps the jump host, as in the Files tab.
+        let jump = match end {
+            Some(EndReason::Jump) | None => {
+                crate::connect::last_end(host_id, environment_id.as_deref(), cx).jump
+            }
+            _ => None,
+        };
+        let text = if let Some(jump) = jump {
+            let what = crate::connect::jump_ended_text(&jump);
+            let kept = t(
+                "editor.panel.keptHint",
+                "Your changes are kept; reconnect to save.",
+            );
+            format!("{what} {kept}").into()
+        } else if matches!(end, Some(EndReason::Lost | EndReason::Jump)) {
             t(
                 "editor.panel.lost",
                 "Connection lost. Your changes are kept; reconnect to save.",
@@ -704,6 +743,17 @@ impl EditorTab {
                 "Disconnected. Your changes are kept; reconnect to save.",
             )
         };
+        Some((text, true))
+    }
+
+    fn banner(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        if self.phase == Phase::Loading {
+            return None;
+        }
+        let (text, reconnect) = self.session_banner(cx)?;
+        if !reconnect {
+            return Some(Alert::warning("editor-env-deleted", text).into_any_element());
+        }
         Some(
             h_flex()
                 .gap_2()
@@ -888,7 +938,7 @@ impl TabItem for EditorTab {
             (FileRef::Local { .. }, _) => DotStatus::Idle,
             (FileRef::Remote { .. }, _) => match self.connection_state(cx) {
                 None | Some((ConnState::Connected, _)) => DotStatus::Connected,
-                Some((_, Some(EndReason::Lost))) => DotStatus::Lost,
+                Some((_, Some(EndReason::Lost | EndReason::Jump))) => DotStatus::Lost,
                 Some(_) => DotStatus::Idle,
             },
         };
