@@ -20,7 +20,7 @@ Three kinds of entries are stored:
 
 A secret is never written to `data.json` or `settings.toml`, to logs or to error messages, The interface only learns whether a value is set. It reads a secret variable's value only when you press the eye next to it, and clears it from the field when you hide it again unchanged. Error messages may name a variable, never its value.
 
-Secrets are removed from the keychain when you delete the host, project, variable or key they belong to, when you use **Forget saved password** / **Forget passphrase**, and when a host moves to another scope. A saved secret the server refuses is deleted, except when it was the answer to a question of the server, which may have been about something else. A password typed for **Test connection** is never stored.
+Secrets are removed from the keychain when you delete the host, project, variable or key they belong to, when you use **Forget saved password** / **Forget passphrase**, and when a host moves to another scope. A saved secret the server refuses is deleted. When the server does not say clearly that the password was wrong, it is kept, see [Questions of the server](#questions-of-the-server). A password typed for **Test connection** is never stored.
 
 Plain variables cannot be used in password or passphrase fields, and secret variables cannot be used in hostname, port, username or key path fields, which are displayed and logged.
 
