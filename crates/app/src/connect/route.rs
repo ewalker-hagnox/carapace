@@ -13,6 +13,7 @@ use futures::{Future, FutureExt as _};
 use gpui_kit::{App, AsyncApp, AsyncWindowContext, Entity, SharedString, Task, Window};
 
 use super::prompts::{self, HopContext};
+use super::questions::Turn;
 use super::registry::{Progress, SharedFlow, SharedLeg};
 use super::{ConnState, Connections, Flow, cancelled, tell_failed};
 use crate::backend::BackendExt;
@@ -267,6 +268,7 @@ pub(super) fn start(
         token,
         // Rows the user stops after this point are not started at connect.
         began: Instant::now(),
+        turn: Turn::new(window, cx),
     };
     let task = window.spawn(cx, async move |cx| {
         let result = until_stopped(stop_rx, route.run(&mut opened, cx)).await;
@@ -303,6 +305,8 @@ struct Route {
     connections: Option<Entity<Connections>>,
     token: Option<u64>,
     began: Instant,
+    /// The prompts of all its hosts wait on the same keys.
+    turn: Turn,
 }
 
 /// The route of a host, and how many of its jump hosts are already up.
@@ -435,6 +439,7 @@ impl Route {
             connections: self.connections.clone(),
             hop,
             route,
+            turn: self.turn.clone(),
         };
         let began = self.began;
         cx.update(|window, cx| leg(flow, began, window, cx))

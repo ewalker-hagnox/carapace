@@ -76,6 +76,8 @@ struct Shared {
     rounds: Arc<Mutex<Vec<Round>>>,
     /// The answers of every round a client answered.
     answers: Arc<Mutex<Vec<Vec<String>>>>,
+    /// How long keyboard-interactive takes to start.
+    start_delay: Arc<Mutex<Duration>>,
     /// Closes the TCP connections, without a word.
     hang_up: Arc<tokio::sync::Notify>,
     fs: MemFs,
@@ -190,6 +192,10 @@ impl TestServer {
     /// The answers of every round clients answered, right or not.
     pub fn answers(&self) -> Vec<Vec<String>> {
         self.shared.answers.lock().unwrap().clone()
+    }
+
+    pub fn delay_questions(&self, delay: Duration) {
+        *self.shared.start_delay.lock().unwrap() = delay;
     }
 
     /// Drops every client, without an SSH disconnect.
@@ -308,7 +314,11 @@ impl server::Handler for AcceptAll {
     ) -> Result<server::Auth, Self::Error> {
         let rounds = self.shared.rounds.lock().unwrap().clone();
         match response {
-            None => self.round = 0,
+            None => {
+                let delay = *self.shared.start_delay.lock().unwrap();
+                tokio::time::sleep(delay).await;
+                self.round = 0;
+            }
             Some(response) => {
                 let given: Vec<String> = response
                     .map(|a| String::from_utf8_lossy(&a).into_owned())

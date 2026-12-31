@@ -260,6 +260,7 @@ async fn the_password_never_answers_a_prompt_for_something_else() {
         Round::one("New password: ", false, CODE),
         Round::one("One-time password: ", false, CODE),
         Round::one("Answer: ", false, CODE),
+        Round::one("Dynamic password: ", false, CODE),
         one_time,
     ] {
         let right = round.right[0].clone();
@@ -269,7 +270,7 @@ async fn the_password_never_answers_a_prompt_for_something_else() {
         assert_eq!(reasons(&asked), [None]);
         env.manager.disconnect("h1").await.unwrap();
     }
-    assert_eq!(server.answers().len(), 5);
+    assert_eq!(server.answers().len(), 6);
     assert!(stored(&env, SecretKind::Password).is_some());
 }
 
@@ -314,6 +315,65 @@ async fn a_password_followed_by_something_else_is_kept_when_refused() {
     assert_eq!(result.unwrap_err(), SshError::Cancelled);
     assert_eq!(reasons(&asked), [Some(InteractiveReason::AnswerRefused)]);
     assert!(stored(&env, SecretKind::Password).is_some());
+}
+
+#[tokio::test]
+async fn a_saved_password_without_a_clear_answer_is_asked_for_until_it_passes() {
+    let (server, env) = trusted(147, password_auth).await;
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    server.ask_only(vec![Round {
+        delay: Duration::from_millis(300),
+        ..password_round()
+    }]);
+    // Closed instead of refused.
+    let (task, _rx) = start_connect(&env);
+    while server.answers().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    server.hang_up();
+    assert_eq!(task.await.unwrap().unwrap_err(), SshError::Network);
+    let again = connect_once(&env, None).await;
+    assert_eq!(again.unwrap_err(), SshError::SecretRequired);
+    let mut ticket = env.manager.start_test("t").unwrap();
+    let emit: Emit = Arc::new(|_| {});
+    let tested = env
+        .manager
+        .probe(&mut ticket, &env.target, None, emit)
+        .await;
+    assert_eq!(tested.unwrap_err(), SshError::SecretRequired);
+    drop(ticket);
+    assert_eq!(server.answers().len(), 1);
+    assert!(stored(&env, SecretKind::Password).is_some());
+
+    server.ask_only(vec![password_round()]);
+    connect_once(&env, credential(SERVER_PASSWORD, false))
+        .await
+        .unwrap();
+    env.manager.disconnect("h1").await.unwrap();
+    connect_once(&env, None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_new_saved_password_is_not_in_doubt() {
+    let (server, env) = trusted(148, password_auth).await;
+    let account = env.target.bound_to(SecretKind::Password);
+    env.secrets.set_in_doubt(&account, &"old".into(), true);
+    store_secret(&env, SecretKind::Password, "old");
+    let asked = connect_once(&env, None).await;
+    assert_eq!(asked.unwrap_err(), SshError::SecretRequired);
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    connect_once(&env, None).await.unwrap();
+    assert_eq!(server.passwords(), [SERVER_PASSWORD]);
+}
+
+/// An approval on a phone before anything is asked.
+#[tokio::test]
+async fn a_slow_start_counts_as_something_the_user_did() {
+    let (server, env) = trusted(149, key_auth).await;
+    server.ask_second(vec![Round::default()]);
+    server.delay_questions(Duration::from_millis(3100));
+    connect_once(&env, None).await.unwrap();
+    assert!(env.manager.sessions.lock().await["h1"].reuse.is_none());
 }
 
 #[tokio::test]

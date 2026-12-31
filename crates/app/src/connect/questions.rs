@@ -62,45 +62,74 @@ pub fn dialog_waits(window: AnyWindowHandle, cx: &mut App) -> Rc<()> {
     mark
 }
 
-/// Tells when a dialog of one connect can open: no other one is open and nobody is typing.
+/// The last key pressed in any window, and how many there were.
+#[derive(Default)]
+struct Keys {
+    pressed: u64,
+    last: Option<Instant>,
+    watch: Option<Subscription>,
+}
+
+impl Global for Keys {}
+
+/// Notes when keys are pressed from now on.
+pub(super) fn watch_keys(cx: &mut App) {
+    if cx.default_global::<Keys>().watch.is_some() {
+        return;
+    }
+    // Ahead of the views that handle keys themselves, such as the terminal.
+    let watch = cx.intercept_keystrokes(|_, _, cx| {
+        let now = cx.background_executor().now();
+        let keys = cx.default_global::<Keys>();
+        keys.pressed += 1;
+        keys.last = Some(now);
+    });
+    cx.default_global::<Keys>().watch = Some(watch);
+}
+
+/// Tells when a dialog can open: no other one is open and nobody is typing. One for all the hosts
+/// of a route, so that the keys pressed during one of them count for the next.
 #[derive(Clone)]
 pub struct Turn {
-    /// The last key since the user started the connect or answered its last prompt.
-    typed: Rc<Cell<Option<Instant>>>,
-    /// When that was.
-    acted: Rc<Cell<Instant>>,
+    /// When the user last answered a prompt of this connect, and the keys pressed until then.
+    answered: Rc<Cell<Option<(Instant, u64)>>>,
     /// The wait dialog of this connect.
     wait: Rc<RefCell<Weak<()>>>,
-    _keys: Rc<Subscription>,
 }
 
 impl Turn {
     pub fn new(_: &mut Window, cx: &mut App) -> Self {
-        let typed = Rc::new(Cell::new(None));
-        let keys = {
-            let typed = typed.clone();
-            cx.intercept_keystrokes(move |_, _, cx| {
-                typed.set(Some(cx.background_executor().now()));
-            })
-        };
+        watch_keys(cx);
         Self {
-            typed,
-            acted: Rc::new(Cell::new(cx.background_executor().now())),
+            answered: Rc::default(),
             wait: Rc::default(),
-            _keys: Rc::new(keys),
         }
     }
 
     /// The user just answered a prompt of this connect: the keys were for it.
     pub fn answered(&self, cx: &mut AsyncWindowContext) {
-        self.typed.set(None);
-        self.acted.set(cx.background_executor().now());
+        let now = cx.background_executor().now();
+        let pressed = cx.update(|_, cx| cx.default_global::<Keys>().pressed);
+        self.answered
+            .set(pressed.ok().map(|pressed| (now, pressed)));
     }
 
-    /// Whether the user may be busy with something else when a prompt opens now.
-    pub fn unexpected(&self, cx: &App) -> bool {
+    /// Whether the user may be busy with something else when a prompt opens now: always, unless
+    /// it takes the place of one they just answered.
+    pub fn unexpected(&self, cx: &mut App) -> bool {
         let now = cx.background_executor().now();
-        self.typed.get().is_some() || now.duration_since(self.acted.get()) >= FOLLOW_UP
+        let keys = cx.default_global::<Keys>();
+        !(self.answered.get()).is_some_and(|(at, pressed)| {
+            pressed == keys.pressed && now.duration_since(at) < FOLLOW_UP
+        })
+    }
+
+    fn typing(&self, cx: &mut App) -> bool {
+        let now = cx.background_executor().now();
+        let keys = cx.default_global::<Keys>();
+        // The keys of the last answer were for its prompt.
+        let own = (self.answered.get()).is_some_and(|(_, pressed)| pressed == keys.pressed);
+        !own && (keys.last).is_some_and(|at| now.duration_since(at) < PAUSE)
     }
 
     fn wait_shown(&self, window: &Window, cx: &mut App) -> Rc<()> {
@@ -116,8 +145,7 @@ impl Turn {
     /// A question can open over a wait dialog, which can stay for minutes and takes no answer;
     /// `for_wait`, another one of those cannot.
     fn blocked(&self, for_wait: bool, window: &mut Window, cx: &mut App) -> bool {
-        let now = cx.background_executor().now();
-        let typing = (self.typed.get()).is_some_and(|at| now.duration_since(at) < PAUSE);
+        let typing = self.typing(cx);
         let here = window.window_handle();
         let shown = cx.default_global::<Shown>();
         shown.prompts.retain(|mark| mark.strong_count() > 0);

@@ -564,6 +564,7 @@ fn tell_jump_lost(jump: &str, cx: &mut Context<Connections>) {
 }
 
 pub fn init(cx: &mut App) {
+    super::questions::watch_keys(cx);
     let connections = cx.new(|cx| {
         let mut connections = Connections::new();
         connections.follow_ends(cx);

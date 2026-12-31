@@ -71,10 +71,10 @@ pub(super) enum PasswordUse {
     Unused,
     Accepted,
     /// It is wrong: refused by the password method, or as the only answer to a prompt that asks
-    /// for a password.
+    /// for the password and nothing else.
     Refused,
-    /// Refused with other answers, any of which may be the wrong one, or after something else
-    /// happened, such as an approval on a phone.
+    /// Sent without a clear answer: none came, or it was refused with other answers, any of which
+    /// may be the wrong one, or after something else happened, such as an approval on a phone.
     Doubtful,
 }
 
@@ -239,46 +239,39 @@ impl Patience {
     }
 }
 
-/// Words that ask for a password, in the languages of the servers' systems. Matched anywhere:
-/// compounds are common.
+/// A prompt that is one of these, and nothing more, asks for the user's password.
 const PASSWORD: &str = "\
     password|passwd|passwort|kennwort|mot de passe|contraseña|senha|palavra-passe|\
     wachtwoord|lösenord|adgangskode|passord|salasana|hasło|heslo|jelszó|parola|пароль|密码|密碼|\
     口令|パスワード|암호|비밀번호";
 
-/// Whole words that make it another secret: a code, or a new password.
-const OTHER: &str = "\
-    new|code|codes|otp|totp|hotp|token|pin|one|once|time|temporary|current|old|expired|\
-    again|retype|repeat|confirm|reenter|re|sms|duo|2fa|mfa|factor|second|neues|neue|neuen|\
-    altes|aktuelles|wiederholen|nouveau|actuel|ancien|unique|usage|jeton|confirmer|\
-    confirmez|nueva|nuevo|actual|único|uso|código|nova|novo|atual|nuova|nieuw|nieuwe|nytt|\
-    новый|одноразовый|код|nya|nuvarande|upprepa|gammalt|ny|nyt|nye|nuværende|nåværende|\
-    gentag|gjenta|gammel|gammelt|uusi|uuden|nykyinen|toista|vahvista|vanha|nowe|obecne|\
-    aktualne|powtórz|stare|nové|současné|aktuální|zopakujte|znovu|staré|új|jelenlegi|\
-    ismét|régi|attuale|vecchia|ripeti|conferma|nouă|unică|actuală|yeni|tek|eski|нового|\
-    текущий|старый|huidig|huidige|oud|oude|herhaal|kod|kód|kode|koodi|codice|cod|codigo";
+/// Words that change nothing to what is asked.
+const FILLER: &str = "\
+    please|enter|type|your|the|for|user|bitte|geben|sie|ihr|ein|für|veuillez|entrer|saisir|\
+    votre|le|pour|introduzca|ingrese|su|la|para|digite|sua|a";
 
-/// The same inside a word, or in a script without spaces.
-const OTHER_PART: &str = "\
-    passcode|onetime|verif|authenticat|einmal|bestätig|新|一次|动态|動態|验证|驗證|确认|確認|再次|ワンタイム|\
-    コード|새|일회용|인증|jednoraz|jednoráz|eenmalig|engång|engang|kertakäyttö|egyszer|monouso|\
-    одноразов|повтор|подтверд|tempor|expir|confirm|bevestig|bekräft|bekræft|bekreft|\
-    potwierd|potvr|旧|舊|当前|當前|現在|古い|現|현재|기존|확인";
-
-/// Whether `text` says a secret is something else than the usual password.
-fn other_secret(text: &str) -> bool {
-    let text = text.to_lowercase();
-    OTHER_PART.split('|').any(|w| text.contains(w))
-        || text
-            .split(|c: char| !c.is_alphanumeric())
-            .any(|word| OTHER.split('|').any(|w| w == word))
-}
-
-/// Whether a prompt asks for the user's password, and nothing makes it doubtful. Letters written
-/// with separate accents could hide a word of the lists: also doubtful.
-fn asks_password(prompt: &str) -> bool {
-    let text = clean(prompt, TEXT_CHARS, TEXT_LINES).to_lowercase();
-    !text.chars().any(mark) && PASSWORD.split('|').any(|w| text.contains(w)) && !other_secret(&text)
+/// Whether `text` asks for the password of `username`, and nothing else: "Password:",
+/// "(me@db) Password:", "Password for me:". A word that is not known leaves it to the user: it
+/// can make it a code or another password, in more ways than a list can hold.
+fn asks_password(text: &str, username: &str) -> bool {
+    let text = clean(text, TEXT_CHARS, TEXT_LINES).to_lowercase();
+    let username = username.to_lowercase();
+    let account = |word: &str| {
+        word.strip_prefix(username.as_str())
+            .is_some_and(|rest| matches!(rest, "'s" | "’s") || rest.starts_with('@'))
+    };
+    let mut left = Vec::new();
+    let mut before = "";
+    for word in text.split_whitespace() {
+        let word = word.trim_matches(|c| "()[]<>\"'`‘’“”«»:;,.?!：。（）".contains(c));
+        let named = matches!(before, "for" | "user" | "für" | "pour" | "para") && word == username;
+        if !(word.is_empty() || named || account(word) || FILLER.split('|').any(|w| w == word)) {
+            left.push(word);
+        }
+        before = word;
+    }
+    let left = left.join(" ");
+    PASSWORD.split('|').any(|w| w == left)
 }
 
 /// Characters that show nothing or reorder the text around them.
@@ -449,6 +442,9 @@ pub(super) async fn authenticate(
         // Not known yet: only the method itself will tell.
         let has = |m: MethodKind| offered.as_ref().is_some_and(|o| o.contains(&m));
         if own == Own::Waiting && (offered.is_none() || has(method)) {
+            if is_password {
+                seen.refused(PasswordUse::Doubtful);
+            }
             let step = try_configured(handle, username, credentials);
             let (left, failure) = match patience.wait(limit, step).await? {
                 Step::Done => {
@@ -555,9 +551,10 @@ impl Exchanging<'_, '_> {
         let mut tries = 0;
         loop {
             let mut this = Try::default();
-            // What the server said before a prompt can make it about something else.
+            // Anything the server says besides can make its prompt about something else.
             let mut other = false;
             self.asker.started();
+            let sent = Instant::now();
             let start = self
                 .handle
                 .authenticate_keyboard_interactive_start(username, None);
@@ -565,6 +562,8 @@ impl Exchanging<'_, '_> {
                 .patience
                 .wait(self.asker.timeout, network(start))
                 .await?;
+            // An approval on a phone can take the place of the questions.
+            self.seen.asked |= sent.elapsed() > BY_HAND;
             let left = loop {
                 let (name, instructions, prompts) = match reply {
                     Reply::Success => {
@@ -593,9 +592,12 @@ impl Exchanging<'_, '_> {
                     self.seen.unanswered = true;
                     return Err(too_many_questions());
                 }
-                other |= other_secret(&name) || other_secret(&instructions);
+                other |= [&name, &instructions].into_iter().any(|text| {
+                    !clean(text, TEXT_CHARS, TEXT_LINES).is_empty()
+                        && !asks_password(text, username)
+                });
                 let for_password = matches!(prompts.as_slice(),
-                    [only] if !only.echo && !other && asks_password(&only.prompt));
+                    [only] if !only.echo && !other && asks_password(&only.prompt, username));
                 let answers = if prompts.is_empty() {
                     if self.asker.notice(&name, &instructions) {
                         self.seen.asked = true;
@@ -607,6 +609,7 @@ impl Exchanging<'_, '_> {
                     Vec::new()
                 } else if for_password && let Some(password) = unused.take() {
                     this.by_password = true;
+                    self.seen.refused(PasswordUse::Doubtful);
                     vec![password.clone()]
                 } else {
                     this.by_user = true;
@@ -733,9 +736,16 @@ mod tests {
         for prompt in [
             "Password: ",
             "Password for me@host:",
+            "Password for me:",
+            "Password for user me:",
             "(me@db1) Password:",
+            "me@db1's password:",
+            "ME's Password:",
+            "Please enter your password: ",
             "Passwort: ",
+            "Bitte geben Sie Ihr Passwort ein:",
             "Mot de passe : ",
+            "Veuillez saisir votre mot de passe :",
             "Contraseña: ",
             "Senha:",
             "密码：",
@@ -749,47 +759,50 @@ mod tests {
             "Пароль:",
             "비밀번호:",
         ] {
-            assert!(asks_password(prompt), "{prompt}");
+            assert!(asks_password(prompt, "me"), "{prompt}");
         }
         for prompt in [
             "",
+            "me@db1",
             "Verification code: ",
+            "Dynamic password:",
+            "Secondary password:",
+            "Password + tokencode:",
+            "Password+tokencode:",
+            "Password +",
+            "Password 2:",
+            "Password (dynamic):",
+            "Contraseña dinámica:",
+            "Mot de passe dynamique :",
+            "短信密码：",
+            "动态密码：",
+            "Password for you@host:",
+            "Password for token:",
+            "Password for home@vault:",
+            "VPN password:",
+            "Password or code:",
+            "Not your password:",
             "One-time password (OATH) for `me': ",
             "One time password:",
             "New password: ",
             "Retype new password: ",
             "Current password: ",
-            "Password code:",
             "Passcode or option (1-3): ",
             "Neues Passwort: ",
             "Einmalpasswort: ",
-            "Nouveau mot de passe : ",
             "Mot de passe à usage unique : ",
-            "Nueva contraseña: ",
             "新密码：",
             "一次性密码：",
             "Hasło jednorazowe:",
-            "Jednorázové heslo:",
-            "Eenmalig wachtwoord:",
-            "Engångslösenord:",
             "Engangspassord:",
-            "Kertakäyttösalasana:",
-            "Password monouso:",
-            "Nowe hasło:",
-            "Nové heslo:",
             "Nove\u{301} heslo:",
-            "Uusi salasana:",
-            "Új jelszó:",
-            "Ny adgangskode:",
-            "Nytt lösenord:",
-            "Новый пароль:",
             "Одноразовый пароль:",
-            "新しいパスワード:",
             "새 비밀번호:",
+            "Approve on your phone.\nPassword:",
             "PIN: ",
             "Answer: ",
         ] {
-            assert!(!asks_password(prompt), "{prompt}");
+            assert!(!asks_password(prompt, "me"), "{prompt}");
         }
     }
 

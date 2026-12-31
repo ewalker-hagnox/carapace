@@ -1138,10 +1138,9 @@ impl SshManager {
         }
         let mut attempt = Attempted {
             seen: Seen::default(),
-            saved: match (&source, &credentials) {
-                (Some(Source::Saved), Credentials::Password(p)) => Some(p),
-                _ => None,
-            },
+            credentials: &credentials,
+            saved: source == Some(Source::Saved),
+            purpose: Purpose::Connect,
             secrets: &self.secrets,
             target,
         };
@@ -1517,11 +1516,20 @@ impl SshManager {
             source,
             ..
         } = load_blocking(&self.secrets, target, credential, Purpose::Test).await?;
-        let mut seen = Seen::default();
-        match self
-            .open(target, carrier, &credentials, emit, Mode::Test, &mut seen)
-            .await
-        {
+        let mut attempt = Attempted {
+            seen: Seen::default(),
+            credentials: &credentials,
+            saved: source == Some(Source::Saved),
+            purpose: Purpose::Test,
+            secrets: &self.secrets,
+            target,
+        };
+        let seen = &mut attempt.seen;
+        let opened = self
+            .open(target, carrier, &credentials, emit, Mode::Test, seen)
+            .await;
+        drop(attempt);
+        match opened {
             Ok(opened) => Ok(Probed { opened, source }),
             Err(SshError::AuthFailed(message)) => {
                 let refused = match (&credentials, &source) {
@@ -1569,7 +1577,8 @@ fn provided_or_stored(
         (Some(key), Purpose::Connect) => secrets.get_saved(key, kind, &bound)?,
         (Some(key), Purpose::Test) => secrets.peek_saved(key, kind, &bound)?,
     };
-    if let Some(value) = saved {
+    // One in doubt is asked for again until it is accepted.
+    if let Some(value) = saved.filter(|value| !secrets.in_doubt(&bound, value)) {
         return Ok(Resolved {
             value,
             remember: None,
@@ -1588,19 +1597,38 @@ fn provided_or_stored(
     Err(SshError::SecretRequired)
 }
 
-/// A connect under way. Dropped, cancelled included, it deletes the saved password the server
-/// refused. Also when the connect goes on: the user may have typed the right one in a prompt.
+/// A connect or a test under way. Dropped, cancelled included, it settles what became of the
+/// password: a connect deletes the saved one the server refused, also when it goes on, since the
+/// user may have typed the right one in a prompt.
 struct Attempted<'a> {
     seen: Seen,
-    saved: Option<&'a SecretString>,
+    credentials: &'a Credentials,
+    /// They come from the keychain entry of the host.
+    saved: bool,
+    purpose: Purpose,
     secrets: &'a SecretStore,
     target: &'a Target,
 }
 
 impl Drop for Attempted<'_> {
     fn drop(&mut self) {
-        if let (PasswordUse::Refused, Some(password)) = (self.seen.password, self.saved) {
-            forget_if_unchanged(self.secrets, self.target, SecretKind::Password, password);
+        let Credentials::Password(password) = self.credentials else {
+            return;
+        };
+        let kind = SecretKind::Password;
+        match self.seen.password {
+            PasswordUse::Accepted => {
+                let account = self.target.bound_to(kind);
+                self.secrets.set_in_doubt(&account, password, false);
+            }
+            PasswordUse::Refused if self.saved && self.purpose == Purpose::Connect => {
+                forget_if_unchanged(self.secrets, self.target, kind, password);
+            }
+            PasswordUse::Doubtful if self.saved => {
+                let account = self.target.bound_to(kind);
+                self.secrets.set_in_doubt(&account, password, true);
+            }
+            _ => {}
         }
     }
 }

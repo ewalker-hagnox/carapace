@@ -223,6 +223,7 @@ struct Flow {
     hop: Option<HopContext>,
     /// The jump hosts connected for it. A host edited since to take another route is refused.
     route: Option<Vec<Hop>>,
+    turn: Turn,
 }
 
 /// One connect call: what it returned and, when it failed on a changed host key, that key.
@@ -311,7 +312,7 @@ impl Flow {
         asking: &mut Option<SecretAsk>,
         cx: &mut AsyncWindowContext,
     ) -> LegResult {
-        let turn = cx.update(Turn::new).map_err(|_| cancelled())?;
+        let turn = &self.turn;
         let mut credential: Option<Credential> = None;
         // What the prompts of this connect show: an answer never goes to a host edited since.
         let mut shown: Option<Target> = None;
@@ -321,7 +322,7 @@ impl Flow {
                 changed,
                 target,
             } = self
-                .attempt(credential.take(), shown.clone(), &turn, asking, cx)
+                .attempt(credential.take(), shown.clone(), asking, cx)
                 .await?;
             shown = shown.or(target);
             let err = match result {
@@ -350,7 +351,7 @@ impl Flow {
                         return Err(err.into());
                     };
                     self.set_state(ConnState::AwaitingHostKey, cx);
-                    if !self.replace_key(changed, &turn, cx).await? {
+                    if !self.replace_key(changed, cx).await? {
                         return Err(Failure::declined(err));
                     }
                     self.set_state(ConnState::Connecting, cx);
@@ -411,7 +412,6 @@ impl Flow {
         &self,
         credential: Option<Credential>,
         shown: Option<Target>,
-        turn: &Turn,
         asking: &mut Option<SecretAsk>,
         cx: &mut AsyncWindowContext,
     ) -> Result<Attempt, CommandError> {
@@ -460,7 +460,8 @@ impl Flow {
             .map_err(|_| cancelled())?;
 
         let mut run = pin!(run.fuse());
-        let mut questions = Questions::new(ssh, self.hop.as_ref(), false, turn, asking.as_ref());
+        let mut questions =
+            Questions::new(ssh, self.hop.as_ref(), false, &self.turn, asking.as_ref());
         let mut changed = None;
         let result = loop {
             futures::select_biased! {
@@ -502,10 +503,10 @@ impl Flow {
     async fn replace_key(
         &self,
         changed: ChangedKey,
-        turn: &Turn,
         cx: &mut AsyncWindowContext,
     ) -> Result<bool, CommandError> {
         let fingerprint = changed.fingerprint.clone();
+        let turn = &self.turn;
         turn.comes(cx).await;
         let pending = cx
             .update(|window, cx| {

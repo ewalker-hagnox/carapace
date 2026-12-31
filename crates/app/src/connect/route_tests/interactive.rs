@@ -293,3 +293,64 @@ fn a_question_does_not_wait_for_the_reply_of_another_server(cx: &mut TestAppCont
     c.click("wait-cancel", cx);
     assert!(finish(first, cx).is_err());
 }
+
+/// The keys pressed during a host of the route count for the prompts of the next one.
+#[gpui_kit::test]
+fn keys_typed_during_a_hop_stay_out_of_the_prompt_of_the_next(cx: &mut TestAppContext) {
+    let c = Chain::new(cx, 158, &["bastion", "db"]);
+    // The first host still works when the user goes on typing somewhere else.
+    c.save_password(0, cx);
+    c.servers[0].delay_questions(Duration::from_millis(500));
+    c.servers[0].ask_only(vec![Round::default()]);
+    let connect = c.connect(1, cx);
+    poll(cx, "the first host", |cx| {
+        c.word(1, cx).contains("bastion (1 of 2)")
+    });
+    let press = |key: &str, cx: &mut TestAppContext| {
+        cx.update_window(c.window, |_, w, cx| w.press(key, cx))
+            .unwrap()
+    };
+    let nothing_asked = |cx: &mut TestAppContext| {
+        press("a", cx);
+        assert!(!c.shows("credential-submit", cx));
+    };
+    poll(cx, "the second host", |cx| {
+        nothing_asked(cx);
+        c.word(1, cx).contains("db (2 of 2)")
+    });
+    stays(cx, "no dialog", |cx| {
+        press("a", cx);
+        press("enter", cx);
+        !c.shows("credential-submit", cx)
+    });
+    c.wait_for("credential-submit", cx);
+    // Late keys do not count either.
+    press("b", cx);
+    press("enter", cx);
+    cx.update_window(c.window, |_, w, cx| {
+        w.render_frame(cx);
+        assert_eq!(w.find("credential-secret").value().unwrap_or(""), "");
+    })
+    .unwrap();
+    c.type_password(cx);
+    finish(connect, cx).unwrap();
+    assert_eq!(c.servers[1].passwords(), [SERVER_PASSWORD]);
+}
+
+/// Without a click: a session restored or a tunnel started while the user types.
+#[gpui_kit::test]
+fn a_connect_that_starts_while_the_user_types_waits(cx: &mut TestAppContext) {
+    let c = Chain::new(cx, 160, &["db"]);
+    cx.update(crate::connect::questions::watch_keys);
+    cx.update_window(c.window, |_, w, cx| w.press("a", cx))
+        .unwrap();
+    let connect = c.connect(0, cx);
+    for _ in 0..10 {
+        cx.executor().advance_clock(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(10));
+        cx.run_until_parked();
+        assert!(!c.shows("credential-submit", cx));
+    }
+    c.type_password(cx);
+    finish(connect, cx).unwrap();
+}
