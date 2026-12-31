@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 /// Stays in the app home; only the lock on it means something.
 pub const LOCK_FILE: &str = "instance.lock";
 
-/// Passed to the executable an update starts, while the one it replaces is still exiting.
+/// Passed to a Carapace started while the one before may still be exiting: by an update restart,
+/// or by the "already open" window once the lock frees.
 pub const AFTER_UPDATE_ARG: &str = "--after-update";
 
 const POLL: Duration = Duration::from_millis(50);
@@ -31,14 +32,17 @@ pub enum Acquire {
     Unavailable(io::Error),
 }
 
-/// Locks `home`, creating it when missing. While another process holds the lock, tries again
-/// for `wait`.
+/// Locks `home`, creating it when missing. While another process holds the lock, or keeps the
+/// file to itself, tries again for `wait`.
 pub fn acquire(home: &Path, wait: Duration) -> Acquire {
-    let file = match open(home) {
-        Ok(file) => file,
-        Err(e) => return Acquire::Unavailable(e),
-    };
     let deadline = Instant::now() + wait;
+    let file = loop {
+        match open(home) {
+            Ok(file) => break file,
+            Err(e) if kept_to_itself(&e) && Instant::now() < deadline => std::thread::sleep(POLL),
+            Err(e) => return Acquire::Unavailable(e),
+        }
+    };
     loop {
         match file.try_lock() {
             Ok(()) => return Acquire::Held(InstanceLock { _file: file }),
@@ -58,6 +62,19 @@ fn open(home: &Path) -> io::Result<File> {
     options.open(home.join(LOCK_FILE))
 }
 
+/// Whether another program has the file open and shares it with nobody, as backup and antivirus
+/// tools do for a moment on Windows. Giving up at once would start without the lock.
+#[cfg(windows)]
+fn kept_to_itself(e: &io::Error) -> bool {
+    use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
+    e.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32)
+}
+
+#[cfg(not(windows))]
+fn kept_to_itself(_: &io::Error) -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::{BufRead as _, BufReader, Read as _};
@@ -68,6 +85,9 @@ mod tests {
     const CHILD_HOME: &str = "CARAPACE_TEST_LOCK_HOME";
     const CHILD_HOLDS: &str = "lock held by the child";
     const CHILD_IDLES: &str = "CARAPACE_TEST_LOCK_IDLE";
+    /// Retaking a lock just released: on Linux and macOS a process another test is starting holds
+    /// a copy of the handle until it runs its own program.
+    const RETAKE: Duration = Duration::from_secs(20);
 
     fn held(home: &Path, wait: Duration) -> InstanceLock {
         match acquire(home, wait) {
@@ -86,7 +106,7 @@ mod tests {
         let first = held(dir.path(), Duration::ZERO);
         assert!(already_held(dir.path()));
         drop(first);
-        held(dir.path(), Duration::ZERO);
+        held(dir.path(), RETAKE);
     }
 
     #[test]
@@ -125,6 +145,29 @@ mod tests {
         let second = acquire(dir.path(), Duration::from_millis(200));
         assert!(matches!(second, Acquire::AlreadyHeld), "{second:?}");
         assert!(started.elapsed() >= Duration::from_millis(200));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_program_keeps_to_itself_is_waited_for() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let alone = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0)
+            .open(dir.path().join(LOCK_FILE))
+            .unwrap();
+        let got = acquire(dir.path(), Duration::from_millis(100));
+        assert!(matches!(got, Acquire::Unavailable(_)), "{got:?}");
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            drop(alone);
+        });
+        held(dir.path(), RETAKE);
+        release.join().unwrap();
     }
 
     #[test]
@@ -193,7 +236,8 @@ mod tests {
         let first = held(dir.path(), Duration::ZERO);
         let mut running = child("child_process_outliving_the_lock", CHILD_IDLES, dir.path());
         drop(first);
-        held(dir.path(), Duration::ZERO);
+        // A child that kept the lock would hold it for as long as it runs.
+        held(dir.path(), RETAKE);
         assert!(running.0.try_wait().unwrap().is_none(), "the child ended");
     }
 

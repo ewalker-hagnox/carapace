@@ -38,7 +38,7 @@
   },
   "alreadyOpen": {
     "title": "O Carapace já está aberto",
-    "text": "Outro Carapace está usando os dados em {path}. Vá para a janela dele. Se não houver nenhuma, talvez ele ainda esteja fechando: tente de novo em instantes."
+    "text": "Outro Carapace está usando os dados em {path}. Vá para a janela dele. Se não houver nenhuma, talvez ele ainda esteja fechando: o Carapace abrirá sozinho em seguida."
   },
   "windowFailed": "O Carapace não consegue abrir a janela.\n\n{reason}",
   "tabStrip": {

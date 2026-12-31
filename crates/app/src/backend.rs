@@ -2,6 +2,8 @@
 //! futures run on this runtime and their results come back to GPUI through oneshot channels,
 //! which any executor can await.
 
+mod runtime;
+
 use std::future::Future;
 use std::sync::Arc;
 
@@ -21,10 +23,13 @@ use carapace_core::updates::ops::{self as updates, AppUpdates};
 use carapace_core::{keychain, native_text, resolve};
 use futures::channel::oneshot;
 use gpui_kit::{App, Global};
+#[cfg(test)]
 use tokio::runtime::Runtime;
 
+use self::runtime::CoreRuntime;
+
 pub struct Backend {
-    runtime: Runtime,
+    runtime: CoreRuntime,
     pub store: Arc<ConfigStore>,
     pub secrets: SecretStore,
     pub ssh: Arc<SshManager>,
@@ -139,7 +144,7 @@ impl Backend {
 
         let history = Arc::new(History::new(&home, secrets.clone()));
         Ok(Self {
-            runtime,
+            runtime: runtime.into(),
             store,
             secrets,
             ssh,
@@ -194,7 +199,7 @@ impl Backend {
         drop(_guard);
         let history = Arc::new(History::new(&home, secrets.clone()));
         Self {
-            runtime,
+            runtime: runtime.into(),
             store,
             secrets,
             ssh,
@@ -272,6 +277,7 @@ impl Backend {
     /// Work done once when the app leaves: ends the history writes under way, saves refusals not
     /// saved yet, sends what is queued.
     pub fn exit_tasks(&self) {
+        self.updates.cancel_download();
         self.history.stop(HISTORY_EXIT_WAIT);
         self.analytics
             .retry_save(|w| self.store.update_analytics(w));

@@ -38,7 +38,7 @@
   },
   "alreadyOpen": {
     "title": "Carapace is already open",
-    "text": "Another Carapace is using the data in {path}. Switch to its window. If you see none, it may still be closing: try again in a moment."
+    "text": "Another Carapace is using the data in {path}. Switch to its window. If you see none, it may still be closing: Carapace then opens by itself."
   },
   "windowFailed": "Carapace cannot open its window.\n\n{reason}",
   "tabStrip": {

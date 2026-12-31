@@ -38,7 +38,7 @@
   },
   "alreadyOpen": {
     "title": "Carapace ist bereits geöffnet",
-    "text": "Ein anderes Carapace verwendet die Daten in {path}. Wechseln Sie zu dessen Fenster. Wenn Sie keines sehen, wird es vielleicht noch beendet: Versuchen Sie es gleich noch einmal."
+    "text": "Ein anderes Carapace verwendet die Daten in {path}. Wechseln Sie zu dessen Fenster. Wenn Sie keines sehen, wird es vielleicht noch beendet: Carapace öffnet sich dann von selbst."
   },
   "windowFailed": "Carapace kann sein Fenster nicht öffnen.\n\n{reason}",
   "tabStrip": {

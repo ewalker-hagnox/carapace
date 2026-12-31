@@ -97,9 +97,11 @@ Passwords and passphrases are in the system keychain, not in this folder.
 
 ### "Carapace is already open"
 
-Only one Carapace runs on a data folder at a time: two would overwrite each other's `data.json` and `settings.toml`. A second start shows this message in a small window and exits without changing anything. Switch to the window that is already open.
+Only one Carapace runs on a data folder at a time: two would overwrite each other's `data.json` and `settings.toml`. A second start shows this message in a small window and changes nothing. Switch to the window that is already open.
 
-If no window shows, Carapace may still be closing: wait a few seconds and start it again. If it stays, end the Carapace process in Task Manager, Activity Monitor or your system monitor. The lock goes away with the process, so a crash never blocks the next start. Do not delete `instance.lock` to get around the message.
+If no window shows, Carapace may still be closing: leave the message open, and Carapace starts by itself once the one before has closed. It watches for about ten seconds. If nothing happens, end the Carapace process in Task Manager, Activity Monitor or your system monitor, then start Carapace again. The lock goes away with the process, so after a crash the next start is not blocked. Do not delete `instance.lock` to get around the message.
+
+When the data folder is on a network share, the Carapace holding it can run on another computer. After a crash or a lost connection, the file server may also keep the lock for a while: wait, then start Carapace again.
 
 On a file system without file locks, Carapace logs a warning and starts without this check.
 

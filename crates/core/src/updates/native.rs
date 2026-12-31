@@ -308,7 +308,7 @@ pub fn install(release: &Release, bytes: &[u8]) -> Result<PathBuf, UpdateError> 
 
 fn relaunch_command(exe: &Path) -> std::process::Command {
     let mut command = std::process::Command::new(exe);
-    // This process still holds the instance lock: the new one waits for it.
+    // The instance lock may still be held, by this process or the one exiting: the new one waits.
     command.arg(crate::instance::AFTER_UPDATE_ARG);
     command
 }
