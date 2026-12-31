@@ -208,6 +208,7 @@ fn includes_in_a_host_block() {
     home.file("inc/1", " User inner\nHost a b\n Port 7\nHost zz\n");
     home.file("inc/2", "Host *\n IdentityFile test-key\nHost c\n");
     // The ssh of Windows refuses an included file other accounts can write.
+    #[cfg(windows)]
     for file in ["inc/1", "inc/2"] {
         crate::fsutil::make_owner_only(&home.path().join(file)).unwrap();
     }
