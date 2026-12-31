@@ -1,9 +1,10 @@
 //! Export of the user's data to a file and import of one: the pickers, the export dialog, and
-//! the import preview with its result and undo.
+//! the import preview with its result and undo. Also the imports of requests and of SSH hosts.
 
 mod export;
 mod http_import;
 mod import;
+mod ssh_config_import;
 
 use std::path::PathBuf;
 
@@ -19,6 +20,7 @@ use crate::ui::{notice, notify};
 pub use export::open as export_data;
 pub use http_import::{import_curl, import_postman};
 pub use import::start as import_data;
+pub use ssh_config_import::{init, menu_item as import_ssh_config_item};
 
 fn notify_error(title: SharedString, e: &CommandError, cx: &mut App) {
     notify(notice::error(error_text(e)).title(title), cx);

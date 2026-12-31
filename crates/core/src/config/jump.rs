@@ -249,23 +249,38 @@ pub(super) fn validate(
 ) -> Result<(), ConfigError> {
     Routes::of(config)
         .check(host_id, project_id, jump_host_id)
-        .map_err(|e| {
-            ConfigError::InvalidInput(match e {
-                RouteError::Missing { .. } => text!(
-                    "errors.config.jumpHostScope",
-                    "the jump host must be a host of the same project"
-                ),
-                RouteError::Loop { .. } => text!(
-                    "errors.config.jumpHostLoop",
-                    "a host cannot be reached through itself"
-                ),
-                RouteError::TooLong => text!(
-                    "errors.config.jumpHostTooLong",
-                    "a route holds at most {max} jump hosts",
-                    max = MAX_JUMPS
-                ),
-            })
-        })
+        .map_err(refused)
+}
+
+/// The complete route of every host `which` selects, for hosts created together.
+pub(super) fn validate_all(
+    config: &ConfigFile,
+    which: impl Fn(&Host) -> bool,
+) -> Result<(), ConfigError> {
+    let routes = Routes::of(config);
+    let mut hosts = config.nodes.iter().filter_map(Node::as_host);
+    hosts.try_for_each(|h| match which(h) {
+        true => routes.jumps(h).map(|_| ()).map_err(refused),
+        false => Ok(()),
+    })
+}
+
+fn refused(e: RouteError) -> ConfigError {
+    ConfigError::InvalidInput(match e {
+        RouteError::Missing { .. } => text!(
+            "errors.config.jumpHostScope",
+            "the jump host must be a host of the same project"
+        ),
+        RouteError::Loop { .. } => text!(
+            "errors.config.jumpHostLoop",
+            "a host cannot be reached through itself"
+        ),
+        RouteError::TooLong => text!(
+            "errors.config.jumpHostTooLong",
+            "a route holds at most {max} jump hosts",
+            max = MAX_JUMPS
+        ),
+    })
 }
 
 #[cfg(test)]

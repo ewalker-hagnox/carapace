@@ -174,6 +174,10 @@ impl ProjectPage {
                                     Some(menu_id.clone()),
                                     None,
                                 ))
+                                .item(crate::data_transfer::import_ssh_config_item(
+                                    Some(menu_id.clone()),
+                                    None,
+                                ))
                                 .item(crate::http::import_curl_item(Some(menu_id.clone()), None))
                                 .item(crate::http::import_postman_item(
                                     Some(menu_id.clone()),

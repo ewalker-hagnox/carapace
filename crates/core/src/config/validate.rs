@@ -16,6 +16,7 @@ pub const MAX_PLAIN_VALUE_CHARS: usize = 4096;
 pub const MAX_NODES: usize = 5000;
 pub const MAX_DEPTH: usize = 32;
 pub const MAX_ENVIRONMENTS: usize = 50;
+pub(crate) const MAX_HOSTNAME_CHARS: usize = 253;
 
 fn invalid(msg: Text) -> ConfigError {
     ConfigError::InvalidInput(msg)
@@ -93,7 +94,7 @@ pub fn is_local_absolute(path: &str) -> bool {
 
 /// The checks below apply to resolved values; messages never quote the value.
 pub(crate) fn hostname(value: &str) -> Result<(), Text> {
-    token(value, 253, "hostname")?;
+    token(value, MAX_HOSTNAME_CHARS, "hostname")?;
     if !value
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))

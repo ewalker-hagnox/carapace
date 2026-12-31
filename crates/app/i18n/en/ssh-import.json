@@ -1,0 +1,86 @@
+{
+  "menu": "Import SSH config…",
+  "title": "Import SSH config",
+  "target": "Target: {place}",
+  "readDefault": "Read ~/.ssh/config",
+  "chooseFile": "Choose file…",
+  "chooseAnother": "Choose another file",
+  "sourceHint": "With ~/.ssh/config, the system file ({path}) is read too, as ssh does. A file you choose is read alone. The files named by Include are read as well. Key files are not opened.",
+  "reading": "Reading…",
+  "included": "{count, plural, one {# included file} other {# included files}}",
+  "search": "Search hosts",
+  "selected": "{selected} of {total} selected",
+  "selectAll": "Select all",
+  "noMatch": "No host matches the search.",
+  "place": "{file}, line {line}",
+  "status": {
+    "check": "Check ({count})",
+    "exists": "Already here",
+    "neededBy": "Needed by {name}",
+    "blocked": "Not imported: {reason}"
+  },
+  "reason": {
+    "proxyCommand": "uses ProxyCommand",
+    "match": "a Match block may change how it connects",
+    "jump": "its jump host {name} is not imported",
+    "loop": "the jump hosts form a loop",
+    "tooLong": "more than {max} jump hosts",
+    "invalid": "{field} is not valid",
+    "unsupported": "{keyword} cannot be applied",
+    "system": "{file} cannot be read and may change how it connects"
+  },
+  "field": {
+    "name": "the name",
+    "hostname": "the hostname",
+    "user": "the user",
+    "port": "the port"
+  },
+  "note": {
+    "ignored": "{keyword} is not applied ({file}, line {line})",
+    "proxyCommand": "Use ProxyJump in the file to import it.",
+    "localUser": "No User in the file: {user} is used.",
+    "extraKeys": "{count, plural, one {# other key file is} other {# other key files are}} not used.",
+    "keyPath": "The IdentityFile path cannot be used ({file}, line {line}).",
+    "tunnel": "Forward on line {line} is not imported.",
+    "renamed": "The name is taken. Imported as {name}.",
+    "sameAddress": "A host with this address exists with another route.",
+    "system": "{file} cannot be read: what it sets is not known.",
+    "alias": "Also: {names}",
+    "none": "Nothing to check."
+  },
+  "noKey": {
+    "label": "Hosts without IdentityFile use:",
+    "agent": "SSH agent",
+    "file": "Key file {path}"
+  },
+  "collection": "Put them in a new collection “{name}”",
+  "collectionName": "SSH config",
+  "neverApplied": "Not applied from the file: {list}. Carapace always verifies host keys.",
+  "badLines": "{file}: lines that could not be read: {lines}",
+  "submit": "{count, plural, one {Import # host} other {Import # hosts}}",
+  "done": {
+    "title": "Import done",
+    "text": "{list} created in {place}.",
+    "tunnels": "{count, plural, one {# tunnel added. It does not start on connect.} other {# tunnels added. They do not start on connect.}}"
+  },
+  "failed": "Import failed",
+  "error": {
+    "missing": "~/.ssh/config does not exist. Choose another file.",
+    "read": "The file could not be read: {path}",
+    "tooLarge": "The config is too large: {limit}.",
+    "include": "An included file cannot be read ({file}, line {line}).",
+    "noHosts": "No host in this file. Blocks such as Host * only set defaults.",
+    "stopped": "Reading the config stopped before it finished.",
+    "allExist": "Every host of this file is already here."
+  },
+  "limit": {
+    "includeDepth": "more than {max} levels of Include",
+    "files": "more than {max} files",
+    "fileBytes": "a file over {size}",
+    "totalBytes": "more than {size} in total",
+    "aliases": "more than {max} hosts",
+    "lineBytes": "a line over {size}",
+    "entries": "more than {max} files and folders to look at for Include",
+    "steps": "too many hosts and patterns to compare"
+  }
+}

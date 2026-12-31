@@ -4,6 +4,7 @@
 
 ### Features
 
+- **Import SSH config…** creates hosts from `~/.ssh/config` (with the system's `ssh_config`, as `ssh` does) or from another OpenSSH client config, with their jump hosts (`ProxyJump`) and local port forwards (`LocalForward`). A preview lists each host with what differs from `ssh`; a host that Carapace would reach another way, for example one with `ProxyCommand`, is listed with the reason and not imported. No file is read before you ask for it, no command of the file is run, and key files are not opened. It is in the **Import** menu, in a project's menu and in a collection's menu. See [Getting started](docs/getting-started.md#import-hosts-from-an-ssh-config).
 - Keyboard-interactive authentication: Carapace shows the questions of servers that ask for a one-time code or use PAM, alone or after the host's password or key. It also works through jump hosts and with **Test connection**.
 
 ### Fixes

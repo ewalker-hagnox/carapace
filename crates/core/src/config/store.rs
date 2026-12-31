@@ -16,9 +16,12 @@ use super::validate::{self, same_name};
 use crate::text::{Localized, Text};
 
 mod environments;
+mod hosts;
 mod nodes;
 mod replace;
 mod settings;
+pub(crate) use hosts::{AddedHosts, NewHost, NewHosts, NewJump};
+pub(crate) use nodes::Names;
 pub use nodes::{Moved, TreeNode};
 pub use replace::Revision;
 pub use settings::peek_settings;

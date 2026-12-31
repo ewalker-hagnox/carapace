@@ -567,6 +567,10 @@ fn edit_items(menu: PopupMenu, node: &Node) -> PopupMenu {
                 req_project.clone(),
                 req_parent.clone(),
             ))
+            .item(crate::data_transfer::import_ssh_config_item(
+                req_project.clone(),
+                req_parent.clone(),
+            ))
             .item(crate::http::import_curl_item(
                 req_project.clone(),
                 req_parent.clone(),

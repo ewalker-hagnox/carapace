@@ -1,0 +1,86 @@
+{
+  "menu": "Importer une config SSH…",
+  "title": "Importer une config SSH",
+  "target": "Destination : {place}",
+  "readDefault": "Lire ~/.ssh/config",
+  "chooseFile": "Choisir un fichier…",
+  "chooseAnother": "Choisir un autre fichier",
+  "sourceHint": "Avec ~/.ssh/config, le fichier système ({path}) est lu aussi, comme le fait ssh. Un fichier choisi est lu seul. Les fichiers nommés par Include sont lus également. Les fichiers de clé ne sont pas ouverts.",
+  "reading": "Lecture…",
+  "included": "{count, plural, one {# fichier inclus} other {# fichiers inclus}}",
+  "search": "Rechercher des hôtes",
+  "selected": "{selected} sur {total} sélectionnés",
+  "selectAll": "Tout sélectionner",
+  "noMatch": "Aucun hôte ne correspond à la recherche.",
+  "place": "{file}, ligne {line}",
+  "status": {
+    "check": "À vérifier ({count})",
+    "exists": "Déjà présent",
+    "neededBy": "Requis par {name}",
+    "blocked": "Non importé : {reason}"
+  },
+  "reason": {
+    "proxyCommand": "utilise ProxyCommand",
+    "match": "un bloc Match peut changer sa connexion",
+    "jump": "son hôte de rebond {name} n’est pas importé",
+    "loop": "les hôtes de rebond forment une boucle",
+    "tooLong": "plus de {max} hôtes de rebond",
+    "invalid": "{field} n’est pas valide",
+    "unsupported": "{keyword} ne peut pas être appliqué",
+    "system": "{file} ne peut pas être lu et peut changer sa connexion"
+  },
+  "field": {
+    "name": "le nom",
+    "hostname": "le nom d’hôte",
+    "user": "l’utilisateur",
+    "port": "le port"
+  },
+  "note": {
+    "ignored": "{keyword} n’est pas appliqué ({file}, ligne {line})",
+    "proxyCommand": "Utilisez ProxyJump dans le fichier pour pouvoir l’importer.",
+    "localUser": "Pas de User dans le fichier : {user} est utilisé.",
+    "extraKeys": "{count, plural, one {# autre fichier de clé n’est pas utilisé.} other {# autres fichiers de clé ne sont pas utilisés.}}",
+    "keyPath": "Le chemin IdentityFile n’est pas utilisable ({file}, ligne {line}).",
+    "tunnel": "La redirection de la ligne {line} n’est pas importée.",
+    "renamed": "Ce nom est déjà pris. Importé sous le nom {name}.",
+    "sameAddress": "Un hôte avec cette adresse existe déjà, avec un autre trajet.",
+    "system": "{file} ne peut pas être lu : ce qu’il définit n’est pas connu.",
+    "alias": "Aussi : {names}",
+    "none": "Rien à vérifier."
+  },
+  "noKey": {
+    "label": "Les hôtes sans IdentityFile utilisent :",
+    "agent": "Agent SSH",
+    "file": "Fichier de clé {path}"
+  },
+  "collection": "Les placer dans une nouvelle collection « {name} »",
+  "collectionName": "Config SSH",
+  "neverApplied": "Non appliqué depuis le fichier : {list}. Carapace vérifie toujours les clés d’hôte.",
+  "badLines": "{file} : lignes illisibles : {lines}",
+  "submit": "{count, plural, one {Importer # hôte} other {Importer # hôtes}}",
+  "done": {
+    "title": "Import terminé",
+    "text": "{list} créés dans {place}.",
+    "tunnels": "{count, plural, one {# tunnel ajouté. Il ne démarre pas à la connexion.} other {# tunnels ajoutés. Ils ne démarrent pas à la connexion.}}"
+  },
+  "failed": "Échec de l’import",
+  "error": {
+    "missing": "~/.ssh/config n’existe pas. Choisissez un autre fichier.",
+    "read": "Le fichier n’a pas pu être lu : {path}",
+    "tooLarge": "La config est trop volumineuse : {limit}.",
+    "include": "Un fichier inclus ne peut pas être lu ({file}, ligne {line}).",
+    "noHosts": "Aucun hôte dans ce fichier. Les blocs comme Host * ne donnent que des valeurs par défaut.",
+    "stopped": "La lecture de la config s’est arrêtée avant la fin.",
+    "allExist": "Tous les hôtes de ce fichier sont déjà présents."
+  },
+  "limit": {
+    "includeDepth": "plus de {max} niveaux d’Include",
+    "files": "plus de {max} fichiers",
+    "fileBytes": "un fichier dépasse {size}",
+    "totalBytes": "plus de {size} au total",
+    "aliases": "plus de {max} hôtes",
+    "lineBytes": "une ligne dépasse {size}",
+    "entries": "plus de {max} fichiers et dossiers à examiner pour Include",
+    "steps": "trop d’hôtes et de motifs à comparer"
+  }
+}

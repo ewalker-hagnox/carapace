@@ -13,6 +13,7 @@ mod watch;
 pub use error::EditError;
 pub use launch::{Launcher, Opener, OsLauncher, check_app};
 pub use manager::{Choice, EditEvent, ExternalEdits, OpenRequest};
+pub(crate) use rules::{is_format, reserved_stem};
 pub use state::{ConflictKind, EditedFile, ErrorView, State};
 
 #[cfg(test)]

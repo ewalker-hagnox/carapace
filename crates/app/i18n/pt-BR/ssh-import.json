@@ -1,0 +1,86 @@
+{
+  "menu": "Importar configuração SSH…",
+  "title": "Importar configuração SSH",
+  "target": "Destino: {place}",
+  "readDefault": "Ler ~/.ssh/config",
+  "chooseFile": "Escolher arquivo…",
+  "chooseAnother": "Escolher outro arquivo",
+  "sourceHint": "Com ~/.ssh/config, o arquivo do sistema ({path}) também é lido, como o ssh faz. Um arquivo que você escolhe é lido sozinho. Os arquivos indicados por Include também são lidos. Os arquivos de chave não são abertos.",
+  "reading": "Lendo…",
+  "included": "{count, plural, one {# arquivo incluído} other {# arquivos incluídos}}",
+  "search": "Pesquisar hosts",
+  "selected": "{selected} de {total} selecionados",
+  "selectAll": "Selecionar tudo",
+  "noMatch": "Nenhum host corresponde à pesquisa.",
+  "place": "{file}, linha {line}",
+  "status": {
+    "check": "Verificar ({count})",
+    "exists": "Já existe aqui",
+    "neededBy": "Necessário para {name}",
+    "blocked": "Não importado: {reason}"
+  },
+  "reason": {
+    "proxyCommand": "usa ProxyCommand",
+    "match": "um bloco Match pode mudar a forma de conexão",
+    "jump": "o host de salto {name} não é importado",
+    "loop": "os hosts de salto formam um ciclo",
+    "tooLong": "mais de {max} hosts de salto",
+    "invalid": "{field} não é válido",
+    "unsupported": "{keyword} não pode ser aplicado",
+    "system": "{file} não pode ser lido e pode mudar a forma de conexão"
+  },
+  "field": {
+    "name": "o nome",
+    "hostname": "o nome do host",
+    "user": "o usuário",
+    "port": "o número da porta"
+  },
+  "note": {
+    "ignored": "{keyword} não é aplicado ({file}, linha {line})",
+    "proxyCommand": "Use ProxyJump no arquivo para poder importá-lo.",
+    "localUser": "Sem User no arquivo: {user} é usado.",
+    "extraKeys": "{count, plural, one {# outro arquivo de chave não é usado.} other {# outros arquivos de chave não são usados.}}",
+    "keyPath": "O caminho de IdentityFile não pode ser usado ({file}, linha {line}).",
+    "tunnel": "O encaminhamento da linha {line} não é importado.",
+    "renamed": "O nome já está em uso. Importado como {name}.",
+    "sameAddress": "Já existe um host com este endereço e outra rota.",
+    "system": "{file} não pode ser lido: não se sabe o que ele define.",
+    "alias": "Também: {names}",
+    "none": "Nada para verificar."
+  },
+  "noKey": {
+    "label": "Hosts sem IdentityFile usam:",
+    "agent": "Agente SSH",
+    "file": "Arquivo de chave {path}"
+  },
+  "collection": "Colocá-los em uma nova coleção “{name}”",
+  "collectionName": "Configuração SSH",
+  "neverApplied": "Não aplicado do arquivo: {list}. O Carapace sempre verifica as chaves de host.",
+  "badLines": "{file}: linhas que não puderam ser lidas: {lines}",
+  "submit": "{count, plural, one {Importar # host} other {Importar # hosts}}",
+  "done": {
+    "title": "Importação concluída",
+    "text": "{list} criados em {place}.",
+    "tunnels": "{count, plural, one {# túnel adicionado. Ele não inicia ao conectar.} other {# túneis adicionados. Eles não iniciam ao conectar.}}"
+  },
+  "failed": "Falha na importação",
+  "error": {
+    "missing": "~/.ssh/config não existe. Escolha outro arquivo.",
+    "read": "Não foi possível ler o arquivo: {path}",
+    "tooLarge": "A configuração é grande demais: {limit}.",
+    "include": "Não é possível ler um arquivo incluído ({file}, linha {line}).",
+    "noHosts": "Nenhum host neste arquivo. Blocos como Host * só definem valores padrão.",
+    "stopped": "A leitura da configuração parou antes de terminar.",
+    "allExist": "Todos os hosts deste arquivo já existem aqui."
+  },
+  "limit": {
+    "includeDepth": "mais de {max} níveis de Include",
+    "files": "mais de {max} arquivos",
+    "fileBytes": "um arquivo com mais de {size}",
+    "totalBytes": "mais de {size} no total",
+    "aliases": "mais de {max} hosts",
+    "lineBytes": "uma linha com mais de {size}",
+    "entries": "mais de {max} arquivos e pastas para examinar por causa de Include",
+    "steps": "hosts e padrões demais para comparar"
+  }
+}
