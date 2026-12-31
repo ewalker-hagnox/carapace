@@ -161,9 +161,9 @@ fn case_quoting_and_comments() {
 }
 
 #[test]
-fn hostnames_and_users_are_expanded() {
+fn hostnames_are_expanded_and_a_dollar_is_text() {
     compare(
-        "Host a B\n HostName %h.x.y\nHost c\n User 50%%\nHost d\n User u$x\n",
+        "Host a B\n HostName %h.x.y\nHost c\n HostName %%h\nHost d\n User u$x\n",
         &["a", "B", "c", "d"],
     );
 }

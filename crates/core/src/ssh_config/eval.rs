@@ -235,10 +235,9 @@ impl Walk<'_> {
             Setting::User(v) => {
                 if self.got.user.is_none() {
                     self.got.user = Some(v.clone());
-                    // ssh expands these, with a set of tokens that depends on its version.
-                    match expand(v, |_| None) {
-                        Some(user) if !v.contains("${") => self.got.user = Some(user),
-                        _ => self.unsupported("User", at),
+                    // Recent versions of ssh expand these, older ones send them as they are.
+                    if v.contains('%') || v.contains("${") {
+                        self.unsupported("User", at);
                     }
                 }
             }

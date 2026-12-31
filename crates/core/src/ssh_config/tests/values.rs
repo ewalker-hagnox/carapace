@@ -35,12 +35,12 @@ fn addresses_expand_the_alias_only() {
 
 #[test]
 fn users_with_tokens_are_refused_and_a_dollar_stays_text() {
-    for bad in ["u%h", "${USER}", "x%"] {
+    for bad in ["u%h", "${USER}", "x%", "a%%b"] {
         let p = plan_of(&format!("Host a\n User {bad}\n"));
         assert_eq!(reason(&p, "a"), unsupported("User"), "{bad}");
     }
-    let p = plan_of("Host a\n User a%%b$c\n");
-    assert_eq!(address(&p, "a"), "a%b$c@a:22");
+    let p = plan_of("Host a\n User a$c\n");
+    assert_eq!(address(&p, "a"), "a$c@a:22");
     let p = plan_of("Host a\nHost b\n User x\n");
     let user = NoteKind::LocalUser { user: "me".into() };
     assert!(host(&p, "a").notes.iter().any(|n| n.kind == user));
