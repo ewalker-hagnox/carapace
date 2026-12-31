@@ -8,9 +8,11 @@ use crate::config::model::AuthMethod;
 use crate::config::{ConfigError, ConfigFile, ConfigStore, Host, HostInput};
 
 mod blocks;
+mod bounds;
 mod includes;
 mod routes;
 mod ssh_g;
+mod system;
 mod values;
 mod writing;
 
@@ -43,16 +45,18 @@ impl Home {
         Machine {
             home: self.path(),
             user: "me".into(),
+            system_config: None,
             files: &Disk,
         }
     }
 
     fn read(&self) -> Result<Parsed, ReadError> {
-        read(&default_path(&self.path()), &self.machine())
+        read(&Source::Default, &self.machine(), &Cancel::default())
     }
 
     fn plan_in(&self, config: &ConfigFile, target: Target) -> Plan {
-        plan(&self.read().unwrap(), config, target, &self.machine())
+        let (parsed, machine) = (self.read().unwrap(), self.machine());
+        plan(&parsed, config, target, &machine, &Cancel::default()).unwrap()
     }
 
     fn plan(&self) -> Plan {

@@ -6,19 +6,18 @@ mod choice;
 mod list;
 mod text;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use carapace_core::data_transfer::plan::ItemKind;
 use carapace_core::error::CommandError;
 use carapace_core::ssh_config::{
-    self, Applied, Machine, NoKey, Parsed, Plan, ReadError, Target, default_path,
+    self, Applied, Cancel, Machine, NoKey, Parsed, Plan, ReadError, Source, Target,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::dialog::{DialogFooter, DialogId};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::PopupMenuItem;
 use gpui_kit::component::notification::Notification;
@@ -46,6 +45,13 @@ use list::HostList;
 /// The search shows above this many hosts.
 const SEARCH_FROM: usize = 8;
 
+/// The system file, for the texts: the real path is in [`Machine`].
+const SYSTEM_FILE: &str = if cfg!(windows) {
+    r"%ProgramData%\ssh\ssh_config"
+} else {
+    "/etc/ssh/ssh_config"
+};
+
 const CONTEXT: &str = "SshConfigImport";
 
 actions!(
@@ -72,15 +78,24 @@ pub fn init(cx: &mut App) {
 /// This computer as the import sees it; tests give a home directory of their own.
 type FindMachine = Arc<dyn Fn() -> Option<Machine<'static>> + Send + Sync>;
 
-enum Source {
-    /// `~/.ssh/config`.
-    Default,
-    Picked(PathBuf),
+/// Stops the work of the dialog when the dialog goes, or starts other work.
+#[derive(Default)]
+struct Running(Cancel);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
 }
 
 enum Failure {
-    Read { error: ReadError, default: bool },
+    Read {
+        error: ReadError,
+        default: bool,
+    },
     Store(CommandError),
+    /// The work ended without a result.
+    Lost,
 }
 
 impl Failure {
@@ -88,6 +103,7 @@ impl Failure {
         match self {
             Self::Read { error, default } => text::read_error(error, *default),
             Self::Store(e) => error_text(e),
+            Self::Lost => text::stopped(),
         }
     }
 }
@@ -118,11 +134,16 @@ pub struct SshConfigImportView {
     step: Step,
     /// The import is being written.
     busy: bool,
+    /// The import is written and the dialog is closing: nothing starts any more.
+    done: bool,
+    /// The dialog showing this view.
+    dialog: Option<DialogId>,
     read_focus: FocusHandle,
     list_focus: FocusHandle,
     notes_focus: FocusHandle,
     /// Reads and plans; replacing it drops the previous result.
     work: Task<()>,
+    running: Running,
     _focus: Vec<Subscription>,
 }
 
@@ -154,10 +175,13 @@ impl SshConfigImportView {
                 error: None,
             },
             busy: false,
+            done: false,
+            dialog: None,
             read_focus: cx.focus_handle(),
             list_focus,
             notes_focus,
             work: Task::ready(()),
+            running: Running::default(),
             _focus: focus,
         }
     }
@@ -177,13 +201,13 @@ impl SshConfigImportView {
     }
 
     fn can_import(&self) -> bool {
-        !self.busy && self.preview().is_some_and(|p| p.choice.count() > 0)
+        !self.busy && !self.done && self.preview().is_some_and(|p| p.choice.count() > 0)
     }
 
     /// Reads `source` and plans its hosts, off the UI thread. A preview on screen is dropped.
     fn read(&mut self, source: Source, window: &mut Window, cx: &mut Context<Self>) {
         // A file picked in a dialog opened before the import started.
-        if self.busy {
+        if self.busy || self.done {
             return;
         }
         self.step = Step::Source {
@@ -193,6 +217,7 @@ impl SshConfigImportView {
         cx.notify();
         let (find, target) = (self.machine.clone(), self.target.clone());
         let store = cx.backend().store.clone();
+        let cancel = self.start();
         let work = cx.backend().blocking(move || {
             let default = matches!(source, Source::Default);
             let failed = |error| Failure::Read { error, default };
@@ -201,19 +226,22 @@ impl SshConfigImportView {
                     path: "~/.ssh/config".into(),
                 })
             })?;
-            let path = match source {
-                Source::Default => default_path(&machine.home),
-                Source::Picked(path) => path,
-            };
-            let parsed = ssh_config::read(&path, &machine).map_err(failed)?;
+            let parsed = ssh_config::read(&source, &machine, &cancel).map_err(failed)?;
             let config = store.snapshot().map_err(|e| Failure::Store(e.into()))?;
-            let plan = ssh_config::plan(&parsed, &config, target, &machine);
+            let plan =
+                ssh_config::plan(&parsed, &config, target, &machine, &cancel).map_err(failed)?;
             Ok((Arc::new(parsed), plan))
         });
         self.work = cx.spawn_in(window, async move |this, cx| {
-            let Some(result) = work.await else { return };
+            let result = work.await.unwrap_or(Err(Failure::Lost));
             let _ = this.update_in(cx, |this, window, cx| this.show(result, window, cx));
         });
+    }
+
+    /// The flag of new work; the work before it stops.
+    fn start(&mut self) -> Cancel {
+        self.running = Running::default();
+        self.running.0.clone()
     }
 
     fn show(
@@ -290,7 +318,7 @@ impl SshConfigImportView {
                 cx.defer(move |cx| {
                     let _ = handle.update(cx, |_, window, cx| {
                         let _ =
-                            this.update(cx, |this, cx| this.read(Source::Picked(path), window, cx));
+                            this.update(cx, |this, cx| this.read(Source::File(path), window, cx));
                     });
                 });
             },
@@ -323,7 +351,16 @@ impl SshConfigImportView {
                             .title(t("sshImport.done.title", "Import done")),
                         cx,
                     );
-                    let _ = handle.update(cx, |_, window, cx| window.close_dialog(cx));
+                    let dialog = me.update(cx, |this, cx| {
+                        this.busy = false;
+                        this.done = true;
+                        cx.notify();
+                        this.dialog
+                    });
+                    let _ = handle.update(cx, |_, window, cx| match dialog {
+                        Some(id) => window.close_dialog_by_id(id, cx),
+                        None => window.close_dialog(cx),
+                    });
                 }
                 Err(e) => {
                     notify_error(t("sshImport.failed", "Import failed"), &e, cx);
@@ -343,9 +380,10 @@ impl SshConfigImportView {
         };
         let (find, target) = (self.machine.clone(), self.target.clone());
         let store = cx.backend().store.clone();
+        let cancel = self.start();
         let work = cx.backend().blocking(move || {
             let (machine, config) = (find()?, store.snapshot().ok()?);
-            Some(ssh_config::plan(&parsed, &config, target, &machine))
+            ssh_config::plan(&parsed, &config, target, &machine, &cancel).ok()
         });
         self.work = cx.spawn_in(window, async move |this, cx| {
             let plan = work.await.flatten();
@@ -422,9 +460,10 @@ impl SshConfigImportView {
                         )
                     }),
             )
-            .child(div().text_sm().text_color(muted).child(t(
+            .child(div().text_sm().text_color(muted).child(tf(
                 "sshImport.sourceHint",
-                "Only this file and the files it includes are read. Key files are not opened.",
+                "With ~/.ssh/config, the system file ({path}) is read too, as ssh does. A file you choose is read alone. The files named by Include are read as well. Key files are not opened.",
+                &[("path", SYSTEM_FILE)],
             )))
             .into_any_element()
     }
@@ -432,6 +471,9 @@ impl SshConfigImportView {
     /// The file read, with **Choose another file**.
     fn source_line(&self, plan: &Plan, cx: &mut Context<Self>) -> AnyElement {
         let mut source = plan.source.clone();
+        if let Some(system) = plan.system.as_ref().filter(|s| s.read) {
+            source = format!("{source} · {}", system.file);
+        }
         if plan.included_files > 0 {
             source = format!(
                 "{source} · {}",
@@ -691,7 +733,7 @@ fn open_with(
 ) -> Entity<SshConfigImportView> {
     let view = cx.new(|cx| SshConfigImportView::new(target, machine, window, cx));
     let shown = view.clone();
-    window.open_dialog(cx, move |dialog, _, cx| {
+    let id = window.open_dialog(cx, move |dialog, _, cx| {
         let busy = shown.read(cx).busy;
         dialog
             .title(t("sshImport.title", "Import SSH config"))
@@ -708,7 +750,11 @@ fn open_with(
             .overlay_closable(!busy)
             .on_cancel(move |_, _, _| !busy)
     });
-    view.read(cx).read_focus.clone().focus(window, cx);
+    let focus = view.update(cx, |v, _| {
+        v.dialog = Some(id);
+        v.read_focus.clone()
+    });
+    focus.focus(window, cx);
     view
 }
 

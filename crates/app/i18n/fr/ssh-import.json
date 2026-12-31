@@ -5,7 +5,7 @@
   "readDefault": "Lire ~/.ssh/config",
   "chooseFile": "Choisir un fichier…",
   "chooseAnother": "Choisir un autre fichier",
-  "sourceHint": "Seuls ce fichier et ceux qu’il inclut sont lus. Les fichiers de clé ne sont pas ouverts.",
+  "sourceHint": "Avec ~/.ssh/config, le fichier système ({path}) est lu aussi, comme le fait ssh. Un fichier choisi est lu seul. Les fichiers nommés par Include sont lus également. Les fichiers de clé ne sont pas ouverts.",
   "reading": "Lecture…",
   "included": "{count, plural, one {# fichier inclus} other {# fichiers inclus}}",
   "search": "Rechercher des hôtes",
@@ -26,7 +26,8 @@
     "loop": "les hôtes de rebond forment une boucle",
     "tooLong": "plus de {max} hôtes de rebond",
     "invalid": "{field} n’est pas valide",
-    "unsupported": "{keyword} ne peut pas être appliqué"
+    "unsupported": "{keyword} ne peut pas être appliqué",
+    "system": "{file} ne peut pas être lu et peut changer sa connexion"
   },
   "field": {
     "name": "le nom",
@@ -43,6 +44,7 @@
     "tunnel": "La redirection de la ligne {line} n’est pas importée.",
     "renamed": "Ce nom est déjà pris. Importé sous le nom {name}.",
     "sameAddress": "Un hôte avec cette adresse existe déjà, avec un autre trajet.",
+    "system": "{file} ne peut pas être lu : ce qu’il définit n’est pas connu.",
     "alias": "Aussi : {names}",
     "none": "Rien à vérifier."
   },
@@ -68,6 +70,7 @@
     "tooLarge": "La config est trop volumineuse : {limit}.",
     "include": "Un fichier inclus ne peut pas être lu ({file}, ligne {line}).",
     "noHosts": "Aucun hôte dans ce fichier. Les blocs comme Host * ne donnent que des valeurs par défaut.",
+    "stopped": "La lecture de la config s’est arrêtée avant la fin.",
     "allExist": "Tous les hôtes de ce fichier sont déjà présents."
   },
   "limit": {
@@ -76,6 +79,8 @@
     "fileBytes": "un fichier dépasse {size}",
     "totalBytes": "plus de {size} au total",
     "aliases": "plus de {max} hôtes",
-    "lineBytes": "une ligne dépasse {size}"
+    "lineBytes": "une ligne dépasse {size}",
+    "entries": "plus de {max} fichiers et dossiers à examiner pour Include",
+    "steps": "trop d’hôtes et de motifs à comparer"
   }
 }

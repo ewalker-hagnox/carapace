@@ -51,7 +51,7 @@ Choose **New host** (on a dashboard, or **New host here** in a collection's menu
 
 **Import SSH config…** creates hosts from an OpenSSH client config. It is in the **Import** menu of Home, of a collection page and of an empty project, in a project's **…** menu and in a collection's menu. The hosts go to that place, by default in a new collection when there are two or more.
 
-**Read ~/.ssh/config** reads that file, **Choose file…** another one. Nothing is read before you press one of them. The files named by `Include` are read too; key files are only checked for existence. The system file (`/etc/ssh/ssh_config`) is not read.
+**Read ~/.ssh/config** reads that file, **Choose file…** another one. Nothing is read before you press one of them. With `~/.ssh/config`, Carapace also reads the system file (`/etc/ssh/ssh_config`, `%ProgramData%\ssh\ssh_config` on Windows), as `ssh` does: a value of your file wins, and hosts named only in the system file are not listed. If the system file exists but cannot be read, a host it could still route is not imported. A file you choose is read alone, like `ssh -F`. The files named by `Include` are read too; key files are only checked for existence.
 
 The preview lists one host per alias. Select a row to see its notes under the list. Nothing is written until you press **Import**.
 

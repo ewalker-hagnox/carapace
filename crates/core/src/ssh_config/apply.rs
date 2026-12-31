@@ -99,7 +99,7 @@ pub fn apply(
 }
 
 /// A value of the file as a template that means exactly that value.
-fn escape(value: &str) -> String {
+pub(super) fn escape(value: &str) -> String {
     value.replace('$', "$$")
 }
 

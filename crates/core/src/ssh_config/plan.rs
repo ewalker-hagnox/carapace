@@ -3,11 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-use super::eval::{self, Given, Resolved, Settings};
-use super::machine::{FileKind, Machine};
-use super::read::{BadLines, Parsed};
+use super::eval::{self, Context, Given, Resolved, Settings};
+use super::machine::Machine;
+use super::read::{BadLines, Parsed, ReadError, SystemFile};
 use super::syntax::Hop;
-use super::{Field, Note, NoteKind, Place, Reason, Refusal};
+use super::work::{Cancel, Work};
+use super::{Field, Note, NoteKind, Place, Reason, Refusal, is_hidden, visible};
 use crate::config::jump::{MAX_JUMPS, Routes};
 use crate::config::{ConfigFile, Host, Names, Node};
 use crate::vars::{self, Segment};
@@ -88,6 +89,7 @@ pub struct Plan {
     /// In file order, a helper just before the first host that needs it.
     pub hosts: Vec<PlannedHost>,
     pub source: String,
+    pub system: Option<SystemFile>,
     pub included_files: usize,
     pub never_applied: Vec<&'static str>,
     pub bad_lines: Vec<BadLines>,
@@ -255,7 +257,7 @@ struct Entry {
 
 struct Planner<'a> {
     parsed: &'a Parsed,
-    machine: &'a Machine<'a>,
+    context: &'a Context<'a>,
     /// Alias to the alias that stands for it (itself, unless two gave the same host).
     aliases: HashMap<&'a str, &'a str>,
     resolved: HashMap<Key, Rc<Resolved>>,
@@ -291,7 +293,7 @@ impl<'a> Planner<'a> {
             self.parsed,
             &key.host,
             &key.given,
-            self.machine,
+            self.context,
         ));
         self.resolved.insert(key.clone(), found.clone());
         found
@@ -354,7 +356,7 @@ impl<'a> Planner<'a> {
 
     fn build(&mut self, key: &Key) -> Result<usize, Refusal> {
         let helper = key.given != Given::default() || !self.aliases.contains_key(&*key.host);
-        if !helper && !valid_name(&key.host) {
+        if key.host.contains(is_hidden) || (!helper && !valid_name(&key.host)) {
             return Err(refusal(Reason::Invalid { field: Field::Name }));
         }
         let resolved = self.resolve(key);
@@ -396,7 +398,7 @@ impl<'a> Planner<'a> {
             let own = self.own(&key).map_err(|e| match e.reason {
                 Reason::Loop | Reason::TooManyJumps => e,
                 _ => refusal(Reason::Jump {
-                    name: hop.host.clone(),
+                    name: visible(&hop.host),
                 }),
             })?;
             last = Some(match last {
@@ -464,15 +466,24 @@ fn clear_forwards(settings: &mut Settings, notes: &mut Vec<Note>) {
 
 fn valid_name(name: &str) -> bool {
     let len = name.trim().chars().count();
-    (1..=MAX_NAME_CHARS).contains(&len) && !name.contains(char::is_control)
+    (1..=MAX_NAME_CHARS).contains(&len) && !name.contains(is_hidden)
 }
 
 /// The hosts of `parsed` for `target`, compared with what `config` holds. Checks which key files
-/// exist: blocking.
-pub fn plan(parsed: &Parsed, config: &ConfigFile, target: Target, machine: &Machine<'_>) -> Plan {
+/// exist: blocking. Fails when `cancel` is set, or with a [`super::Limit`] when the config needs
+/// too much work.
+pub fn plan(
+    parsed: &Parsed,
+    config: &ConfigFile,
+    target: Target,
+    machine: &Machine<'_>,
+    cancel: &Cancel,
+) -> Result<Plan, ReadError> {
+    let work = Work::new(cancel);
+    let context = Context::new(machine, &work);
     let mut planner = Planner {
         parsed,
-        machine,
+        context: &context,
         aliases: parsed
             .aliases
             .iter()
@@ -499,6 +510,7 @@ pub fn plan(parsed: &Parsed, config: &ConfigFile, target: Target, machine: &Mach
             planner.own(&key)
         })
         .collect();
+    work.check()?;
 
     let matched: Vec<Option<&Host>> = (0..planner.entries.len())
         .map(|i| scope.routes.get(&planner.addresses(i)).copied())
@@ -597,9 +609,11 @@ pub fn plan(parsed: &Parsed, config: &ConfigFile, target: Target, machine: &Mach
     let default_key = DEFAULT_KEYS
         .iter()
         .map(|name| format!("~/.ssh/{name}"))
-        .find(|p| machine.files.kind(&machine.locate(p)) == FileKind::File);
-    Plan {
+        .find(|p| context.is_file(p));
+    work.check()?;
+    Ok(Plan {
         hosts,
+        system: parsed.system().cloned(),
         source: parsed.source().to_owned(),
         included_files: parsed.included_files(),
         never_applied: parsed.never_applied().to_vec(),
@@ -610,12 +624,14 @@ pub fn plan(parsed: &Parsed, config: &ConfigFile, target: Target, machine: &Mach
         collection_names: siblings(true),
         existing,
         target,
-    }
+    })
 }
 
 fn refused_host(row: Option<&Row<'_>>, refusal: Option<Refusal>) -> PlannedHost {
     PlannedHost {
-        name: row.map(|r| shorten(r.name.to_owned())).unwrap_or_default(),
+        name: row
+            .map(|r| visible(&shorten(r.name.to_owned())))
+            .unwrap_or_default(),
         also: Vec::new(),
         hostname: String::new(),
         user: String::new(),
@@ -666,6 +682,7 @@ fn merge<'a>(planner: &mut Planner<'a>) -> Vec<Row<'a>> {
             planner.aliases.remove(&*alias.name);
             continue;
         }
+        planner.context.work.spend(line.len());
         let same = line.iter().find(|(_, other)| {
             found.fixed_address
                 && matches!((&found.settings, &other.settings), (Ok(a), Ok(b)) if a == b)

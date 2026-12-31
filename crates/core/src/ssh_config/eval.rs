@@ -1,19 +1,27 @@
 //! What a host name gets from the config: the walk `ssh <name>` does, first value wins.
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::keyword::Kind;
 use super::machine::{FileKind, Machine};
 use super::plan::{PlannedAuth, PlannedTunnel};
 use super::read::{At, Op, Parsed};
 use super::syntax::{Block, Criterion, Forward, Hop, JumpValue, Setting};
-use super::{Field, Note, NoteKind, Reason, Refusal, lex};
+use super::work::Work;
+use super::{Field, Note, NoteKind, Reason, Refusal, apply, is_hidden, lex};
 use crate::config::validate::{self, MAX_TUNNELS};
+use crate::vars;
 
 /// Kept per host; a config with more is not written by hand.
 const MAX_NOTES: usize = 100;
 const MAX_KEYS: usize = 100;
 const MAX_FORWARDS: usize = 256;
+const MAX_HOSTNAME_BYTES: usize = 253;
+const MAX_KEY_PATH_BYTES: usize = 4096;
+/// A look at the disk, in steps.
+const FILE_CHECK_STEPS: usize = 10_000;
 
 /// Whether a block applies. Ordered: a nested block is never more certain than its parent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -45,6 +53,8 @@ pub(super) struct Obtained {
     gateway_ports: Option<bool>,
     clear_forwards: Option<bool>,
     canonicalize: Option<bool>,
+    /// A block that may apply turns canonicalization off.
+    maybe_not_canonicalized: bool,
     max_dots: Option<usize>,
     domains: bool,
     cnames: Option<bool>,
@@ -85,33 +95,71 @@ pub(super) struct Given {
     pub(super) port: Option<u16>,
 }
 
+/// What the hosts of one plan share.
+pub(super) struct Context<'a> {
+    pub(super) machine: &'a Machine<'a>,
+    pub(super) work: &'a Work,
+    /// Key files already looked for, by path.
+    files: RefCell<HashMap<String, bool>>,
+}
+
+impl<'a> Context<'a> {
+    pub(super) fn new(machine: &'a Machine<'a>, work: &'a Work) -> Self {
+        Self {
+            machine,
+            work,
+            files: RefCell::default(),
+        }
+    }
+
+    pub(super) fn is_file(&self, path: &str) -> bool {
+        if let Some(known) = self.files.borrow().get(path) {
+            return *known;
+        }
+        let found = self.work.spend(FILE_CHECK_STEPS)
+            && self.machine.files.kind(&self.machine.locate(path)) == FileKind::File;
+        self.files.borrow_mut().insert(path.to_owned(), found);
+        found
+    }
+}
+
 struct Walk<'a> {
     parsed: &'a Parsed,
+    work: &'a Work,
     /// As typed: what `originalhost` and `%h` stand for.
     alias: &'a str,
     second: bool,
     got: Obtained,
 }
 
-/// `%h` and `%%` in a `HostName`.
-fn expand_hostname(value: &str, alias: &str) -> Option<String> {
-    expand(value, |token| (token == 'h').then(|| alias.to_owned()))
+#[derive(Debug, PartialEq, Eq)]
+enum Unexpanded {
+    /// A token with no value.
+    Token,
+    TooLong,
 }
 
-/// Replaces `%x`; `%%` is a percent sign. `None` for a token `value` does not know.
-fn expand(text: &str, value: impl Fn(char) -> Option<String>) -> Option<String> {
+/// Replaces `%x` and stops past `max` bytes; `%%` is a percent sign.
+fn expand(
+    text: &str,
+    max: usize,
+    value: impl Fn(char) -> Option<String>,
+) -> Result<String, Unexpanded> {
     let mut out = String::new();
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
         match c {
-            '%' => match chars.next()? {
+            '%' => match chars.next().ok_or(Unexpanded::Token)? {
                 '%' => out.push('%'),
-                token => out.push_str(&value(token)?),
+                token => out.push_str(&value(token).ok_or(Unexpanded::Token)?),
             },
             c => out.push(c),
         }
+        if out.len() > max {
+            return Err(Unexpanded::TooLong);
+        }
     }
-    Some(out)
+    Ok(out)
 }
 
 impl Walk<'_> {
@@ -148,13 +196,10 @@ impl Walk<'_> {
             Criterion::All => Applies::Yes,
             Criterion::Canonical | Criterion::Final => sure(self.second),
             Criterion::Host(list) => {
-                let host = match &self.got.hostname {
-                    Some(h) => expand_hostname(h, self.alias),
-                    None => Some(subject.to_owned()),
-                };
-                host.map_or(Applies::Maybe, |h| sure(lex::matches_list(&h, list)))
+                let host = self.got.hostname.as_deref().unwrap_or(subject);
+                sure(lex::matches_list(self.work, host, list))
             }
-            Criterion::OriginalHost(list) => sure(lex::matches_list(self.alias, list)),
+            Criterion::OriginalHost(list) => sure(lex::matches_list(self.work, self.alias, list)),
             Criterion::Unknown => Applies::Maybe,
         }
     }
@@ -166,7 +211,7 @@ impl Walk<'_> {
                 let mut found = Applies::No;
                 let mut named = false;
                 for p in patterns {
-                    if !lex::matches(subject, &p.text) {
+                    if !lex::matches(self.work, subject, &p.text) {
                         continue;
                     }
                     if p.negated {
@@ -204,6 +249,9 @@ impl Walk<'_> {
         let mut stack = Vec::new();
         let mut i = 0;
         while let Some(op) = parsed.ops.get(i) {
+            if !self.work.spend(1) {
+                return;
+            }
             i += 1;
             match op {
                 Op::Block { block, end, .. } => {
@@ -221,6 +269,10 @@ impl Walk<'_> {
                         (outer, active) = state;
                     }
                 }
+                Op::System => {
+                    outer = Applies::Yes;
+                    active = Applies::Yes;
+                }
                 Op::Set(setting, at) if active == Applies::Yes => self.set(setting, *at),
                 Op::Set(setting, at) => self.may_set(setting, *at),
             }
@@ -230,7 +282,20 @@ impl Walk<'_> {
     fn set(&mut self, setting: &Setting, at: At) {
         match setting {
             Setting::HostName(v) => {
-                self.got.hostname.get_or_insert_with(|| v.clone());
+                if self.got.hostname.is_none() {
+                    self.got.fixed_address = !v.contains("%h");
+                    let value = |token| (token == 'h').then(|| self.alias.to_owned());
+                    let expanded = expand(v, MAX_HOSTNAME_BYTES, value);
+                    match &expanded {
+                        Ok(_) => {}
+                        Err(Unexpanded::Token) => self.unsupported("HostName", at),
+                        Err(Unexpanded::TooLong) => {
+                            let field = Field::HostName;
+                            self.refuse(Reason::Invalid { field }, Some(at));
+                        }
+                    }
+                    self.got.hostname = Some(expanded.unwrap_or_default());
+                }
             }
             Setting::User(v) => {
                 if self.got.user.is_none() {
@@ -251,7 +316,10 @@ impl Walk<'_> {
             }
             Setting::ProxyJump(v) if self.got.route.is_none() => match v {
                 JumpValue::None => self.got.route = Some(Route::Direct { by_jump: true }),
-                JumpValue::Hops(hops) => self.got.route = Some(Route::Hops(hops.clone())),
+                JumpValue::Hops(hops) => {
+                    self.work.spend(hops.len());
+                    self.got.route = Some(Route::Hops(hops.clone()));
+                }
                 JumpValue::Unusable => self.unsupported("ProxyJump", at),
             },
             Setting::ProxyJump(_) => {}
@@ -265,6 +333,7 @@ impl Walk<'_> {
                 _ => {}
             },
             Setting::IdentityFile(v) => {
+                self.work.spend(self.got.keys.len() + v.len());
                 if self.got.keys.len() < MAX_KEYS && !self.got.keys.iter().any(|(k, _)| k == v) {
                     self.got.keys.push((v.clone(), at));
                 }
@@ -273,6 +342,7 @@ impl Walk<'_> {
                 if self.got.forwards.len() >= MAX_FORWARDS {
                     return;
                 }
+                self.work.spend(self.got.forwards.len());
                 let known = match v {
                     Forward::Local { .. } => self.got.forwards.iter().any(|(f, _)| f == v),
                     Forward::Other => self.got.forwards.iter().any(|(_, a)| *a == at),
@@ -291,8 +361,12 @@ impl Walk<'_> {
                 self.got.clear_forwards.get_or_insert(*v);
             }
             Setting::Canonicalize(v) => {
+                if self.got.canonicalize.is_none() && *v && self.got.maybe_not_canonicalized {
+                    self.refuse(Reason::Match, Some(at));
+                }
                 self.got.canonicalize.get_or_insert(*v);
             }
+            Setting::RefuseConnection => self.unsupported("RefuseConnection", at),
             Setting::CanonicalMaxDots(v) => {
                 self.got.max_dots.get_or_insert(*v);
             }
@@ -340,6 +414,12 @@ impl Walk<'_> {
             Setting::CanonicalDomains => Kind::CanonicalDomains,
             Setting::PermittedCnames(true) => Kind::CanonicalizePermittedCnames,
             Setting::Broken { kind, .. } => *kind,
+            // Whether ssh connects at all is not known.
+            Setting::RefuseConnection => return self.unsupported("RefuseConnection", at),
+            Setting::Canonicalize(false) => {
+                self.got.maybe_not_canonicalized = true;
+                return;
+            }
             Setting::User(_) => {
                 if self.got.user.is_none() {
                     self.note(NoteKind::Ignored { keyword: "User" }, at);
@@ -365,7 +445,6 @@ impl Walk<'_> {
             Setting::GatewayPorts(_)
             | Setting::ClearForwards(_)
             | Setting::Pubkey(true)
-            | Setting::Canonicalize(false)
             | Setting::PermittedCnames(false) => return,
         };
         if self.open(kind) {
@@ -373,12 +452,22 @@ impl Walk<'_> {
         }
     }
 
-    /// The address so far, lower case as `ssh` uses it.
-    fn hostname(&self) -> Option<String> {
-        match &self.got.hostname {
-            Some(h) => expand_hostname(h, self.alias).map(|h| h.to_ascii_lowercase()),
-            None => Some(self.alias.to_ascii_lowercase()),
+    /// The system file could not be read. What it could still route is refused; the rest is told.
+    fn system_unread(&mut self, file: &Arc<str>) {
+        let file = file.clone();
+        let routes = [Kind::HostName, Kind::ProxyJump, Kind::ProxyCommand];
+        if routes.into_iter().any(|kind| self.open(kind)) {
+            self.refuse(Reason::System { file }, None);
+        } else {
+            let kind = NoteKind::System { file };
+            self.got.notes.push(Note { kind, place: None });
         }
+    }
+
+    /// The address so far, lower case as `ssh` uses it.
+    fn hostname(&self) -> String {
+        let host = self.got.hostname.as_deref().unwrap_or(self.alias);
+        host.to_ascii_lowercase()
     }
 
     /// Whether the resolver may turn the name into another one, which no file can tell.
@@ -391,9 +480,10 @@ impl Walk<'_> {
 }
 
 /// Walks the config for `alias`, twice when `ssh` does.
-pub(super) fn obtain(parsed: &Parsed, alias: &str, given: &Given) -> Obtained {
+pub(super) fn obtain(parsed: &Parsed, alias: &str, given: &Given, work: &Work) -> Obtained {
     let mut walk = Walk {
         parsed,
+        work,
         alias,
         second: false,
         got: Obtained {
@@ -403,23 +493,16 @@ pub(super) fn obtain(parsed: &Parsed, alias: &str, given: &Given) -> Obtained {
         },
     };
     walk.run(alias);
+    if let Some(system) = parsed.system.as_ref().filter(|s| !s.read) {
+        walk.system_unread(&system.file);
+    }
     let address = walk.hostname();
-    walk.got.fixed_address = walk
-        .got
-        .hostname
-        .as_deref()
-        .is_some_and(|h| !h.contains("%h"));
-    let Some(address) = address else {
-        let keyword = "HostName";
-        walk.refuse(Reason::Unsupported { keyword }, None);
-        return walk.got;
-    };
     if walk.may_be_canonicalized(&address) {
         let keyword = "CanonicalizeHostname";
         walk.refuse(Reason::Unsupported { keyword }, None);
     }
     // From here on a HostName no longer counts, as for ssh.
-    walk.got.hostname = Some(address.replace('%', "%%"));
+    walk.got.hostname = Some(address.clone());
     if parsed.second_pass || walk.got.canonicalize == Some(true) {
         walk.second = true;
         walk.run(&address);
@@ -433,14 +516,14 @@ pub(super) fn resolve(
     parsed: &Parsed,
     alias: &str,
     given: &Given,
-    machine: &Machine<'_>,
+    context: &Context<'_>,
 ) -> Resolved {
-    let mut got = obtain(parsed, alias, given);
+    let mut got = obtain(parsed, alias, given, context.work);
     let mut notes = std::mem::take(&mut got.notes);
     Resolved {
         named: got.named,
         fixed_address: got.fixed_address,
-        settings: settings(got, parsed, alias, machine, &mut notes),
+        settings: settings(got, parsed, alias, context, &mut notes),
         notes,
     }
 }
@@ -449,9 +532,10 @@ fn settings(
     got: Obtained,
     parsed: &Parsed,
     alias: &str,
-    machine: &Machine<'_>,
+    context: &Context<'_>,
     notes: &mut Vec<Note>,
 ) -> Result<Settings, Refusal> {
+    let machine = context.machine;
     if let Some(refusal) = got.refusal {
         return Err(refusal);
     }
@@ -475,7 +559,8 @@ fn settings(
             user
         }
     };
-    check(validate::username(&user).is_ok(), Field::User)?;
+    let plain = validate::username(&user).is_ok() && !user.contains(is_hidden);
+    check(plain, Field::User)?;
     let port = got.port.unwrap_or(22);
     let tokens = |token: char| {
         Some(match token {
@@ -491,7 +576,7 @@ fn settings(
     let auth = if got.pubkey == Some(false) {
         PlannedAuth::Password
     } else {
-        key(&got.keys, tokens, parsed, machine, notes)
+        key(&got.keys, tokens, parsed, context, notes)
     };
     let mut tunnels: Vec<PlannedTunnel> = Vec::new();
     let forwards = match got.clear_forwards {
@@ -541,7 +626,7 @@ fn key(
     keys: &[(String, At)],
     tokens: impl Fn(char) -> Option<String>,
     parsed: &Parsed,
-    machine: &Machine<'_>,
+    context: &Context<'_>,
     notes: &mut Vec<Note>,
 ) -> PlannedAuth {
     let mut usable = Vec::new();
@@ -552,7 +637,10 @@ fn key(
             continue;
         }
         match key_path(raw, &tokens) {
-            Some(path) => usable.push(path),
+            Some(path) => {
+                context.work.spend(path.len());
+                usable.push(path);
+            }
             None => notes.push(Note {
                 kind: NoteKind::KeyPath,
                 place: Some(parsed.place(*at)),
@@ -566,9 +654,7 @@ fn key(
             PlannedAuth::NoKey
         };
     }
-    let found = usable
-        .iter()
-        .position(|p| machine.files.kind(&machine.locate(p)) == FileKind::File);
+    let found = usable.iter().position(|p| context.is_file(p));
     if usable.len() > 1 {
         notes.push(Note {
             kind: NoteKind::ExtraKeys {
@@ -595,6 +681,8 @@ fn key_path(raw: &str, tokens: impl Fn(char) -> Option<String>) -> Option<String
         Some(rest) => format!("~/{rest}"),
         None => raw.to_owned(),
     };
-    let path = expand(&raw, tokens)?;
-    validate::key_path(&path).is_ok().then_some(path)
+    let path = expand(&raw, MAX_KEY_PATH_BYTES, tokens).ok()?;
+    // Saved as a template, where `$` is doubled and the length is limited.
+    let fits = vars::parse(&apply::escape(&path)).is_ok();
+    (fits && validate::key_path(&path).is_ok() && !path.contains(is_hidden)).then_some(path)
 }

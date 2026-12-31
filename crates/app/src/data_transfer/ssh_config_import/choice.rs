@@ -7,15 +7,16 @@ use carapace_core::ssh_config::{ApplyOptions, NoKey, Plan, PlannedHost, Reason};
 
 use crate::i18n::t;
 
-/// What the right side of a row says. One thing only: the rest is in the notes.
+/// What the right side of a row says. The rest is in the notes.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Status<'a> {
     Ready,
     /// Imported, with this many differences from `ssh`.
     Check(usize),
     Exists,
-    /// Checked and locked: this selected host connects through it.
-    NeededBy(&'a str),
+    /// Checked and locked: this selected host connects through it. With its own differences
+    /// from `ssh`.
+    NeededBy(&'a str, usize),
     Refused(&'a Reason),
 }
 
@@ -195,13 +196,14 @@ impl Choice {
         if let Some(refusal) = &host.refusal {
             return Status::Refused(&refusal.reason);
         }
+        let differences = host.notes.len() + usize::from(self.renamed(index).is_some());
         if let Some(by) = self.needed.get(&index) {
-            return Status::NeededBy(&self.plan.hosts[*by].name);
+            return Status::NeededBy(&self.plan.hosts[*by].name, differences);
         }
         if host.exists {
             return Status::Exists;
         }
-        match host.notes.len() + usize::from(self.renamed(index).is_some()) {
+        match differences {
             0 => Status::Ready,
             n => Status::Check(n),
         }

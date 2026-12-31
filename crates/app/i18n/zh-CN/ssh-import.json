@@ -5,7 +5,7 @@
   "readDefault": "读取 ~/.ssh/config",
   "chooseFile": "选择文件…",
   "chooseAnother": "选择其他文件",
-  "sourceHint": "只读取此文件及其包含的文件，不会打开密钥文件。",
+  "sourceHint": "读取 ~/.ssh/config 时，会像 ssh 一样同时读取系统文件（{path}）。选择的文件则单独读取。Include 指定的文件也会读取，不会打开密钥文件。",
   "reading": "正在读取…",
   "included": "{count, plural, other {# 个包含的文件}}",
   "search": "搜索主机",
@@ -26,7 +26,8 @@
     "loop": "跳板机形成循环",
     "tooLong": "跳板机超过 {max} 个",
     "invalid": "{field}无效",
-    "unsupported": "无法应用 {keyword}"
+    "unsupported": "无法应用 {keyword}",
+    "system": "无法读取 {file}，它可能会改变其连接方式"
   },
   "field": {
     "name": "名称",
@@ -43,6 +44,7 @@
     "tunnel": "第 {line} 行的转发不会导入。",
     "renamed": "名称已被占用，将以 {name} 导入。",
     "sameAddress": "已有相同地址但路径不同的主机。",
+    "system": "无法读取 {file}，不清楚它设置了什么。",
     "alias": "另有别名：{names}",
     "none": "没有需要检查的内容。"
   },
@@ -68,6 +70,7 @@
     "tooLarge": "配置过大：{limit}。",
     "include": "无法读取包含的文件（{file}，第 {line} 行）。",
     "noHosts": "此文件中没有主机。Host * 之类的块只设置默认值。",
+    "stopped": "配置读取在完成前停止了。",
     "allExist": "此文件中的主机均已存在。"
   },
   "limit": {
@@ -76,6 +79,8 @@
     "fileBytes": "单个文件超过 {size}",
     "totalBytes": "总计超过 {size}",
     "aliases": "主机超过 {max} 个",
-    "lineBytes": "单行超过 {size}"
+    "lineBytes": "单行超过 {size}",
+    "entries": "Include 需要检查的文件和文件夹超过 {max} 个",
+    "steps": "需要比较的主机和模式过多"
   }
 }

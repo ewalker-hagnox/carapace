@@ -1,11 +1,13 @@
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use super::keyword::{self, Kind};
 use super::machine::{FileKind, Machine};
 use super::syntax::{self, Block, Criterion, Pattern, Setting};
+use super::work::{Cancel, Work};
 use super::{Place, lex};
 
 const MAX_DEPTH: usize = 16;
@@ -14,6 +16,14 @@ const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_ALIASES: usize = 2000;
 const MAX_LINE_BYTES: usize = 64 * 1024;
+/// What following every `Include` may look at: directory entries, and files checked.
+const MAX_ENTRIES: usize = 10_000;
+/// Far above 2000 hosts with a block each, about a second of work.
+pub(super) const MAX_STEPS: u64 = 200_000_000;
+/// The longest `Include` followed, and its deepest path.
+const MAX_INCLUDE_BYTES: usize = 4096;
+const MAX_INCLUDE_PARTS: usize = 64;
+const MAX_FILE_NAME_BYTES: usize = 255;
 /// Unreadable lines listed by number; the rest are counted.
 const MAX_BAD_LINES: usize = 200;
 
@@ -26,6 +36,10 @@ pub enum Limit {
     TotalBytes,
     Aliases,
     LineBytes,
+    /// Files and directory entries looked at to follow every `Include`.
+    Entries,
+    /// The work to read the config, or to plan its hosts.
+    Steps,
 }
 
 impl Limit {
@@ -37,6 +51,8 @@ impl Limit {
             Self::TotalBytes => MAX_TOTAL_BYTES,
             Self::Aliases => MAX_ALIASES as u64,
             Self::LineBytes => MAX_LINE_BYTES as u64,
+            Self::Entries => MAX_ENTRIES as u64,
+            Self::Steps => MAX_STEPS,
         }
     }
 }
@@ -56,6 +72,8 @@ pub enum ReadError {
     Include(Place),
     /// Only blocks such as `Host *`.
     NoHosts,
+    /// Stopped by [`Cancel`].
+    Cancelled,
 }
 
 impl std::fmt::Display for ReadError {
@@ -70,6 +88,7 @@ impl std::fmt::Display for ReadError {
                 p.file, p.line
             ),
             Self::NoHosts => f.write_str("no host in this file"),
+            Self::Cancelled => f.write_str("cancelled"),
         }
     }
 }
@@ -91,6 +110,8 @@ pub(super) enum Op {
     /// Around the operations of an included file, which starts as active as its `Include`.
     Enter,
     Leave,
+    /// The system file starts here, outside every block.
+    System,
     Set(Setting, At),
 }
 
@@ -106,12 +127,31 @@ pub(super) struct Alias {
     pub(super) at: At,
 }
 
+/// Which config to read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// `~/.ssh/config`, then the system file, as `ssh` does.
+    Default,
+    /// This file alone, as `ssh -F` does.
+    File(PathBuf),
+}
+
+/// The config `ssh` reads for every user of the computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemFile {
+    /// For display.
+    pub file: Arc<str>,
+    /// `false`: it is there and could not be read. A host it could route is refused.
+    pub read: bool,
+}
+
 /// A config that was read, its includes expanded in place.
 pub struct Parsed {
     pub(super) ops: Vec<Op>,
     pub(super) aliases: Vec<Alias>,
     /// `Match final` appears: `ssh` reads everything twice.
     pub(super) second_pass: bool,
+    pub(super) system: Option<SystemFile>,
     shown: Vec<Arc<str>>,
     never_applied: Vec<&'static str>,
     bad: Vec<At>,
@@ -136,7 +176,13 @@ impl Parsed {
 
     /// Files read through `Include`; one included twice counts twice.
     pub fn included_files(&self) -> usize {
-        self.shown.len() - 1
+        let system = self.system.as_ref().is_some_and(|s| s.read);
+        self.shown.len() - 1 - usize::from(system)
+    }
+
+    /// The system file, when one was read or should have been.
+    pub fn system(&self) -> Option<&SystemFile> {
+        self.system.as_ref()
     }
 
     /// Host key checking options found in the file. None of them is ever applied.
@@ -181,8 +227,12 @@ pub fn default_path(home: &Path) -> PathBuf {
     home.join(".ssh").join("config")
 }
 
-/// Reads and parses `path` and the files it includes. Blocking.
-pub fn read(path: &Path, machine: &Machine<'_>) -> Result<Parsed, ReadError> {
+/// Reads and parses `source` and the files it includes. Blocking.
+pub fn read(source: &Source, machine: &Machine<'_>, cancel: &Cancel) -> Result<Parsed, ReadError> {
+    let path = &match source {
+        Source::Default => default_path(&machine.home),
+        Source::File(path) => path.clone(),
+    };
     let shown = machine.show(path);
     match machine.files.kind(path) {
         FileKind::File => {}
@@ -195,6 +245,7 @@ pub fn read(path: &Path, machine: &Machine<'_>) -> Result<Parsed, ReadError> {
             ops: Vec::new(),
             aliases: Vec::new(),
             second_pass: false,
+            system: None,
             shown: Vec::new(),
             never_applied: Vec::new(),
             bad: Vec::new(),
@@ -203,6 +254,12 @@ pub fn read(path: &Path, machine: &Machine<'_>) -> Result<Parsed, ReadError> {
         seen: HashSet::new(),
         ignore_unknown: None,
         bytes: 0,
+        work: Work::new(cancel),
+        entries: Cell::new(0),
+        includes: IncludeRules {
+            base: machine.home.join(".ssh"),
+            home: true,
+        },
     };
     reader.file(path, 0).map_err(|e| match e {
         Failed::Unreadable => ReadError::Unreadable { path: shown },
@@ -210,6 +267,12 @@ pub fn read(path: &Path, machine: &Machine<'_>) -> Result<Parsed, ReadError> {
     })?;
     if reader.out.aliases.is_empty() {
         return Err(ReadError::NoHosts);
+    }
+    if let (Source::Default, Some(path)) = (source, &machine.system_config) {
+        reader.system(path)?;
+    }
+    if cancel.is_cancelled() {
+        return Err(ReadError::Cancelled);
     }
     Ok(reader.out)
 }
@@ -226,15 +289,84 @@ impl From<Limit> for Failed {
     }
 }
 
+/// How the current file, of the user or of the system, may name another.
+struct IncludeRules {
+    /// Where relative paths start.
+    base: PathBuf,
+    /// Whether `~/` is allowed. For the system file `ssh` stops on it.
+    home: bool,
+}
+
 struct Reader<'a> {
     machine: &'a Machine<'a>,
     out: Parsed,
     seen: HashSet<String>,
     ignore_unknown: Option<String>,
     bytes: u64,
+    work: Work,
+    /// Counted against [`MAX_ENTRIES`].
+    entries: Cell<usize>,
+    includes: IncludeRules,
 }
 
 impl Reader<'_> {
+    /// Adds the system file after everything else. One that fails leaves no trace but its name:
+    /// part of it would be worse than nothing.
+    fn system(&mut self, path: &Path) -> Result<(), ReadError> {
+        let failed = match self.machine.files.kind(path) {
+            FileKind::Missing => return Ok(()),
+            FileKind::File => None,
+            FileKind::Dir | FileKind::Other => Some(Failed::Unreadable),
+        };
+        let file: Arc<str> = self.machine.show(path).into();
+        let out = &self.out;
+        let before = (
+            [out.ops.len(), out.shown.len(), out.bad.len()],
+            out.never_applied.len(),
+            (out.bad_more, out.second_pass),
+        );
+        self.out.system = Some(SystemFile { file, read: true });
+        self.includes = IncludeRules {
+            base: path.parent().unwrap_or(path).to_owned(),
+            home: false,
+        };
+        self.out.ops.push(Op::System);
+        let failed = failed.or_else(|| self.file(path, 0).err());
+        let Some(failed) = failed else { return Ok(()) };
+        if let Failed::With(e @ ReadError::Cancelled) = failed {
+            return Err(e);
+        }
+        let ([ops, shown, bad], never_applied, last) = before;
+        let out = &mut self.out;
+        out.ops.truncate(ops);
+        out.shown.truncate(shown);
+        out.bad.truncate(bad);
+        out.never_applied.truncate(never_applied);
+        (out.bad_more, out.second_pass) = last;
+        if let Some(system) = &mut out.system {
+            system.read = false;
+        }
+        Ok(())
+    }
+
+    /// Counts one more file or directory entry looked at.
+    fn visit(&self) -> Result<(), Failed> {
+        let seen = self.entries.get() + 1;
+        self.entries.set(seen);
+        if !self.work.spend(1) {
+            self.work.check().map_err(Failed::With)?;
+        }
+        match seen > MAX_ENTRIES {
+            true => Err(Limit::Entries.into()),
+            false => Ok(()),
+        }
+    }
+
+    fn kind(&self, path: &Path) -> Result<FileKind, Failed> {
+        self.visit()?;
+        Ok(self.machine.files.kind(path))
+    }
+
     fn file(&mut self, path: &Path, depth: usize) -> Result<(), Failed> {
         if depth > MAX_DEPTH {
             return Err(Limit::IncludeDepth.into());
@@ -266,6 +398,9 @@ impl Reader<'_> {
         for (i, line) in text.split('\n').enumerate() {
             if line.len() > MAX_LINE_BYTES {
                 return Err(Limit::LineBytes.into());
+            }
+            if !self.work.spend(1) {
+                self.work.check().map_err(Failed::With)?;
             }
             self.line(line, At { file, line: i + 1 }, depth, &mut open)?;
         }
@@ -324,7 +459,10 @@ impl Reader<'_> {
         };
         let Some((name, kind)) = keyword::find(&word) else {
             let ignored = self.ignore_unknown.as_deref();
-            if !ignored.is_some_and(|list| lex::matches_list(&word, list)) {
+            let known = |list| {
+                word.len() <= lex::MAX_PATTERN_BYTES && lex::matches_list(&self.work, &word, list)
+            };
+            if !ignored.is_some_and(known) {
                 self.bad(at);
             }
             return Ok(());
@@ -352,7 +490,7 @@ impl Reader<'_> {
                 }
                 self.include(&args, at, depth)?;
             }
-            Kind::IgnoreUnknown => match syntax::single(args) {
+            Kind::IgnoreUnknown => match syntax::single(args).filter(|l| lex::list_fits(l)) {
                 Some(list) => {
                     self.ignore_unknown.get_or_insert(list);
                 }
@@ -382,6 +520,10 @@ impl Reader<'_> {
     }
 
     fn name_aliases(&mut self, patterns: &[Pattern], at: At) -> Result<(), Failed> {
+        // The hosts to import are those of the user.
+        if self.out.system.is_some() {
+            return Ok(());
+        }
         for p in patterns {
             if p.negated || p.text.contains(['*', '?', '!']) || self.seen.contains(&p.text) {
                 continue;
@@ -415,7 +557,11 @@ impl Reader<'_> {
     /// nothing from it either.
     fn expand(&self, arg: &str) -> Result<Vec<PathBuf>, Failed> {
         // Tokens, environment variables, and glob syntax beyond `*` and `?`.
-        if arg.contains(['%', '$', '[']) || (cfg!(not(windows)) && arg.contains('\\')) {
+        if arg.contains(['%', '$', '['])
+            || (cfg!(not(windows)) && arg.contains('\\'))
+            || (arg.starts_with('~') && !self.includes.home)
+            || arg.len() > MAX_INCLUDE_BYTES
+        {
             return Err(Failed::Unreadable);
         }
         let home = &self.machine.home;
@@ -431,9 +577,11 @@ impl Reader<'_> {
         } else if crate::fsutil::is_local_path(Path::new(arg)) {
             PathBuf::from(arg)
         } else {
-            under(home.join(".ssh"), arg)?
+            under(self.includes.base.clone(), arg)?
         };
-        let files = self.machine.files;
+        if path.components().count() > MAX_INCLUDE_PARTS + self.includes.base.components().count() {
+            return Err(Failed::Unreadable);
+        }
         let mut found = vec![PathBuf::new()];
         for part in path.components() {
             let pattern = match part {
@@ -446,28 +594,40 @@ impl Reader<'_> {
                 }
                 continue;
             };
+            if pattern.len() > MAX_FILE_NAME_BYTES {
+                return Err(Failed::Unreadable);
+            }
             let mut next = Vec::new();
             for dir in &found {
-                match files.kind(dir) {
+                match self.kind(dir)? {
                     FileKind::Dir => {}
                     FileKind::Missing | FileKind::File => continue,
                     FileKind::Other => return Err(Failed::Unreadable),
                 }
-                let names = files.list(dir).map_err(|_| Failed::Unreadable)?;
-                next.extend(
-                    names
-                        .into_iter()
-                        .filter(|n| lex::matches(n, pattern))
-                        .filter(|n| pattern.starts_with('.') || !n.starts_with('.'))
-                        .map(|n| dir.join(n)),
-                );
+                let mut stopped = None;
+                let listed = self.machine.files.list(dir, &mut |name| {
+                    if let Err(e) = self.visit() {
+                        stopped = Some(e);
+                        return Err(io::ErrorKind::Other.into());
+                    }
+                    let hidden = name.starts_with('.') && !pattern.starts_with('.');
+                    if !hidden && lex::matches(&self.work, &name, pattern) {
+                        next.push(dir.join(name));
+                    }
+                    Ok(())
+                });
+                match (listed, stopped) {
+                    (_, Some(e)) => return Err(e),
+                    (Err(_), None) => return Err(Failed::Unreadable),
+                    (Ok(()), None) => {}
+                }
             }
             found = next;
         }
         found.sort();
         let mut out = Vec::new();
         for path in found {
-            match files.kind(&path) {
+            match self.kind(&path)? {
                 FileKind::File => out.push(path),
                 FileKind::Missing | FileKind::Dir => {}
                 FileKind::Other => return Err(Failed::Unreadable),

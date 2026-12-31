@@ -5,7 +5,7 @@
   "readDefault": "Ler ~/.ssh/config",
   "chooseFile": "Escolher arquivo…",
   "chooseAnother": "Escolher outro arquivo",
-  "sourceHint": "Só este arquivo e os que ele inclui são lidos. Os arquivos de chave não são abertos.",
+  "sourceHint": "Com ~/.ssh/config, o arquivo do sistema ({path}) também é lido, como o ssh faz. Um arquivo que você escolhe é lido sozinho. Os arquivos indicados por Include também são lidos. Os arquivos de chave não são abertos.",
   "reading": "Lendo…",
   "included": "{count, plural, one {# arquivo incluído} other {# arquivos incluídos}}",
   "search": "Pesquisar hosts",
@@ -26,7 +26,8 @@
     "loop": "os hosts de salto formam um ciclo",
     "tooLong": "mais de {max} hosts de salto",
     "invalid": "{field} não é válido",
-    "unsupported": "{keyword} não pode ser aplicado"
+    "unsupported": "{keyword} não pode ser aplicado",
+    "system": "{file} não pode ser lido e pode mudar a forma de conexão"
   },
   "field": {
     "name": "o nome",
@@ -43,6 +44,7 @@
     "tunnel": "O encaminhamento da linha {line} não é importado.",
     "renamed": "O nome já está em uso. Importado como {name}.",
     "sameAddress": "Já existe um host com este endereço e outra rota.",
+    "system": "{file} não pode ser lido: não se sabe o que ele define.",
     "alias": "Também: {names}",
     "none": "Nada para verificar."
   },
@@ -68,6 +70,7 @@
     "tooLarge": "A configuração é grande demais: {limit}.",
     "include": "Não é possível ler um arquivo incluído ({file}, linha {line}).",
     "noHosts": "Nenhum host neste arquivo. Blocos como Host * só definem valores padrão.",
+    "stopped": "A leitura da configuração parou antes de terminar.",
     "allExist": "Todos os hosts deste arquivo já existem aqui."
   },
   "limit": {
@@ -76,6 +79,8 @@
     "fileBytes": "um arquivo com mais de {size}",
     "totalBytes": "mais de {size} no total",
     "aliases": "mais de {max} hosts",
-    "lineBytes": "uma linha com mais de {size}"
+    "lineBytes": "uma linha com mais de {size}",
+    "entries": "mais de {max} arquivos e pastas para examinar por causa de Include",
+    "steps": "hosts e padrões demais para comparar"
   }
 }

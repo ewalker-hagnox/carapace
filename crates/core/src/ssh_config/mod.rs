@@ -2,7 +2,8 @@
 //!
 //! [`read`] reads the file and what it includes, [`plan`] turns its aliases into the hosts to
 //! create (or says why one is refused), [`apply`] writes a selection in one go. Values follow
-//! ssh_config(5): for each alias the whole file is walked and the first value obtained wins.
+//! ssh_config(5): for each alias the whole file, then the system file, is walked and the first
+//! value obtained wins. A picked file is read alone, as `ssh -F` does.
 //!
 //! Nothing in the file is ever run, key files are only checked for existence, and a host whose
 //! route is not certain is refused, never made direct. An `Include` may name a private key:
@@ -19,15 +20,18 @@ mod read;
 mod syntax;
 #[cfg(test)]
 mod tests;
+mod work;
 
 use std::sync::Arc;
 
 use crate::config::jump::MAX_JUMPS;
+use crate::external::is_format;
 
 pub use apply::{Applied, ApplyOptions, NoKey, apply};
 pub use machine::{Disk, FileKind, Files, Machine};
 pub use plan::{Jump, Plan, PlannedAuth, PlannedHost, PlannedTunnel, Target, plan};
-pub use read::{BadLines, Limit, Parsed, ReadError, default_path, read};
+pub use read::{BadLines, Limit, Parsed, ReadError, Source, SystemFile, default_path, read};
+pub use work::Cancel;
 
 /// A line of the config or of a file it includes. `file` is for display (`~/.ssh/config`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +67,10 @@ pub enum Reason {
     Unsupported {
         keyword: &'static str,
     },
+    /// The system file could not be read, and could set the address or a proxy.
+    System {
+        file: Arc<str>,
+    },
 }
 
 impl Reason {
@@ -91,10 +99,35 @@ pub enum NoteKind {
     Tunnel,
     /// A host of the target scope has this address and another route.
     SameAddress,
+    /// The system file could not be read: what it sets for this host is not known.
+    System { file: Arc<str> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Note {
     pub kind: NoteKind,
     pub place: Option<Place>,
+}
+
+/// Whether `c` does not show, or changes how the text around it shows: two names could look the
+/// same, or one like another.
+fn is_hidden(c: char) -> bool {
+    c.is_control()
+        || is_format(c)
+        || matches!(
+            c as u32,
+            // Separators, joiners and fillers outside the format category.
+            0x34F | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180B..=0x180F | 0x2028 | 0x2029 | 0x3164
+                | 0xFFA0 | 0xE0100..=0xE01EF
+        )
+}
+
+/// `text` for display, with a mark where a character would not show.
+fn visible(text: &str) -> String {
+    text.chars()
+        .map(|c| match is_hidden(c) {
+            true => char::REPLACEMENT_CHARACTER,
+            false => c,
+        })
+        .collect()
 }

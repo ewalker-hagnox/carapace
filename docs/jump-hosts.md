@@ -50,7 +50,7 @@ Known host keys are stored by address and port. Two servers with the same privat
 
 - **New system terminal** is not available for a host with a jump host.
 - A host behind a jump host that sends data faster than it is used slows down once 8 MB are waiting. If less than 64 KB is used in 10 seconds after that, its connection is closed, so that it does not block the other hosts behind the same jump host.
-- A jump host is always a saved host: its address cannot be typed in the host editor. [Import SSH config…](getting-started.md#import-hosts-from-an-ssh-config) creates the hosts named by `ProxyJump`. Apart from that import, Carapace does not read `~/.ssh/config`.
+- A jump host is always a saved host: its address cannot be typed in the host editor. [Import SSH config…](getting-started.md#import-hosts-from-an-ssh-config) creates the hosts named by `ProxyJump`. Apart from that import, Carapace does not read `~/.ssh/config` or the system's `ssh_config`.
 
 ## Data
 

@@ -3,8 +3,9 @@
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::super::eval::{Given, Route, obtain};
+use super::super::eval::{Given, Obtained, Route, obtain};
 use super::super::syntax::Forward;
+use super::super::work::Work;
 use super::*;
 
 fn ssh() -> Option<PathBuf> {
@@ -77,8 +78,13 @@ fn by_ssh(ssh: &Path, config: &Path, alias: &str) -> Vec<String> {
     lines
 }
 
+fn got(parsed: &Parsed, alias: &str) -> Obtained {
+    let work = Work::new(&Cancel::default());
+    obtain(parsed, alias, &Given::default(), &work)
+}
+
 fn by_import(parsed: &Parsed, alias: &str, local_user: Option<&str>) -> Vec<String> {
-    let got = obtain(parsed, alias, &Given::default());
+    let got = got(parsed, alias);
     assert_eq!(got.refusal, None, "{alias}");
     let mut lines = vec![
         format!("hostname {}", got.address),
@@ -131,7 +137,7 @@ fn compare_in(home: &Home, aliases: &[&str]) {
     let parsed = home.read().unwrap();
     for alias in aliases {
         let theirs = by_ssh(&ssh, &path, alias);
-        let got = obtain(&parsed, alias, &Given::default());
+        let got = got(&parsed, alias);
         // Without a User, theirs is the account running the test.
         let local = theirs.iter().find_map(|l| l.strip_prefix("user "));
         let ours = by_import(&parsed, alias, local.filter(|_| got.user.is_none()));

@@ -1,5 +1,11 @@
 //! Text rules of OpenSSH's `readconf.c`: keyword splitting, argument quoting, patterns.
 
+use super::work::Work;
+
+/// The longest pattern compared, and the longest text: a name is far shorter. Together they
+/// bound one comparison.
+pub(super) const MAX_PATTERN_BYTES: usize = 512;
+
 const SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
 
 /// `strdelim`: the next word and what follows. One `=` counts as a separator, and quotes may
@@ -70,12 +76,20 @@ pub(super) fn arguments(s: &str) -> Option<Vec<String>> {
     }
 }
 
-/// `match_pattern`: `*` and `?`, case-sensitive. Linear in memory and never exponential.
-pub(super) fn matches(text: &str, pattern: &str) -> bool {
+/// `match_pattern`: `*` and `?`, case-sensitive. Never exponential; `work` pays for each step.
+pub(super) fn matches(work: &Work, text: &str, pattern: &str) -> bool {
+    let mut steps = 1;
+    let found = compare(text, pattern, &mut steps);
+    work.spend(steps);
+    found
+}
+
+fn compare(text: &str, pattern: &str, steps: &mut usize) -> bool {
     let (text, pattern) = (text.as_bytes(), pattern.as_bytes());
     let (mut t, mut p) = (0, 0);
     let mut star: Option<(usize, usize)> = None;
     while t < text.len() {
+        *steps += 1;
         match pattern.get(p) {
             Some(b'*') => {
                 star = Some((p, t));
@@ -99,22 +113,37 @@ pub(super) fn matches(text: &str, pattern: &str) -> bool {
 }
 
 /// `match_hostname`: a comma-separated list, ignoring case; a matching `!pattern` wins.
-pub(super) fn matches_list(text: &str, list: &str) -> bool {
+pub(super) fn matches_list(work: &Work, text: &str, list: &str) -> bool {
+    work.spend(list.len());
     let (text, list) = (text.to_ascii_lowercase(), list.to_ascii_lowercase());
     let mut found = false;
     for pattern in list.split(',') {
         match pattern.strip_prefix('!') {
-            Some(p) if matches(&text, p) => return false,
+            Some(p) if matches(work, &text, p) => return false,
             Some(_) => {}
-            None => found |= matches(&text, pattern),
+            None => found |= matches(work, &text, pattern),
         }
     }
     found
 }
 
+/// Whether every pattern of a list can be compared.
+pub(super) fn list_fits(list: &str) -> bool {
+    list.split(',').all(|p| p.len() <= MAX_PATTERN_BYTES)
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::work::Cancel;
     use super::*;
+
+    fn matches(text: &str, pattern: &str) -> bool {
+        super::matches(&Work::new(&Cancel::default()), text, pattern)
+    }
+
+    fn matches_list(text: &str, list: &str) -> bool {
+        super::matches_list(&Work::new(&Cancel::default()), text, list)
+    }
 
     fn key(line: &str) -> Option<(String, &str)> {
         keyword(line).unwrap()

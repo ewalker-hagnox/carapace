@@ -5,7 +5,7 @@
   "readDefault": "Read ~/.ssh/config",
   "chooseFile": "Choose file…",
   "chooseAnother": "Choose another file",
-  "sourceHint": "Only this file and the files it includes are read. Key files are not opened.",
+  "sourceHint": "With ~/.ssh/config, the system file ({path}) is read too, as ssh does. A file you choose is read alone. The files named by Include are read as well. Key files are not opened.",
   "reading": "Reading…",
   "included": "{count, plural, one {# included file} other {# included files}}",
   "search": "Search hosts",
@@ -26,7 +26,8 @@
     "loop": "the jump hosts form a loop",
     "tooLong": "more than {max} jump hosts",
     "invalid": "{field} is not valid",
-    "unsupported": "{keyword} cannot be applied"
+    "unsupported": "{keyword} cannot be applied",
+    "system": "{file} cannot be read and may change how it connects"
   },
   "field": {
     "name": "the name",
@@ -43,6 +44,7 @@
     "tunnel": "Forward on line {line} is not imported.",
     "renamed": "The name is taken. Imported as {name}.",
     "sameAddress": "A host with this address exists with another route.",
+    "system": "{file} cannot be read: what it sets is not known.",
     "alias": "Also: {names}",
     "none": "Nothing to check."
   },
@@ -68,6 +70,7 @@
     "tooLarge": "The config is too large: {limit}.",
     "include": "An included file cannot be read ({file}, line {line}).",
     "noHosts": "No host in this file. Blocks such as Host * only set defaults.",
+    "stopped": "Reading the config stopped before it finished.",
     "allExist": "Every host of this file is already here."
   },
   "limit": {
@@ -76,6 +79,8 @@
     "fileBytes": "a file over {size}",
     "totalBytes": "more than {size} in total",
     "aliases": "more than {max} hosts",
-    "lineBytes": "a line over {size}"
+    "lineBytes": "a line over {size}",
+    "entries": "more than {max} files and folders to look at for Include",
+    "steps": "too many hosts and patterns to compare"
   }
 }

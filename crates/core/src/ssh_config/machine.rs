@@ -1,11 +1,9 @@
 use std::fs;
 use std::io::{self, ErrorKind};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
+use crate::external::reserved_stem;
 use crate::fsutil;
-
-/// More entries than this in a directory named by an `Include` glob is refused.
-const MAX_DIR_ENTRIES: usize = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKind {
@@ -22,7 +20,8 @@ pub trait Files {
     fn kind(&self, path: &Path) -> FileKind;
     /// A regular file of at most `max` bytes, else `FileTooLarge`.
     fn read(&self, path: &Path, max: u64) -> io::Result<Vec<u8>>;
-    fn list(&self, dir: &Path) -> io::Result<Vec<String>>;
+    /// Gives `entry` each name in `dir`, until it fails.
+    fn list(&self, dir: &Path, entry: &mut dyn FnMut(String) -> io::Result<()>) -> io::Result<()>;
 }
 
 /// The real file system.
@@ -33,9 +32,21 @@ fn not_local() -> io::Error {
     io::Error::new(ErrorKind::InvalidInput, "not a local path")
 }
 
+fn is_local(path: &Path) -> bool {
+    !(cfg!(windows) && names_device(path)) && fsutil::links_stay_local(path)
+}
+
+/// `~/.ssh/COM1` is a serial port on Windows; opening it can hang.
+fn names_device(path: &Path) -> bool {
+    path.components().any(|part| match part {
+        Component::Normal(name) => name.to_str().is_some_and(reserved_stem),
+        _ => false,
+    })
+}
+
 impl Files for Disk {
     fn kind(&self, path: &Path) -> FileKind {
-        if !fsutil::links_stay_local(path) {
+        if !is_local(path) {
             return FileKind::Other;
         }
         match fs::metadata(path) {
@@ -50,25 +61,21 @@ impl Files for Disk {
     }
 
     fn read(&self, path: &Path, max: u64) -> io::Result<Vec<u8>> {
-        if !fsutil::links_stay_local(path) {
+        if !is_local(path) {
             return Err(not_local());
         }
         fsutil::read_regular_capped(path, max, true).map(|bytes| bytes.to_vec())
     }
 
-    fn list(&self, dir: &Path) -> io::Result<Vec<String>> {
-        if !fsutil::links_stay_local(dir) {
+    fn list(&self, dir: &Path, entry: &mut dyn FnMut(String) -> io::Result<()>) -> io::Result<()> {
+        if !is_local(dir) {
             return Err(not_local());
         }
-        let mut out = Vec::new();
-        for entry in fs::read_dir(dir)? {
-            if out.len() >= MAX_DIR_ENTRIES {
-                return Err(ErrorKind::FileTooLarge.into());
-            }
-            let name = entry?.file_name();
-            out.push(name.into_string().map_err(|_| ErrorKind::InvalidData)?);
+        for found in fs::read_dir(dir)? {
+            let name = found?.file_name();
+            entry(name.into_string().map_err(|_| ErrorKind::InvalidData)?)?;
         }
-        Ok(out)
+        Ok(())
     }
 }
 
@@ -77,7 +84,21 @@ pub struct Machine<'a> {
     pub home: PathBuf,
     /// The user name `ssh` falls back to.
     pub user: String,
+    /// The config `ssh` reads after the one of the user. Its relative includes are next to it.
+    pub system_config: Option<PathBuf>,
     pub files: &'a dyn Files,
+}
+
+fn system_config() -> PathBuf {
+    if cfg!(windows) {
+        let data = std::env::var_os("ProgramData").map(PathBuf::from);
+        data.filter(|p| p.is_absolute())
+            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
+            .join("ssh")
+            .join("ssh_config")
+    } else {
+        PathBuf::from("/etc/ssh/ssh_config")
+    }
 }
 
 impl Machine<'static> {
@@ -92,6 +113,7 @@ impl Machine<'static> {
         Some(Self {
             home: std::env::home_dir()?,
             user: user.unwrap_or_default(),
+            system_config: Some(system_config()),
             files: &Disk,
         })
     }
@@ -108,12 +130,12 @@ impl Machine<'_> {
 
     /// `path` for display: `~/...` when it is under the home directory.
     pub(super) fn show(&self, path: &Path) -> String {
-        match path.strip_prefix(&self.home) {
+        super::visible(&match path.strip_prefix(&self.home) {
             Ok(rest) => {
                 let rest = rest.to_string_lossy();
                 format!("~/{}", rest.replace(std::path::MAIN_SEPARATOR, "/"))
             }
             Err(_) => path.to_string_lossy().into_owned(),
-        }
+        })
     }
 }

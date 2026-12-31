@@ -41,6 +41,11 @@ pub fn reason(reason: &Reason) -> SharedString {
             "{keyword} cannot be applied",
             &[("keyword", keyword)],
         ),
+        Reason::System { file } => tf(
+            "sshImport.reason.system",
+            "{file} cannot be read and may change how it connects",
+            &[("file", file)],
+        ),
     }
 }
 
@@ -63,11 +68,16 @@ pub fn status(status: &Status<'_>) -> Option<SharedString> {
             &[("count", &n.to_string())],
         ),
         Status::Exists => t("sshImport.status.exists", "Already here"),
-        Status::NeededBy(name) => tf(
+        Status::NeededBy(name, 0) => tf(
             "sshImport.status.neededBy",
             "Needed by {name}",
             &[("name", name)],
         ),
+        Status::NeededBy(name, n) => {
+            let parts = [Status::NeededBy(name, 0), Status::Check(*n)];
+            let parts: Vec<SharedString> = parts.iter().filter_map(self::status).collect();
+            parts.join(" · ").into()
+        }
         Status::Refused(why) => tf(
             "sshImport.status.blocked",
             "Not imported: {reason}",
@@ -140,6 +150,11 @@ fn note(note: &Note) -> SharedString {
         NoteKind::SameAddress => t(
             "sshImport.note.sameAddress",
             "A host with this address exists with another route.",
+        ),
+        NoteKind::System { file } => tf(
+            "sshImport.note.system",
+            "{file} cannot be read: what it sets is not known.",
+            &[("file", file)],
         ),
     }
 }
@@ -227,7 +242,24 @@ fn limit(limit: Limit) -> SharedString {
         ),
         Limit::Aliases => tf("sshImport.limit.aliases", "more than {max} hosts", &max),
         Limit::LineBytes => tf("sshImport.limit.lineBytes", "a line over {size}", &size),
+        Limit::Entries => tf(
+            "sshImport.limit.entries",
+            "more than {max} files and folders to look at for Include",
+            &max,
+        ),
+        Limit::Steps => t(
+            "sshImport.limit.steps",
+            "too many hosts and patterns to compare",
+        ),
     }
+}
+
+/// For work that ended without a result.
+pub fn stopped() -> SharedString {
+    t(
+        "sshImport.error.stopped",
+        "Reading the config stopped before it finished.",
+    )
 }
 
 /// `default`: the file read was `~/.ssh/config`, not one the user picked.
@@ -256,5 +288,6 @@ pub fn read_error(error: &ReadError, default: bool) -> SharedString {
             "sshImport.error.noHosts",
             "No host in this file. Blocks such as Host * only set defaults.",
         ),
+        ReadError::Cancelled => stopped(),
     }
 }

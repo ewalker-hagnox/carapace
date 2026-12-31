@@ -89,7 +89,7 @@ fn a_file_the_system_refuses_fails_the_read() {
                 false => Disk.read(path, max),
             }
         }
-        fn list(&self, _: &Path) -> io::Result<Vec<String>> {
+        fn list(&self, _: &Path, _: &mut dyn FnMut(String) -> io::Result<()>) -> io::Result<()> {
             Err(io::ErrorKind::PermissionDenied.into())
         }
     }
@@ -100,11 +100,9 @@ fn a_file_the_system_refuses_fails_the_read() {
             files: &Locked,
             ..home.machine()
         };
-        let read = |p: &Path| read(p, &machine).unwrap_err();
-        assert!(matches!(
-            read(&default_path(&home.path())),
-            ReadError::Include(_)
-        ));
+        let read = |s: &Source| read(s, &machine, &Cancel::default()).unwrap_err();
+        assert!(matches!(read(&Source::Default), ReadError::Include(_)));
+        let locked = Source::File(locked);
         assert!(matches!(read(&locked), ReadError::Unreadable { .. }));
     }
 }
@@ -114,29 +112,27 @@ fn the_file_itself_must_be_there_and_be_text() {
     let home = Home::new("Host a\n");
     let machine = home.machine();
     let path = |name: &str| home.path().join(name);
+    let read = |path: &Path| {
+        let source = Source::File(path.to_owned());
+        read(&source, &machine, &Cancel::default())
+    };
     assert_eq!(
-        read(&path("gone"), &machine).unwrap_err(),
+        read(&path("gone")).unwrap_err(),
         ReadError::Missing {
             path: "~/gone".into()
         }
     );
     assert_eq!(
-        read(&path(".ssh"), &machine).unwrap_err(),
+        read(&path(".ssh")).unwrap_err(),
         ReadError::Unreadable {
             path: "~/.ssh".into()
         }
     );
     let binary = home.file("binary", b"\xff\xfeH\0");
-    assert!(matches!(
-        read(&binary, &machine),
-        Err(ReadError::Unreadable { .. })
-    ));
+    assert!(matches!(read(&binary), Err(ReadError::Unreadable { .. })));
     let share = Path::new("//host/share/config");
     if cfg!(windows) {
-        assert!(matches!(
-            read(share, &machine),
-            Err(ReadError::Unreadable { .. })
-        ));
+        assert!(matches!(read(share), Err(ReadError::Unreadable { .. })));
     }
 }
 

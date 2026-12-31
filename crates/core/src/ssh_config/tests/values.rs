@@ -115,6 +115,72 @@ fn key_paths_that_mean_something_else_are_not_used() {
     }
 }
 
+/// A `$` is saved doubled, and a saved path has at most 1024 characters.
+#[test]
+fn a_key_path_too_long_once_saved_is_not_used() {
+    let path = |tail: String| format!("~/{tail}");
+    for (long, usable) in [
+        (path("$".repeat(511)), true),
+        (path("$".repeat(512)), false),
+        (path("k".repeat(1023)), false),
+        (path("%h".repeat(3000)), false),
+    ] {
+        let home = Home::new(&format!(
+            "Host a\n User u\n IdentityFile \"{long}\"\nHost b\n User u\n"
+        ));
+        let p = home.plan();
+        let key_path = host(&p, "a")
+            .notes
+            .iter()
+            .any(|n| n.kind == NoteKind::KeyPath);
+        assert_eq!(key_path, !usable, "{}", long.len());
+        // Neither host is held back by it.
+        let data = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(data.path().to_path_buf());
+        let done = apply(&store, &p, &p.default_selection(), &ApplyOptions::default()).unwrap();
+        assert_eq!(done.hosts.len(), 2);
+    }
+}
+
+#[test]
+fn names_and_users_that_do_not_show_are_refused() {
+    for hidden in ['\u{202e}', '\u{200b}', '\u{2028}', '\u{3164}', '\u{7}'] {
+        let shown = "a\u{fffd}b";
+        // A line separator is a space, which no jump host has.
+        let jump = |name: &str| match hidden.is_whitespace() {
+            true => unsupported("ProxyJump"),
+            false => Reason::Jump { name: name.into() },
+        };
+        let p = plan_of(&format!(
+            "Host a{hidden}b\n HostName x\nHost c\n ProxyJump a{hidden}b\nHost d\n User a{hidden}b\nHost e\n HostName a{hidden}b\nHost f\n User u\n ProxyJump a{hidden}b@g\nHost h\n User u\n IdentityFile ~/a{hidden}b\n"
+        ));
+        let invalid = |field| Reason::Invalid { field };
+        assert_eq!(p.hosts[0].name, shown);
+        assert_eq!(reason(&p, shown), invalid(Field::Name));
+        assert_eq!(reason(&p, "c"), jump(shown));
+        assert_eq!(reason(&p, "d"), invalid(Field::User));
+        assert_eq!(reason(&p, "e"), invalid(Field::HostName));
+        assert_eq!(reason(&p, "f"), jump("g"));
+        assert_eq!(host(&p, "h").notes[0].kind, NoteKind::KeyPath);
+        assert!(!format!("{p:?}").contains(hidden));
+        // A jump host that is no alias gets its name from the file too.
+        let p = plan_of(&format!(
+            "Host c\n ProxyJump a{hidden}b\nHost *\n HostName x\n"
+        ));
+        assert_eq!(reason(&p, "c"), jump(shown));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_name_is_shown_without_what_reorders_it() {
+    let home = Home::new("Host a\n User u\n Include x*\n");
+    home.file(".ssh/x\u{202e}y", "ForwardAgent yes\n");
+    let p = home.plan();
+    let place = host(&p, "a").notes[0].place.clone().unwrap();
+    assert_eq!(&*place.file, "~/.ssh/x\u{fffd}y");
+}
+
 #[test]
 fn the_other_ways_to_sign_in() {
     let p = plan_of(
@@ -226,4 +292,39 @@ fn a_name_the_resolver_may_change_is_refused() {
         "CanonicalizeHostname yes\nHost a\n HostName 10.0.0.1\n"
     ));
     assert!(!refused("CanonicalizeHostname no\nHost a\n"));
+}
+
+/// ssh connects nowhere then, whatever else the host has.
+#[test]
+fn a_refused_connection_is_not_imported() {
+    for config in [
+        "Host a\n ProxyJump j\n RefuseConnection \"no\"\n",
+        "Match user x\n RefuseConnection no\nHost a\n",
+        "Host a\n RefuseConnection\n",
+    ] {
+        let p = plan_of(config);
+        assert_eq!(reason(&p, "a"), unsupported("RefuseConnection"), "{config}");
+    }
+    let p = plan_of("Host b\n RefuseConnection no\nHost a\n");
+    assert_eq!(address(&p, "a"), "me@a:22");
+}
+
+#[test]
+fn canonicalization_that_may_be_off_is_not_guessed() {
+    let maybe = "Match user x\n CanonicalizeHostname no\n";
+    let yes = "Host *\n CanonicalizeHostname yes\n";
+    let a = "Host a\n HostName 10.0.0.1\n";
+    assert_eq!(
+        reason(&plan_of(&format!("{maybe}{a}{yes}")), "a"),
+        Reason::Match
+    );
+    assert_eq!(
+        address(&plan_of(&format!("{yes}{maybe}{a}")), "a"),
+        "me@10.0.0.1:22"
+    );
+    let no = "Host *\n CanonicalizeHostname no\n";
+    assert_eq!(
+        address(&plan_of(&format!("{maybe}{a}{no}{yes}")), "a"),
+        "me@10.0.0.1:22"
+    );
 }

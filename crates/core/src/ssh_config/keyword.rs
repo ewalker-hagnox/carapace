@@ -20,6 +20,8 @@ pub(super) enum Kind {
     CanonicalDomains,
     CanonicalizePermittedCnames,
     IgnoreUnknown,
+    /// `ssh` does not connect at all.
+    RefuseConnection,
     /// Changes how `ssh` connects or what it does after, and has no effect here: noted.
     Noted,
     /// Concerns host key checking: never applied, listed once for the file.
@@ -51,6 +53,7 @@ const KEYWORDS: &[(&str, Kind)] = &[
     ("CanonicalDomains", CanonicalDomains),
     ("CanonicalizePermittedCNAMEs", CanonicalizePermittedCnames),
     ("IgnoreUnknown", IgnoreUnknown),
+    ("RefuseConnection", RefuseConnection),
     ("RemoteForward", Noted),
     ("DynamicForward", Noted),
     ("RemoteCommand", Noted),
@@ -136,7 +139,6 @@ const KEYWORDS: &[(&str, Kind)] = &[
     ("ProxyUseFdpass", Silent),
     ("PubkeyAcceptedAlgorithms", Silent),
     ("PubkeyAcceptedKeyTypes", Silent),
-    ("RefuseConnection", Silent),
     ("RekeyLimit", Silent),
     ("RequestTTY", Silent),
     ("RequiredRSASize", Silent),

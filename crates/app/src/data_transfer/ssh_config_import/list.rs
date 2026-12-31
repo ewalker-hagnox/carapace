@@ -118,9 +118,11 @@ fn look(status: &Status<'_>, cx: &App) -> Option<(IconName, Hsla)> {
     let theme = cx.theme();
     Some(match status {
         Status::Ready => return None,
-        Status::Check(_) => (IconName::TriangleAlert, status_text(theme.warning, cx)),
+        Status::Check(_) | Status::NeededBy(_, 1..) => {
+            (IconName::TriangleAlert, status_text(theme.warning, cx))
+        }
         Status::Exists => (IconName::CircleCheck, theme.muted_foreground),
-        Status::NeededBy(_) => (IconName::Lock, theme.muted_foreground),
+        Status::NeededBy(_, 0) => (IconName::Lock, theme.muted_foreground),
         Status::Refused(_) => (IconName::CircleX, status_text(theme.danger, cx)),
     })
 }

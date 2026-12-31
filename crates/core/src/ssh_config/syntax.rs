@@ -1,6 +1,7 @@
 //! What a line says: blocks, settings, jump hosts and forwards, before any host is considered.
 
 use super::keyword::Kind;
+use super::lex::{self, MAX_PATTERN_BYTES};
 
 pub(super) struct Pattern {
     pub(super) negated: bool,
@@ -71,6 +72,7 @@ pub(super) enum Setting {
     CanonicalMaxDots(usize),
     CanonicalDomains,
     PermittedCnames(bool),
+    RefuseConnection,
     /// `off`: the value is the one Carapace behaves like.
     Noted {
         keyword: &'static str,
@@ -96,11 +98,13 @@ pub(super) fn decides_route(kind: Kind) -> bool {
             | Kind::CanonicalDomains
             | Kind::CanonicalizeMaxDots
             | Kind::CanonicalizePermittedCnames
+            | Kind::RefuseConnection
     )
 }
 
 pub(super) fn host_block(args: &[String]) -> Option<Block> {
-    if args.is_empty() || args.iter().any(String::is_empty) {
+    let unusable = |a: &String| a.is_empty() || a.len() > MAX_PATTERN_BYTES;
+    if args.is_empty() || args.iter().any(unusable) {
         return None;
     }
     let patterns = args.iter().map(|a| {
@@ -128,7 +132,7 @@ pub(super) fn match_block(args: &[String]) -> Option<Block> {
             "final" => Criterion::Final,
             word => {
                 let value = joined.or_else(|| args.next().cloned());
-                let value = value.filter(|v| !v.is_empty())?;
+                let value = value.filter(|v| !v.is_empty() && lex::list_fits(v))?;
                 match word {
                     "host" => Criterion::Host(value),
                     "originalhost" => Criterion::OriginalHost(value),
@@ -208,6 +212,7 @@ pub(super) fn setting(
         Kind::CanonicalizePermittedCnames => {
             Setting::PermittedCnames(!args.iter().all(|a| a.eq_ignore_ascii_case("none")))
         }
+        Kind::RefuseConnection => Setting::RefuseConnection,
         Kind::Noted => {
             let off: &[&str] = match name {
                 "AddressFamily" => &["any"],

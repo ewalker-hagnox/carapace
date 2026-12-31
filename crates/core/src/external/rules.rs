@@ -293,7 +293,7 @@ pub fn is_sensitive(remote_path: &str) -> bool {
 
 /// Unicode format characters (category Cf): invisible, and some reorder the displayed name
 /// (U+202E makes `cod.exe` look like `exe.doc`).
-fn is_format(c: char) -> bool {
+pub(crate) fn is_format(c: char) -> bool {
     matches!(
         c as u32,
         0xAD | 0x600..=0x605
@@ -319,7 +319,8 @@ fn is_format(c: char) -> bool {
     )
 }
 
-fn reserved_stem(name: &str) -> bool {
+/// Whether Windows opens a device under this file name (`COM1`, `nul.txt`), in any directory.
+pub(crate) fn reserved_stem(name: &str) -> bool {
     let stem = name
         .split('.')
         .next()

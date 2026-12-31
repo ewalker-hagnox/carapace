@@ -1,10 +1,12 @@
 use std::fs;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::io;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use carapace_core::config::model::AuthMethod;
 use carapace_core::config::{ConfigFile, ConfigStore, Host, HostInput, Node};
-use carapace_core::ssh_config::Disk;
+use carapace_core::ssh_config::{Disk, FileKind, Files};
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Context, IntoElement, Render, TestAppContext, size};
@@ -67,6 +69,16 @@ fn dialog(
     window: (f32, f32),
     fill: impl FnOnce(&ConfigStore) -> Target,
 ) -> Dialog {
+    dialog_on(cx, config, window, fill, &Disk)
+}
+
+fn dialog_on(
+    cx: &mut TestAppContext,
+    config: Option<&str>,
+    window: (f32, f32),
+    fill: impl FnOnce(&ConfigStore) -> Target,
+    files: &'static (dyn Files + Sync),
+) -> Dialog {
     cx.executor().allow_parking();
     let (home, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     fs::create_dir(home.path().join(".ssh")).unwrap();
@@ -99,7 +111,8 @@ fn dialog(
         Some(Machine {
             home: dir.clone(),
             user: "local".into(),
-            files: &Disk,
+            system_config: Some(dir.join("etc/ssh_config")),
+            files,
         })
     });
     let view = cx
@@ -165,7 +178,7 @@ impl Dialog {
         fs::write(&path, content).unwrap();
         self.act(cx, |window, cx| {
             self.view.update(cx, |v, cx| {
-                v.read(Source::Picked(path), window, cx);
+                v.read(Source::File(path), window, cx);
             })
         });
         self.settle(cx);
@@ -424,7 +437,7 @@ fn a_file_picked_during_the_import_is_ignored(cx: &mut TestAppContext) {
     d.act(cx, |window, cx| {
         d.view.update(cx, |v, cx| {
             v.submit(window, cx);
-            v.read(Source::Picked(other), window, cx);
+            v.read(Source::File(other), window, cx);
             assert!(v.preview().is_some());
         })
     });
@@ -742,4 +755,198 @@ fn the_dialog_fits_a_small_window(cx: &mut TestAppContext) {
         assert!(status.right() <= row.right(), "{status:?} {row:?}");
         assert!(status.size.width > px(40.), "{status:?}");
     });
+}
+
+/// A jump host locked by another host still says what differs from ssh.
+#[gpui_kit::test]
+fn a_needed_jump_host_shows_its_notes_too(cx: &mut TestAppContext) {
+    let config = "\
+Host db-1
+  HostName 10.0.0.5
+  User deploy
+  ProxyJump ops@gw.example.com,bastion
+Host bastion
+  HostName bastion.example.com
+  ForwardAgent yes
+Host gw.example.com
+  ForwardX11 yes
+  RemoteForward 1 localhost:1
+";
+    let d = preview(cx, config);
+    let status = |row: (String, bool)| row.0.rsplit(", ").next().unwrap().to_owned();
+    let helpers = d.view.read_with(cx, |v, _| {
+        let hosts = &v.preview().unwrap().choice.plan.hosts;
+        let helpers = hosts.iter().filter(|h| h.helper);
+        helpers.map(|h| h.name.clone()).collect::<Vec<_>>()
+    });
+    assert_eq!(helpers.len(), 2, "{helpers:?}");
+    let own = status(d.row(cx, &helpers[0]));
+    assert_eq!(own, "Needed by db-1 · Check (1)", "{}", helpers[0]);
+    let copy = status(d.row(cx, &helpers[1]));
+    assert_eq!(copy, "Needed by db-1 · Check (2)", "{}", helpers[1]);
+    // Not needed any more: its own status.
+    d.toggle(cx, "db-1");
+    assert_eq!(status(d.row(cx, "bastion")), "Check (2)");
+}
+
+#[gpui_kit::test]
+fn the_system_file_is_read_with_the_default_one_only(cx: &mut TestAppContext) {
+    let d = dialog(cx, Some(SHOP), (1000., 800.), |_| Target::default());
+    fs::create_dir(d.home.path().join("etc")).unwrap();
+    let system = d.home.path().join("etc/ssh_config");
+    fs::write(&system, "Host web\n  ProxyCommand corp\n").unwrap();
+    d.read(cx);
+    let refused = "web, Not imported: uses ProxyCommand";
+    assert_eq!(d.row(cx, "web").0, refused);
+    d.pick(cx, "alone", SHOP.as_bytes());
+    assert_eq!(
+        d.row(cx, "web").0,
+        "web, me@web.example.com:2222, Check (1)"
+    );
+
+    fs::write(&system, b"\xff").unwrap();
+    d.act(cx, |window, cx| {
+        d.view
+            .update(cx, |v, cx| v.read(Source::Default, window, cx))
+    });
+    d.settle(cx);
+    assert_eq!(
+        d.row(cx, "web").0,
+        "web, Not imported: ~/etc/ssh_config cannot be read and may change how it connects"
+    );
+}
+
+/// Another dialog may be on top when the import ends.
+#[gpui_kit::test]
+fn a_finished_import_closes_its_own_dialog(cx: &mut TestAppContext) {
+    let d = preview(cx, SHOP);
+    d.act(cx, |window, cx| {
+        d.view.update(cx, |v, cx| v.submit(window, cx));
+        window.open_dialog(cx, |dialog, _, _| {
+            dialog.child(div().id("other-dialog").test_support().child("Other"))
+        });
+    });
+    wait(cx, |cx| {
+        d.act(cx, |w, cx| {
+            w.render_frame(cx);
+            w.try_find("ssh-import-list").is_none()
+        })
+    });
+    assert_eq!(d.hosts().len(), 3);
+    d.act(cx, |w, _| assert!(w.try_find("other-dialog").is_some()));
+    d.view
+        .read_with(cx, |v, _| assert!(!v.busy && !v.can_import()));
+}
+
+#[gpui_kit::test]
+fn a_second_import_while_busy_does_nothing(cx: &mut TestAppContext) {
+    let d = preview(cx, SHOP);
+    d.act(cx, |window, cx| {
+        window.click("ssh-import-submit", cx);
+        assert!(d.view.read(cx).busy);
+        window.click("ssh-import-submit", cx);
+        d.view.update(cx, |v, cx| v.submit(window, cx));
+    });
+    wait(cx, |cx| !d.is_open(cx));
+    // Nor once it is written, while the dialog goes away.
+    d.act(cx, |window, cx| {
+        d.view.update(cx, |v, cx| v.submit(window, cx))
+    });
+    cx.run_until_parked();
+    assert_eq!(d.hosts().len(), 3);
+}
+
+/// A disk that never ends: only the dialog can stop it.
+#[derive(Default)]
+struct Endless {
+    started: AtomicBool,
+    stopped: AtomicBool,
+}
+
+impl Files for Endless {
+    fn kind(&self, path: &Path) -> FileKind {
+        match path.ends_with("endless") {
+            true => FileKind::Dir,
+            false => Disk.kind(path),
+        }
+    }
+
+    fn read(&self, path: &Path, max: u64) -> io::Result<Vec<u8>> {
+        Disk.read(path, max)
+    }
+
+    fn list(&self, _: &Path, entry: &mut dyn FnMut(String) -> io::Result<()>) -> io::Result<()> {
+        self.started.store(true, Ordering::SeqCst);
+        loop {
+            std::thread::sleep(Duration::from_millis(2));
+            if let Err(e) = entry("x".into()) {
+                self.stopped.store(true, Ordering::SeqCst);
+                return Err(e);
+            }
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn closing_the_dialog_stops_the_read(cx: &mut TestAppContext) {
+    let files: &'static Endless = Box::leak(Box::default());
+    let config = Some("Include endless/*\nHost a\n");
+    let d = dialog_on(cx, config, (1000., 800.), |_| Target::default(), files);
+    d.act(cx, |w, cx| w.click("ssh-import-read", cx));
+    wait(cx, |_| files.started.load(Ordering::SeqCst));
+    d.act(cx, |w, cx| w.render_frame(cx));
+    assert_eq!(
+        d.label(cx, "ssh-import-reading").as_deref(),
+        Some("Reading…")
+    );
+    d.press(cx, "escape");
+    wait(cx, |cx| !d.is_open(cx));
+    let Dialog {
+        view, store, home, ..
+    } = d;
+    let gone = view.downgrade();
+    drop(view);
+    cx.update(|_| {});
+    // Far from the 20 s its own limit would take.
+    wait(cx, |_| files.stopped.load(Ordering::SeqCst));
+    assert!(gone.upgrade().is_none());
+    assert!(store.snapshot().unwrap().nodes.is_empty());
+    drop(home);
+}
+
+/// Panics when the file is read, as a bug would.
+struct Broken;
+
+impl Files for Broken {
+    fn kind(&self, path: &Path) -> FileKind {
+        Disk.kind(path)
+    }
+
+    fn read(&self, path: &Path, max: u64) -> io::Result<Vec<u8>> {
+        assert!(!path.ends_with(".ssh/config"), "a bug");
+        Disk.read(path, max)
+    }
+
+    fn list(&self, dir: &Path, entry: &mut dyn FnMut(String) -> io::Result<()>) -> io::Result<()> {
+        Disk.list(dir, entry)
+    }
+}
+
+#[gpui_kit::test]
+fn a_panic_while_reading_goes_back_to_the_source(cx: &mut TestAppContext) {
+    let d = dialog_on(
+        cx,
+        Some(SHOP),
+        (1000., 800.),
+        |_| Target::default(),
+        &Broken,
+    );
+    d.read(cx);
+    assert_eq!(
+        d.error(cx),
+        "Reading the config stopped before it finished."
+    );
+    assert_eq!(d.label(cx, "ssh-import-reading"), None);
+    d.pick(cx, "good", SHOP.as_bytes());
+    assert_eq!(d.checked(cx).len(), 3);
 }

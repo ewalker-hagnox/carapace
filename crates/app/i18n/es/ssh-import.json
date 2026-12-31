@@ -5,7 +5,7 @@
   "readDefault": "Leer ~/.ssh/config",
   "chooseFile": "Elegir archivo…",
   "chooseAnother": "Elegir otro archivo",
-  "sourceHint": "Solo se leen este archivo y los que incluye. Los archivos de clave no se abren.",
+  "sourceHint": "Con ~/.ssh/config también se lee el archivo del sistema ({path}), como hace ssh. Un archivo que elijas se lee solo. También se leen los archivos indicados con Include. Los archivos de clave no se abren.",
   "reading": "Leyendo…",
   "included": "{count, plural, one {# archivo incluido} other {# archivos incluidos}}",
   "search": "Buscar hosts",
@@ -26,7 +26,8 @@
     "loop": "los hosts de salto forman un bucle",
     "tooLong": "más de {max} hosts de salto",
     "invalid": "{field} no es válido",
-    "unsupported": "{keyword} no se puede aplicar"
+    "unsupported": "{keyword} no se puede aplicar",
+    "system": "{file} no se puede leer y puede cambiar cómo se conecta"
   },
   "field": {
     "name": "el nombre",
@@ -43,6 +44,7 @@
     "tunnel": "El reenvío de la línea {line} no se importa.",
     "renamed": "El nombre ya está en uso. Se importa como {name}.",
     "sameAddress": "Ya existe un host con esta dirección y otra ruta.",
+    "system": "{file} no se puede leer: no se sabe qué define.",
     "alias": "También: {names}",
     "none": "Nada que revisar."
   },
@@ -68,6 +70,7 @@
     "tooLarge": "La configuración es demasiado grande: {limit}.",
     "include": "No se puede leer un archivo incluido ({file}, línea {line}).",
     "noHosts": "No hay ningún host en este archivo. Los bloques como Host * solo definen valores predeterminados.",
+    "stopped": "La lectura de la configuración se detuvo antes de terminar.",
     "allExist": "Todos los hosts de este archivo ya existen aquí."
   },
   "limit": {
@@ -76,6 +79,8 @@
     "fileBytes": "un archivo supera {size}",
     "totalBytes": "más de {size} en total",
     "aliases": "más de {max} hosts",
-    "lineBytes": "una línea supera {size}"
+    "lineBytes": "una línea supera {size}",
+    "entries": "más de {max} archivos y carpetas que revisar por Include",
+    "steps": "demasiados hosts y patrones que comparar"
   }
 }
