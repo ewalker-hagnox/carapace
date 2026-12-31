@@ -469,7 +469,8 @@ impl Walk<'_> {
             self.refuse(Reason::System { file }, None);
         } else {
             let kind = NoteKind::System { file };
-            add_note(self.work, &mut self.got.notes, Note { kind, place: None });
+            // Past the limit too: nothing else says that the file was not read.
+            self.got.notes.push(Note { kind, place: None });
         }
     }
 

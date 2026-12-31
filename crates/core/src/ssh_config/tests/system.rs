@@ -195,6 +195,19 @@ fn a_system_file_that_is_not_for_this_user_is_skipped() {
     }
 }
 
+#[test]
+fn a_host_full_of_notes_still_tells_that_the_system_file_was_skipped() {
+    let forwards: String = (1..=150)
+        .map(|n| format!(" LocalForward {n} localhost:{n}\n"))
+        .collect();
+    let home = with_system(&format!("Match exec x\n{forwards}Host a\n User u\n"), "");
+    let (name, looks) = ("ssh_config", true);
+    let p = planned_on(&home, &Source::Default, &Denied { name, looks });
+    let notes = &host(&p, "a").notes;
+    assert!(notes.len() > 100, "{}", notes.len());
+    assert!((notes.iter()).any(|n| matches!(n.kind, NoteKind::System { .. })));
+}
+
 #[cfg(unix)]
 #[test]
 fn the_disk_tells_what_is_not_for_this_user() {
