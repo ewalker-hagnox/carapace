@@ -21,6 +21,8 @@ pub enum SecretKind {
 pub struct SecretPrompt {
     pub kind: SecretKind,
     pub refused: bool,
+    /// The server gave no clear answer to the saved one last time.
+    pub in_doubt: bool,
 }
 
 /// The hop of a route a prompt is for.
@@ -101,13 +103,18 @@ pub fn after_failure(auth: Option<&AuthMethod>, code: &str, key_changed: bool) -
         return Next::ConfirmReplace;
     }
     let prompt = match (auth, code) {
-        (Some(AuthMethod::Password { .. }), "secret_required" | "auth_failed") => SecretPrompt {
+        (
+            Some(AuthMethod::Password { .. }),
+            "secret_required" | "password_in_doubt" | "auth_failed",
+        ) => SecretPrompt {
             kind: SecretKind::Password,
             refused: code == "auth_failed",
+            in_doubt: code == "password_in_doubt",
         },
         (Some(AuthMethod::Key { .. }), "secret_required" | "invalid_passphrase") => SecretPrompt {
             kind: SecretKind::Passphrase,
             refused: code == "invalid_passphrase",
+            in_doubt: false,
         },
         _ => return Next::Notify,
     };
@@ -127,6 +134,16 @@ impl SecretPrompt {
             SecretKind::Password => t("credentialDialog.field.password", "Password"),
             SecretKind::Passphrase => t("credentialDialog.field.passphrase", "Passphrase"),
         }
+    }
+
+    /// Why a saved password is asked for.
+    pub fn note(&self) -> Option<SharedString> {
+        (self.in_doubt && !self.refused).then(|| {
+            t(
+                "credentialDialog.inDoubt",
+                "The server gave no clear answer to the saved password last time, so it was not sent again. Enter the password to go on.",
+            )
+        })
     }
 
     pub fn error(&self) -> Option<SharedString> {
@@ -247,7 +264,7 @@ fn next_step(code: &str) -> SharedString {
             "common.error.next.host_key_revoked",
             "Contact the server administrator.",
         ),
-        "secret_required" => t(
+        "secret_required" | "password_in_doubt" => t(
             "common.error.next.secret_required",
             "Enter the password or passphrase when asked, or set its secret variable.",
         ),
@@ -364,7 +381,11 @@ mod tests {
     }
 
     fn ask(kind: SecretKind, refused: bool) -> Next {
-        Next::Ask(SecretPrompt { kind, refused })
+        Next::Ask(SecretPrompt {
+            kind,
+            refused,
+            in_doubt: false,
+        })
     }
 
     #[test]
@@ -438,12 +459,14 @@ mod tests {
         let p = SecretPrompt {
             kind: SecretKind::Passphrase,
             refused: false,
+            in_doubt: false,
         };
         assert_eq!(p.title(), "Key passphrase");
         assert_eq!(p.error(), None);
         let p = SecretPrompt {
             kind: SecretKind::Password,
             refused: true,
+            in_doubt: false,
         };
         assert_eq!(
             p.error().as_deref(),
@@ -456,6 +479,7 @@ mod tests {
         let p = SecretPrompt {
             kind: SecretKind::Password,
             refused: false,
+            in_doubt: false,
         };
         assert_eq!(p.validate("").as_deref(), Some("Password is required"));
         assert_eq!(p.validate("s3cret"), None);

@@ -14,6 +14,7 @@
   "interactiveNotFound": "authentication request not found",
   "interactiveRefused": "the server refused the answers",
   "interactiveTooLong": "the server asked too many questions",
+  "savedInDoubt": "the server gave no clear answer to the saved password last time, so it was not sent again",
   "invalidPassphrase": "the passphrase does not unlock the private key",
   "io": "could not read or write a local file",
   "keyNotRegular": "the private key path is not a regular file",

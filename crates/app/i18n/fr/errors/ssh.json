@@ -14,6 +14,7 @@
   "interactiveNotFound": "demande d’authentification introuvable",
   "interactiveRefused": "le serveur a refusé les réponses",
   "interactiveTooLong": "le serveur a posé trop de questions",
+  "savedInDoubt": "la dernière fois, le serveur n’a pas répondu clairement au mot de passe enregistré : il n’a donc pas été renvoyé",
   "invalidPassphrase": "la phrase secrète ne déverrouille pas la clé privée",
   "io": "impossible de lire ou d’écrire un fichier local",
   "keyNotRegular": "le chemin de la clé privée n’est pas un fichier ordinaire",

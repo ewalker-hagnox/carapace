@@ -239,16 +239,21 @@ impl Patience {
     }
 }
 
-/// A prompt that is one of these, and nothing more, asks for the user's password.
-const PASSWORD: &str = "\
-    password|passwd|passwort|kennwort|mot de passe|contraseña|senha|palavra-passe|\
-    wachtwoord|lösenord|adgangskode|passord|salasana|hasło|heslo|jelszó|parola|пароль|密码|密碼|\
-    口令|パスワード|암호|비밀번호";
-
-/// Words that change nothing to what is asked.
-const FILLER: &str = "\
-    please|enter|type|your|the|for|user|bitte|geben|sie|ihr|ein|für|veuillez|entrer|saisir|\
-    votre|le|pour|introduzca|ingrese|su|la|para|digite|sua|a";
+/// By language: a prompt that is one of the first words, and nothing more, asks for the user's
+/// password. The others change nothing to what is asked, next to a word of the same language: "su"
+/// is Spanish for "your", and a command.
+const PASSWORD: &[(&str, &str)] = &[
+    ("password|passwd", "please|enter|type|your|the|for|user"),
+    ("passwort|kennwort", "bitte|geben|sie|ihr|ein|für"),
+    ("mot de passe", "veuillez|entrer|saisir|votre|le|pour"),
+    ("contraseña", "introduzca|ingrese|su|la|para"),
+    ("senha|palavra-passe", "digite|sua|a|para"),
+    (
+        "wachtwoord|lösenord|adgangskode|passord|salasana|hasło|heslo|jelszó|parola|пароль",
+        "",
+    ),
+    ("密码|密碼|口令|パスワード|암호|비밀번호", ""),
+];
 
 /// Whether `text` asks for the password of `username`, and nothing else: "Password:",
 /// "(me@db) Password:", "Password for me:". A word that is not known leaves it to the user: it
@@ -260,18 +265,23 @@ fn asks_password(text: &str, username: &str) -> bool {
         word.strip_prefix(username.as_str())
             .is_some_and(|rest| matches!(rest, "'s" | "’s") || rest.starts_with('@'))
     };
-    let mut left = Vec::new();
+    let mut words = Vec::new();
     let mut before = "";
     for word in text.split_whitespace() {
         let word = word.trim_matches(|c| "()[]<>\"'`‘’“”«»:;,.?!：。（）".contains(c));
         let named = matches!(before, "for" | "user" | "für" | "pour" | "para") && word == username;
-        if !(word.is_empty() || named || account(word) || FILLER.split('|').any(|w| w == word)) {
-            left.push(word);
+        if !(word.is_empty() || named || account(word)) {
+            words.push(word);
         }
         before = word;
     }
-    let left = left.join(" ");
-    PASSWORD.split('|').any(|w| w == left)
+    PASSWORD.iter().any(|(password, filler)| {
+        let left: Vec<&str> = (words.iter().copied())
+            .filter(|word| !filler.split('|').any(|w| w == *word))
+            .collect();
+        let left = left.join(" ");
+        password.split('|').any(|w| w == left)
+    })
 }
 
 /// Characters that show nothing or reorder the text around them.
@@ -614,10 +624,19 @@ impl Exchanging<'_, '_> {
                 } else {
                     this.by_user = true;
                     self.seen.asked = true;
+                    // While the user is asked, the server refused nothing: given up here, also by
+                    // dropping the connect, it leaves no doubt on the host's password.
+                    let password = self.seen.password;
+                    if this.by_password && password == PasswordUse::Doubtful {
+                        self.seen.password = PasswordUse::Unused;
+                    }
                     let asked = self
                         .asker
                         .ask(reason.take(), &name, &instructions, &prompts)
                         .await;
+                    if !matches!(asked, Err(SshError::Cancelled | SshError::Timeout)) {
+                        self.seen.password = password;
+                    }
                     let answers = asked.inspect_err(|_| self.seen.unanswered = true)?;
                     if for_password && let Some(own) = own {
                         let same = own.expose_secret() == answers[0].expose_secret();
@@ -747,6 +766,8 @@ mod tests {
             "Mot de passe : ",
             "Veuillez saisir votre mot de passe :",
             "Contraseña: ",
+            "Introduzca su contraseña:",
+            "Digite a sua senha:",
             "Senha:",
             "密码：",
             "パスワード:",
@@ -780,6 +801,11 @@ mod tests {
             "Password for token:",
             "Password for home@vault:",
             "VPN password:",
+            "su password:",
+            "Password for su:",
+            "Password for a:",
+            "Password for la:",
+            "Le password:",
             "Password or code:",
             "Not your password:",
             "One-time password (OATH) for `me': ",

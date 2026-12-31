@@ -1577,8 +1577,10 @@ fn provided_or_stored(
         (Some(key), Purpose::Connect) => secrets.get_saved(key, kind, &bound)?,
         (Some(key), Purpose::Test) => secrets.peek_saved(key, kind, &bound)?,
     };
-    // One in doubt is asked for again until it is accepted.
-    if let Some(value) = saved.filter(|value| !secrets.in_doubt(&bound, value)) {
+    if let Some(value) = saved {
+        if secrets.in_doubt(&bound, &value) {
+            return Err(SshError::SavedInDoubt);
+        }
         return Ok(Resolved {
             value,
             remember: None,

@@ -333,14 +333,14 @@ async fn a_saved_password_without_a_clear_answer_is_asked_for_until_it_passes() 
     server.hang_up();
     assert_eq!(task.await.unwrap().unwrap_err(), SshError::Network);
     let again = connect_once(&env, None).await;
-    assert_eq!(again.unwrap_err(), SshError::SecretRequired);
+    assert_eq!(again.unwrap_err(), SshError::SavedInDoubt);
     let mut ticket = env.manager.start_test("t").unwrap();
     let emit: Emit = Arc::new(|_| {});
     let tested = env
         .manager
         .probe(&mut ticket, &env.target, None, emit)
         .await;
-    assert_eq!(tested.unwrap_err(), SshError::SecretRequired);
+    assert_eq!(tested.unwrap_err(), SshError::SavedInDoubt);
     drop(ticket);
     assert_eq!(server.answers().len(), 1);
     assert!(stored(&env, SecretKind::Password).is_some());
@@ -354,13 +354,54 @@ async fn a_saved_password_without_a_clear_answer_is_asked_for_until_it_passes() 
 }
 
 #[tokio::test]
+async fn a_cancelled_code_says_nothing_about_the_saved_password() {
+    let (server, env) = trusted(150, password_auth).await;
+    server.ask_only(vec![password_round(), code_round()]);
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    let (result, _) = connect_answering(&env, None, &[None]).await;
+    assert_eq!(result.unwrap_err(), SshError::Cancelled);
+
+    // The whole connect dropped while the dialog is open.
+    let (task, mut rx) = start_connect(&env);
+    next_question(&mut rx).await;
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+
+    // A closed connection is no answer; the password is asked for.
+    let (task, mut rx) = start_connect(&env);
+    next_question(&mut rx).await;
+    server.hang_up();
+    assert_eq!(task.await.unwrap().unwrap_err(), SshError::Network);
+    let again = connect_once(&env, None).await;
+    assert_eq!(again.unwrap_err(), SshError::SavedInDoubt);
+}
+
+#[tokio::test]
+async fn a_mistyped_code_leaves_the_saved_password_in_doubt() {
+    let (server, env) = trusted(151, password_auth).await;
+    server.ask_only(vec![password_round(), code_round()]);
+    store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
+    // Refused, then given up at the next try.
+    let (result, _) = connect_answering(&env, None, &[Some(&["0"]), None]).await;
+    assert_eq!(result.unwrap_err(), SshError::Cancelled);
+    let again = connect_once(&env, None).await;
+    assert_eq!(again.unwrap_err(), SshError::SavedInDoubt);
+    let typed = credential(SERVER_PASSWORD, false);
+    let (result, _) = connect_answering(&env, typed, &[Some(&[CODE])]).await;
+    result.unwrap();
+    env.manager.disconnect("h1").await.unwrap();
+    let (result, _) = connect_answering(&env, None, &[Some(&[CODE])]).await;
+    result.unwrap();
+}
+
+#[tokio::test]
 async fn a_new_saved_password_is_not_in_doubt() {
     let (server, env) = trusted(148, password_auth).await;
     let account = env.target.bound_to(SecretKind::Password);
     env.secrets.set_in_doubt(&account, &"old".into(), true);
     store_secret(&env, SecretKind::Password, "old");
     let asked = connect_once(&env, None).await;
-    assert_eq!(asked.unwrap_err(), SshError::SecretRequired);
+    assert_eq!(asked.unwrap_err(), SshError::SavedInDoubt);
     store_secret(&env, SecretKind::Password, SERVER_PASSWORD);
     connect_once(&env, None).await.unwrap();
     assert_eq!(server.passwords(), [SERVER_PASSWORD]);

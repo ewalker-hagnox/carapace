@@ -526,18 +526,21 @@ pub fn failure_view(
 /// The prompt after a failure: a secret typed in the test prompt is asked again when refused;
 /// a stored one is what is being tested.
 pub fn prompt_after(auth: &AuthMethod, code: &str, typed: bool) -> Option<SecretPrompt> {
-    let asked = code == "secret_required";
+    let in_doubt = code == "password_in_doubt";
+    let asked = in_doubt || code == "secret_required";
     match auth {
         AuthMethod::Password { .. } if asked || (typed && code == "auth_failed") => {
             Some(SecretPrompt {
                 kind: SecretKind::Password,
                 refused: !asked,
+                in_doubt,
             })
         }
         AuthMethod::Key { .. } if asked || (typed && code == "invalid_passphrase") => {
             Some(SecretPrompt {
                 kind: SecretKind::Passphrase,
                 refused: !asked,
+                in_doubt,
             })
         }
         _ => None,
