@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- Editor: when the environment of an open file is deleted, the bar gives the environment's name. Before, it showed its internal id.
+- Editor: when a jump host ends, the bar names it and the dot of the tab shows the connection as lost. Before, the file only read "Disconnected".
 - Transfers: the hidden `.carapace-part` file left by a crash is removed at the next start, and one left on a server by a crash or a lost connection is removed the next time its files are opened. Only a file that Carapace recorded as its own is deleted; the files left by earlier versions stay.
 
 ## 0.6.0 (2026-12-31)
