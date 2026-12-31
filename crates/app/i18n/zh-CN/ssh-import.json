@@ -1,0 +1,81 @@
+{
+  "menu": "导入 SSH 配置…",
+  "title": "导入 SSH 配置",
+  "target": "目标：{place}",
+  "readDefault": "读取 ~/.ssh/config",
+  "chooseFile": "选择文件…",
+  "chooseAnother": "选择其他文件",
+  "sourceHint": "只读取此文件及其包含的文件，不会打开密钥文件。",
+  "reading": "正在读取…",
+  "included": "{count, plural, other {# 个包含的文件}}",
+  "search": "搜索主机",
+  "selected": "已选择 {selected}/{total}",
+  "selectAll": "全选",
+  "noMatch": "没有匹配的主机。",
+  "place": "{file}，第 {line} 行",
+  "status": {
+    "check": "需检查（{count}）",
+    "exists": "已存在",
+    "neededBy": "{name} 需要",
+    "blocked": "不导入：{reason}"
+  },
+  "reason": {
+    "proxyCommand": "使用了 ProxyCommand",
+    "match": "某个 Match 块可能会改变其连接方式",
+    "jump": "其跳板机 {name} 不会导入",
+    "loop": "跳板机形成循环",
+    "tooLong": "跳板机超过 {max} 个",
+    "invalid": "{field}无效",
+    "unsupported": "无法应用 {keyword}"
+  },
+  "field": {
+    "name": "名称",
+    "hostname": "主机名",
+    "user": "用户",
+    "port": "端口"
+  },
+  "note": {
+    "ignored": "不应用 {keyword}（{file}，第 {line} 行）",
+    "proxyCommand": "在文件中改用 ProxyJump 即可导入。",
+    "localUser": "文件中没有 User：使用 {user}。",
+    "extraKeys": "{count, plural, other {另有 # 个密钥文件未使用。}}",
+    "keyPath": "IdentityFile 路径无法使用（{file}，第 {line} 行）。",
+    "tunnel": "第 {line} 行的转发不会导入。",
+    "renamed": "名称已被占用，将以 {name} 导入。",
+    "sameAddress": "已有相同地址但路径不同的主机。",
+    "alias": "另有别名：{names}",
+    "none": "没有需要检查的内容。"
+  },
+  "noKey": {
+    "label": "没有 IdentityFile 的主机使用：",
+    "agent": "SSH 代理",
+    "file": "密钥文件 {path}"
+  },
+  "collection": "放入新集合“{name}”",
+  "collectionName": "SSH 配置",
+  "neverApplied": "文件中未应用的选项：{list}。Carapace 始终验证主机密钥。",
+  "badLines": "{file}：无法读取的行：{lines}",
+  "submit": "{count, plural, other {导入 # 个主机}}",
+  "done": {
+    "title": "导入完成",
+    "text": "已在 {place} 中创建 {list}。",
+    "tunnels": "{count, plural, other {已添加 # 个隧道，连接时不会自动启动。}}"
+  },
+  "failed": "导入失败",
+  "error": {
+    "missing": "~/.ssh/config 不存在。请选择其他文件。",
+    "read": "无法读取文件：{path}",
+    "tooLarge": "配置过大：{limit}。",
+    "include": "无法读取包含的文件（{file}，第 {line} 行）。",
+    "noHosts": "此文件中没有主机。Host * 之类的块只设置默认值。",
+    "allExist": "此文件中的主机均已存在。"
+  },
+  "limit": {
+    "includeDepth": "Include 超过 {max} 层",
+    "files": "文件超过 {max} 个",
+    "fileBytes": "单个文件超过 {size}",
+    "totalBytes": "总计超过 {size}",
+    "aliases": "主机超过 {max} 个",
+    "lineBytes": "单行超过 {size}"
+  }
+}

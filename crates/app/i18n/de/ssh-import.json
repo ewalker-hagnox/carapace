@@ -1,0 +1,81 @@
+{
+  "menu": "SSH-Konfiguration importieren…",
+  "title": "SSH-Konfiguration importieren",
+  "target": "Ziel: {place}",
+  "readDefault": "~/.ssh/config lesen",
+  "chooseFile": "Datei auswählen…",
+  "chooseAnother": "Andere Datei auswählen",
+  "sourceHint": "Nur diese Datei und die darin eingebundenen Dateien werden gelesen. Schlüsseldateien werden nicht geöffnet.",
+  "reading": "Wird gelesen…",
+  "included": "{count, plural, one {# eingebundene Datei} other {# eingebundene Dateien}}",
+  "search": "Hosts suchen",
+  "selected": "{selected} von {total} ausgewählt",
+  "selectAll": "Alle auswählen",
+  "noMatch": "Kein Host entspricht der Suche.",
+  "place": "{file}, Zeile {line}",
+  "status": {
+    "check": "Prüfen ({count})",
+    "exists": "Schon vorhanden",
+    "neededBy": "Benötigt von {name}",
+    "blocked": "Nicht importiert: {reason}"
+  },
+  "reason": {
+    "proxyCommand": "verwendet ProxyCommand",
+    "match": "ein Match-Block kann die Verbindung ändern",
+    "jump": "der Jump-Host {name} wird nicht importiert",
+    "loop": "die Jump-Hosts bilden einen Kreis",
+    "tooLong": "mehr als {max} Jump-Hosts",
+    "invalid": "{field} ist ungültig",
+    "unsupported": "{keyword} kann nicht übernommen werden"
+  },
+  "field": {
+    "name": "der Name",
+    "hostname": "der Hostname",
+    "user": "der Benutzer",
+    "port": "der Port"
+  },
+  "note": {
+    "ignored": "{keyword} wird nicht angewendet ({file}, Zeile {line})",
+    "proxyCommand": "Verwenden Sie ProxyJump in der Datei, um den Host zu importieren.",
+    "localUser": "Kein User in der Datei: {user} wird verwendet.",
+    "extraKeys": "{count, plural, one {# weitere Schlüsseldatei wird} other {# weitere Schlüsseldateien werden}} nicht verwendet.",
+    "keyPath": "Der IdentityFile-Pfad kann nicht verwendet werden ({file}, Zeile {line}).",
+    "tunnel": "Die Weiterleitung in Zeile {line} wird nicht importiert.",
+    "renamed": "Der Name ist vergeben. Wird als {name} importiert.",
+    "sameAddress": "Ein Host mit dieser Adresse ist mit einer anderen Route vorhanden.",
+    "alias": "Auch: {names}",
+    "none": "Nichts zu prüfen."
+  },
+  "noKey": {
+    "label": "Hosts ohne IdentityFile verwenden:",
+    "agent": "SSH-Agent",
+    "file": "Schlüsseldatei {path}"
+  },
+  "collection": "In einer neuen Sammlung „{name}“ ablegen",
+  "collectionName": "SSH-Konfiguration",
+  "neverApplied": "Aus der Datei nicht angewendet: {list}. Carapace prüft Host-Schlüssel immer.",
+  "badLines": "{file}: nicht lesbare Zeilen: {lines}",
+  "submit": "{count, plural, one {# Host importieren} other {# Hosts importieren}}",
+  "done": {
+    "title": "Import abgeschlossen",
+    "text": "{list} in {place} angelegt.",
+    "tunnels": "{count, plural, one {# Tunnel hinzugefügt. Er startet nicht beim Verbinden.} other {# Tunnel hinzugefügt. Sie starten nicht beim Verbinden.}}"
+  },
+  "failed": "Import fehlgeschlagen",
+  "error": {
+    "missing": "~/.ssh/config ist nicht vorhanden. Wählen Sie eine andere Datei.",
+    "read": "Die Datei konnte nicht gelesen werden: {path}",
+    "tooLarge": "Die Konfiguration ist zu groß: {limit}.",
+    "include": "Eine eingebundene Datei kann nicht gelesen werden ({file}, Zeile {line}).",
+    "noHosts": "Kein Host in dieser Datei. Blöcke wie Host * legen nur Standardwerte fest.",
+    "allExist": "Alle Hosts dieser Datei sind schon vorhanden."
+  },
+  "limit": {
+    "includeDepth": "mehr als {max} Include-Ebenen",
+    "files": "mehr als {max} Dateien",
+    "fileBytes": "eine Datei über {size}",
+    "totalBytes": "mehr als {size} insgesamt",
+    "aliases": "mehr als {max} Hosts",
+    "lineBytes": "eine Zeile über {size}"
+  }
+}

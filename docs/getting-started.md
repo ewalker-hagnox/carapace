@@ -47,6 +47,23 @@ Choose **New host** (on a dashboard, or **New host here** in a collection's menu
 
 **Test connection** connects with the current values, reports the result and disconnects. It does not save anything; a password typed for a test is not remembered.
 
+## Import hosts from an SSH config
+
+**Import SSH config…** creates hosts from an OpenSSH client config. It is in the **Import** menu of Home, of a collection page and of an empty project, in a project's **…** menu and in a collection's menu. The hosts go to that place, by default in a new collection when there are two or more.
+
+**Read ~/.ssh/config** reads that file, **Choose file…** another one. Nothing is read before you press one of them. The files named by `Include` are read too; key files are only checked for existence. The system file (`/etc/ssh/ssh_config`) is not read.
+
+The preview lists one host per alias. Select a row to see its notes under the list. Nothing is written until you press **Import**.
+
+- The hostname, user, port, `IdentityFile`, `ProxyJump` and `LocalForward` are imported, with the values `ssh` would use for that alias. A `LocalForward` on the loopback address becomes a [tunnel](tunnels.md) with **Start when <host> connects** off.
+- A [jump host](jump-hosts.md) that a selected host needs is selected with it. One written directly in `ProxyJump`, without an alias, becomes a host too.
+- **Check** marks a host with an option that Carapace does not apply, or with another name than in the file.
+- **Already here** marks a host whose user, address, port and route are those of a saved host of the same project, or of Home. It is not selected.
+- **Not imported** marks a host that Carapace would reach another way than `ssh`, for example one with `ProxyCommand`. The reason is next to it.
+- `StrictHostKeyChecking` and the other host key options are never applied: the first connection to each host shows the [host key prompt](#the-host-key-prompt).
+
+No command of the file is run, and no password or passphrase is imported. The import creates hosts and does not follow later changes of the file.
+
 ## Connect
 
 Connect from the plug icon next to a host in the sidebar, the **Connect** button on its card, or the host page. Opening a **Terminal** or **Files** connects first if needed. A green dot marks a connected host.

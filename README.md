@@ -87,6 +87,7 @@ SSH and SFTP:
 - **Host key verification.** Unknown host keys are shown to you with their fingerprint for an explicit decision. A changed key blocks the connection and is never accepted silently.
 - **Secrets in the OS keychain.** Passwords and key passphrases are stored in the system keychain and never sent back to the interface.
 - **Authentication** by password, private key file (with or without passphrase) or SSH agent.
+- **SSH config import.** Create hosts, with their jump hosts and local port forwards, from `~/.ssh/config` or another OpenSSH client config, after a preview. See [Getting started](docs/getting-started.md#import-hosts-from-an-ssh-config).
 - **Jump hosts.** Reach a host through other saved hosts, up to four in a row. Each one has its own host key check and credentials. See [Jump hosts](docs/jump-hosts.md).
 - **Terminal tabs.** Several terminals per host share one SSH connection with the file explorer.
 - **Dual-pane SFTP.** Local and remote panes with navigation, sorting, hidden files, create, rename and delete.
@@ -98,7 +99,7 @@ SSH and SFTP:
 ## Documentation
 
 - [Installation](docs/installation.md)
-- [Getting started](docs/getting-started.md): Home, projects, collections, hosts, first connection
+- [Getting started](docs/getting-started.md): Home, projects, collections, hosts, SSH config import, first connection
 - [Variables](docs/variables.md)
 - [HTTP requests](docs/http-requests.md)
 - [Jump hosts](docs/jump-hosts.md)

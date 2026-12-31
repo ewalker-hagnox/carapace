@@ -151,15 +151,23 @@ fn add_buttons(
                     }),
             )
         })
-        .when(request, |row| {
+        .when(host || request, |row| {
             row.child(
                 Button::new("home-import")
                     .small()
                     .icon(IconName::FilePlus)
                     .label(t("httpImport.menu.import", "Import"))
                     .dropdown_menu(move |menu, _, _| {
-                        menu.item(crate::http::import_curl_item(p4.clone(), c4.clone()))
-                            .item(crate::http::import_postman_item(p4.clone(), c4.clone()))
+                        menu.when(host, |menu| {
+                            menu.item(crate::data_transfer::import_ssh_config_item(
+                                p4.clone(),
+                                c4.clone(),
+                            ))
+                        })
+                        .when(request, |menu| {
+                            menu.item(crate::http::import_curl_item(p4.clone(), c4.clone()))
+                                .item(crate::http::import_postman_item(p4.clone(), c4.clone()))
+                        })
                     }),
             )
         })
@@ -896,5 +904,59 @@ mod tests {
         assert!(title.size.width >= px(256.), "{title:?}");
         assert!(first.top() >= title.bottom(), "{first:?} {title:?}");
         assert!(last.right() <= px(460.), "{last:?}");
+    }
+
+    /// The Import menu offers what the page shows, also when there is nothing yet.
+    #[gpui_kit::test]
+    fn the_import_menu_follows_the_kinds_of_the_page(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let (backend, _memory) = Backend::for_tests(dir.path().to_path_buf());
+        let project = backend.store.create_project("Payments").unwrap().id;
+        let edge = backend.store.create_collection(None, None, "Edge").unwrap();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            cx.set_global(backend);
+            crate::model::init(cx);
+            crate::shell::workspace::init(cx);
+            crate::data_transfer::init(cx);
+        });
+        for _ in 0..500 {
+            cx.run_until_parked();
+            if cx.read(|cx| AppModel::global(cx).read(cx).config.is_some()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let ssh = "Import SSH config…";
+        let requests = ["Import curl…", "Import Postman collection…"];
+        for (mode, has_ssh, has_requests) in [
+            (Mode::Home, true, true),
+            (Mode::Collection(edge.id.clone()), true, true),
+            (Mode::ProjectHosts(project.clone()), true, false),
+            (Mode::ProjectRequests(project.clone()), false, true),
+        ] {
+            let name = format!("{mode:?}");
+            let handle: AnyWindowHandle = cx
+                .add_window(|window, cx| {
+                    let page = cx.new(|cx| HomePage::new(mode, window, cx));
+                    Root::new(page, window, cx)
+                })
+                .into();
+            cx.run_until_parked();
+            act(handle, cx, |w, cx| {
+                w.render_frame(cx);
+                w.click("home-import", cx);
+            });
+            act(handle, cx, |w, cx| {
+                w.render_frame(cx);
+                assert_eq!(w.try_find_by_label(ssh).is_some(), has_ssh, "{name}");
+                for label in requests {
+                    let shown = w.try_find_by_label(label).is_some();
+                    assert_eq!(shown, has_requests, "{name} {label}");
+                }
+            });
+        }
     }
 }
