@@ -743,6 +743,11 @@ pub(super) async fn released_on(m: &TransferManager, server: &str) {
     cleanup::on_server(m.inner.clone(), server.to_owned()).await;
 }
 
+#[cfg(test)]
+pub(super) fn claimed(m: &TransferManager, key: &str) -> bool {
+    lock(&m.inner).claims.contains_key(key)
+}
+
 /// Claims a path as a running job does.
 #[cfg(test)]
 pub(super) fn claim_path<'a>(m: &'a TransferManager, key: &str) -> Claim<'a> {

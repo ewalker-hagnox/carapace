@@ -154,6 +154,7 @@ async fn a_cancel_while_the_channel_opens_leaves_none_open() {
     let mut w = world(175).await;
     let sources = w.files(1, 1024);
     w.conns.remote(CONN).await.unwrap();
+    let asked = w.server.asked_sessions();
     w.server.delay_sessions(Duration::from_secs(3));
     let ids = w
         .enqueue(Direction::Upload, &sources, HOME, ConflictPolicy::Ask)
@@ -163,7 +164,10 @@ async fn a_cancel_while_the_channel_opens_leaves_none_open() {
         s.state(&ids[0]) == Some(TransferState::Running)
     })
     .await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    eventually("the channel to be asked for", || {
+        w.server.asked_sessions() > asked
+    })
+    .await;
     let cancel = Instant::now();
     w.m.cancel(&ids[0]).unwrap();
     assert_eq!(w.finish(&ids).await[0].state, TransferState::Cancelled);

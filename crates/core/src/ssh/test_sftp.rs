@@ -65,6 +65,7 @@ pub struct Extra {
     pub mtimes: HashMap<String, u32>,
     /// Files whose open fails with permission denied.
     pub denied_files: HashSet<String>,
+    pub delayed: usize,
     /// Every write fails.
     pub fail_writes: bool,
     pub create: Create,
@@ -129,6 +130,10 @@ impl MemFs {
     }
     pub fn set_delay(&self, ms: u64) {
         self.2.store(ms, Ordering::SeqCst);
+    }
+    /// Requests the delay has held so far.
+    pub fn delayed(&self) -> usize {
+        self.3.lock().unwrap().delayed
     }
     pub fn mode(&self, path: &str) -> Option<u32> {
         self.3.lock().unwrap().modes.get(path).copied()
@@ -335,6 +340,7 @@ impl MemSftp {
     async fn pause(&self) {
         let ms = self.fs.2.load(Ordering::SeqCst);
         if ms > 0 {
+            self.fs.3.lock().unwrap().delayed += 1;
             tokio::time::sleep(Duration::from_millis(ms)).await;
         }
     }

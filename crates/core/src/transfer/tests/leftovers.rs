@@ -4,7 +4,7 @@ use super::*;
 use crate::ssh::test_server::{ed25519, trust_only};
 use crate::ssh::test_sftp::Create;
 use crate::transfer::journal::{FILE, server_key};
-use crate::transfer::manager::{claim_path, released_on};
+use crate::transfer::manager::{claim_path, claimed, released_on};
 
 /// The part file of `big` on the server or on this machine.
 fn remote_part(server: &TestServer) -> Option<String> {
@@ -545,10 +545,14 @@ async fn a_request_without_answer_on_an_ended_connection_does_not_hold_the_file(
     let handle = old.open_read(&home("slow")).await.unwrap();
     server.fs().set_delay(60_000);
     let held = old.clone();
+    let delayed = server.fs().delayed();
     tokio::spawn(async move { held.read_at(&handle, 0, 1, "slow").await });
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    eventually("the read to be held", || server.fs().delayed() > delayed).await;
     let waiting = tokio::spawn(m.clean_remote(old));
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    eventually("the pass to claim the file", || {
+        claimed(&m, &format!("remote:{part}"))
+    })
+    .await;
     server.fs().set_delay(0);
 
     // The file is still claimed by the pass that waits.
