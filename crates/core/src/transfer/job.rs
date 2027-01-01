@@ -53,8 +53,8 @@ struct Plan {
 }
 
 pub async fn run(ctl: &Ctl, spec: &Spec) -> Result<(), Stop> {
-    let shared = ctl.check(ctl.conns().remote(&spec.connection_id)).await??;
-    let lane = ctl.check(ctl.conns().lane(&spec.connection_id)).await?;
+    let shared = ctl.remote(&spec.connection_id).await?;
+    let lane = ctl.lane(&spec.connection_id).await?;
     let remote = lane.as_deref().unwrap_or(&shared).clone();
     let remote_side = Side::Remote(remote.clone());
     let (src, dst) = match spec.direction {
@@ -91,6 +91,7 @@ pub async fn run(ctl: &Ctl, spec: &Spec) -> Result<(), Stop> {
         remote,
         shared,
         lane,
+        unanswered: false,
         connection_id: &spec.connection_id,
         direction: spec.direction,
         policy: spec.conflict,
@@ -234,6 +235,8 @@ struct Runner<'a> {
     remote: Arc<Remote>,
     shared: Arc<Remote>,
     lane: Option<Lane>,
+    /// A request was given up on `lane`, which then serves no other job.
+    unanswered: bool,
     connection_id: &'a str,
     direction: Direction,
     policy: ConflictPolicy,
@@ -257,16 +260,24 @@ impl Runner<'_> {
     fn leave_lane(&mut self) {
         if let Some(lane) = self.lane.take() {
             self.switch(self.shared.clone());
-            lane.give_back();
+            if !std::mem::take(&mut self.unanswered) {
+                lane.give_back();
+            }
         }
     }
 
     async fn take_lane(&mut self) -> Result<(), Stop> {
-        let conns = self.ctl.conns();
-        self.lane = self.ctl.check(conns.lane(self.connection_id)).await?;
-        if let Some(lane) = self.lane.as_deref().cloned() {
-            self.switch(lane);
-        }
+        self.lane = self.ctl.lane(self.connection_id).await?;
+        self.unanswered = false;
+        let remote = match self.lane.as_deref() {
+            Some(lane) => lane.clone(),
+            None => {
+                // The one the job knows may have broken while it waited.
+                self.shared = self.ctl.remote(self.connection_id).await?;
+                self.shared.clone()
+            }
+        };
+        self.switch(remote);
         Ok(())
     }
 
@@ -500,14 +511,13 @@ impl Runner<'_> {
 
     /// Whether the temp file is gone. After a lost connection it stays, for the cleanup of a
     /// later connection.
-    async fn remove_temp(&self, temp: &str) -> bool {
+    async fn remove_temp(&mut self, temp: &str) -> bool {
         if matches!(self.dst, Side::Remote(_)) && self.remote.ended().borrow().is_some() {
             return false;
         }
-        matches!(
-            timeout(CLEANUP_TIMEOUT, self.dst.remove(temp)).await,
-            Ok(Ok(()) | Err(FsError::NotFound(_)))
-        )
+        let removed = timeout(CLEANUP_TIMEOUT, self.dst.remove(temp)).await;
+        self.unanswered |= removed.is_err();
+        matches!(removed, Ok(Ok(()) | Err(FsError::NotFound(_))))
     }
 
     /// Sets `state.created` once the temp file exists, or may exist.
@@ -664,7 +674,7 @@ impl Runner<'_> {
 
     /// `false` when the source is no longer a regular file.
     async fn download(
-        &self,
+        &mut self,
         item: &Item,
         temp: &str,
         mode: u32,
@@ -718,7 +728,8 @@ impl Runner<'_> {
             Ok(true)
         }
         .await;
-        let _ = timeout(CLEANUP_TIMEOUT, self.remote.close_handle(&handle, src)).await;
+        let closed = timeout(CLEANUP_TIMEOUT, self.remote.close_handle(&handle, src)).await;
+        self.unanswered |= closed.is_err();
         result
     }
 

@@ -54,6 +54,11 @@ impl Connections for Swap {
         let conns = self.0.lock().unwrap().clone();
         Box::pin(async move { conns.remote(connection_id).await })
     }
+
+    fn lane<'a>(&'a self, connection_id: &'a str) -> LaneFuture<'a> {
+        let conns = self.0.lock().unwrap().clone();
+        Box::pin(async move { conns.lane(connection_id).await })
+    }
 }
 
 /// One channel, whatever the connection.

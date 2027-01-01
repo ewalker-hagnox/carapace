@@ -68,6 +68,8 @@ pub struct Extra {
     /// Every write fails.
     pub fail_writes: bool,
     pub create: Create,
+    /// No `close` is answered any more.
+    pub hold_close: bool,
     /// No `lstat` is answered any more.
     pub hold_lstat: bool,
     /// How many of the next removals fail.
@@ -165,6 +167,9 @@ impl MemFs {
         let mut extra = self.3.lock().unwrap();
         extra.create = create;
         extra.hold_lstat = false;
+    }
+    pub fn hold_close(&self, on: bool) {
+        self.3.lock().unwrap().hold_close = on;
     }
     pub fn set_fail_removes(&self, n: u32) {
         self.3.lock().unwrap().fail_removes = n;
@@ -595,6 +600,10 @@ impl russh_sftp::server::Handler for MemSftp {
     async fn close(&mut self, id: u32, handle: String) -> Result<Status, Self::Error> {
         self.handles.remove(&handle);
         self.files.remove(&handle);
+        let held = self.fs.3.lock().unwrap().hold_close;
+        if held {
+            std::future::pending::<()>().await;
+        }
         Ok(ok(id))
     }
 

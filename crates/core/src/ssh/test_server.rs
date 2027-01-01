@@ -313,15 +313,6 @@ impl AcceptAll {
     }
 }
 
-impl AcceptAll {
-    /// Counts a channel once, whichever of its end of data and its close is seen first.
-    fn closed(&mut self, channel: ChannelId) {
-        if self.open.remove(&channel) | self.sftp.remove(&channel) {
-            self.shared.closed_channels.fetch_add(1, Ordering::SeqCst);
-        }
-    }
-}
-
 impl server::Handler for AcceptAll {
     type Error = russh::Error;
 
@@ -495,8 +486,15 @@ impl server::Handler for AcceptAll {
                 self.shared.sftp_opens.fetch_add(1, Ordering::SeqCst);
                 self.sftp.insert(channel);
                 session.channel_success(channel)?;
-                russh_sftp::server::run(c.into_stream(), MemSftp::new(self.shared.fs.clone()))
-                    .await;
+                let (mut near, far) = tokio::io::duplex(1024 * 1024);
+                let mut stream = c.into_stream();
+                tokio::spawn(async move {
+                    let _ = tokio::io::copy_bidirectional(&mut stream, &mut near).await;
+                    // Never closed from this side: russh would then not report the client's own
+                    // close, and a client that only ended its data would pass for one that closed.
+                    std::future::pending::<()>().await;
+                });
+                russh_sftp::server::run(far, MemSftp::new(self.shared.fs.clone())).await;
                 Ok(())
             }
             _ => session.channel_failure(channel),
@@ -545,20 +543,8 @@ impl server::Handler for AcceptAll {
         channel: ChannelId,
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
-        self.closed(channel);
-        Ok(())
-    }
-
-    /// The SFTP handler closes its side at the end of the client's data. When that goes out first,
-    /// russh drops the client's own close without a call to `channel_close`.
-    async fn channel_eof(
-        &mut self,
-        channel: ChannelId,
-        _session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        if self.open.contains(&channel) && self.sftp.contains(&channel) {
-            self.closed(channel);
-        }
+        self.open.remove(&channel);
+        self.shared.closed_channels.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 

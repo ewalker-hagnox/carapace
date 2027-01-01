@@ -257,7 +257,7 @@ impl SshManager {
                 ended: x.ended.subscribe(),
                 identity: identity.clone(),
                 lease: Some(Lease { _extra: x }),
-                _user: users.clone(),
+                user: users.clone(),
             })
             .collect()
     }
@@ -399,7 +399,7 @@ impl SshManager {
             ended: extra.ended.subscribe(),
             identity,
             lease: Some(Lease { _extra: extra }),
-            _user: user,
+            user,
         })
     }
 }

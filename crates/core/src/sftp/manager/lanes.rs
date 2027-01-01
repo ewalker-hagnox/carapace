@@ -22,7 +22,8 @@ const REFUSED_WAIT: Duration = Duration::from_secs(30);
 #[derive(Default)]
 struct Pool {
     free: Vec<Free>,
-    refused: Option<Instant>,
+    /// Which connection was refused one, and when.
+    refused: Option<(ConnectionTag, Instant)>,
 }
 
 struct Free {
@@ -114,20 +115,24 @@ impl Lanes {
         }
     }
 
-    /// The free channel used last, or whether to ask the server for one.
-    fn take(&self, connection_id: &str) -> Result<Arc<Remote>, bool> {
+    /// The free channel of `connection` used last, or whether to ask the server for one. Those of
+    /// an earlier connection with the same id go: it may still be closing, and to another server.
+    fn take(&self, connection_id: &str, connection: &ConnectionTag) -> Result<Arc<Remote>, bool> {
         let mut dead = Vec::new();
         let mut pools = lock(&self.0);
         let Some(pool) = pools.get_mut(connection_id) else {
             return Err(true);
         };
         while let Some(free) = pool.free.pop() {
-            if free.remote.usable() {
+            if free.remote.usable() && free.remote.connection() == *connection {
                 return Ok(free.remote);
             }
             dead.push(free);
         }
-        let refused = pool.refused.is_some_and(|t| t.elapsed() < REFUSED_WAIT);
+        let refused = pool
+            .refused
+            .as_ref()
+            .is_some_and(|(on, at)| on == connection && at.elapsed() < REFUSED_WAIT);
         if !refused {
             pools.remove(connection_id);
         }
@@ -135,11 +140,11 @@ impl Lanes {
         Err(!refused)
     }
 
-    fn refused(&self, connection_id: &str) {
+    fn refused(&self, connection_id: &str, connection: ConnectionTag) {
         lock(&self.0)
             .entry(connection_id.to_owned())
             .or_default()
-            .refused = Some(Instant::now());
+            .refused = Some((connection, Instant::now()));
     }
 }
 
@@ -154,7 +159,8 @@ impl SftpManager {
     /// the shared one has to do. Never opens an extra connection for it.
     pub async fn lane(&self, ssh: &SshManager, connection_id: &str) -> Option<Lane> {
         let session = ssh.session(connection_id).await?;
-        match self.lanes.take(connection_id) {
+        let connection = session.connection();
+        match self.lanes.take(connection_id, &connection) {
             Ok(remote) => return Some(self.lanes.lane(connection_id, remote)),
             Err(false) => return None,
             Err(true) => {}
@@ -177,7 +183,7 @@ impl SftpManager {
             Ok(Ok(Ok((remote, _)))) => Some(self.lanes.lane(connection_id, Arc::new(remote))),
             Ok(Ok(Err(FsError::NotConnected))) => None,
             _ => {
-                self.lanes.refused(connection_id);
+                self.lanes.refused(connection_id, connection);
                 log::info!("connection {connection_id}: transfers use the shared SFTP channel");
                 None
             }

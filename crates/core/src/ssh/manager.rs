@@ -442,8 +442,26 @@ pub struct SessionRef {
     pub identity: Arc<HostIdentity>,
     /// Set on an extra connection, which stays open while a lease of it is held.
     pub lease: Option<Lease>,
-    /// Counts as a use of the connection while held (`disconnect_if_unused`).
-    _user: Arc<()>,
+    /// Counts as a use of the connection while held (`disconnect_if_unused`). Its extra
+    /// connections have the same one.
+    user: Arc<()>,
+}
+
+/// Which connection a session belongs to, its extra ones included. A reconnect with the same id
+/// is another one. Does not count as a use of it.
+#[derive(Clone)]
+pub struct ConnectionTag(Weak<()>);
+
+impl PartialEq for ConnectionTag {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
+}
+
+impl SessionRef {
+    pub fn connection(&self) -> ConnectionTag {
+        ConnectionTag(Arc::downgrade(&self.user))
+    }
 }
 
 /// Which server a session reached: the accepted host key and the resolved endpoint. Used to
@@ -1022,7 +1040,7 @@ impl SshManager {
                 ended: c.ended.subscribe(),
                 identity: c.identity.clone(),
                 lease: None,
-                _user: c.users.clone(),
+                user: c.users.clone(),
             }),
             Some(_) => {
                 if let Some(c) = sessions.remove(connection_id) {

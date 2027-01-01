@@ -27,7 +27,7 @@ fn hook(conns: &Arc<TestConns>, m: &Arc<TransferManager>) {
     }));
 }
 
-fn conns_for(server: &TestServer) -> Arc<TestConns> {
+pub fn conns_for(server: &TestServer) -> Arc<TestConns> {
     Arc::new(TestConns {
         ssh: manager_for(server, CONN),
         sftp: SftpManager::default(),

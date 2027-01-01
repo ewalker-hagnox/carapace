@@ -19,7 +19,7 @@ use super::types::{
 use crate::files::{self, FsError};
 use crate::localfs;
 use crate::sftp::{self, Lane, Remote};
-use crate::ssh::SessionEnd;
+use crate::ssh::{ConnectionTag, SessionEnd};
 
 pub const MAX_RUNNING: usize = 3;
 /// Jobs not finished yet (queued, running or waiting for a decision).
@@ -249,9 +249,36 @@ pub struct Ctl {
     inner: Arc<Inner>,
     cancel: watch::Receiver<bool>,
     ended: watch::Receiver<Option<SessionEnd>>,
+    /// The connection the job was queued on.
+    connection: ConnectionTag,
 }
 
 impl Ctl {
+    /// The shared channel. Fails when it is on another connection: one made with the same id may
+    /// reach another server, before the end of the old one is known.
+    pub async fn remote(&self, connection_id: &str) -> Result<Arc<Remote>, Stop> {
+        let remote = self.check(self.conns().remote(connection_id)).await??;
+        self.mine(&remote)?;
+        Ok(remote)
+    }
+
+    /// A channel for this job, under the same rule.
+    pub async fn lane(&self, connection_id: &str) -> Result<Option<Lane>, Stop> {
+        let lane = self.check(self.conns().lane(connection_id)).await?;
+        if let Some(lane) = &lane {
+            self.mine(lane)?;
+        }
+        Ok(lane)
+    }
+
+    fn mine(&self, remote: &Remote) -> Result<(), Stop> {
+        if remote.connection() == self.connection {
+            Ok(())
+        } else {
+            Err(Stop::Failed(FsError::NotConnected))
+        }
+    }
+
     /// Runs `fut` unless the job is cancelled or its connection ends first.
     pub async fn check<F: Future>(&self, fut: F) -> Result<F::Output, Stop> {
         let mut cancel = self.cancel.clone();
@@ -468,6 +495,7 @@ impl TransferManager {
             Some(t) => t,
             None => remote.absolute(&req.target_dir)?,
         };
+        let connection = remote.connection();
         drop(remote);
 
         let mut st = lock(&self.inner);
@@ -519,6 +547,7 @@ impl TransferManager {
                 inner: self.inner.clone(),
                 cancel: cancel_rx,
                 ended: ended.clone(),
+                connection: connection.clone(),
             };
             let spec = Spec {
                 connection_id: req.connection_id.clone(),

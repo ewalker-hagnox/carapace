@@ -15,7 +15,7 @@ use tokio::time::timeout;
 
 use super::path::{file_name, join, normalize, parent};
 use crate::files::{self, EntryKind, FileEntry, FsError, Listing, MAX_DEPTH, MAX_ENTRIES};
-use crate::ssh::{ChannelError, SessionRef, SshManager};
+use crate::ssh::{ChannelError, ConnectionTag, SessionRef, SshManager};
 use crate::text::Localized;
 
 pub use edit::{Body, Downloaded, Saved, TextFile, WriteText};

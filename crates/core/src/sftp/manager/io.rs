@@ -67,6 +67,19 @@ impl Remote {
         self.session.ended.clone()
     }
 
+    /// The connection this channel is on.
+    pub fn connection(&self) -> ConnectionTag {
+        self.session.connection()
+    }
+
+    /// Ends the channel, and not the connection, as a server can.
+    #[cfg(test)]
+    pub async fn end_channel(&self) {
+        self.raw.close_session().unwrap();
+        while self.lstat("/").await.is_ok() {}
+        assert!(!self.usable() && self.connected());
+    }
+
     /// The server this channel's session reached (accepted host key, endpoint).
     pub fn identity(&self) -> &crate::ssh::HostIdentity {
         &self.session.identity
