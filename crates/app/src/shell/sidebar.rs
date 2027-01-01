@@ -398,8 +398,8 @@ fn drop_layer(
         .on_drop(move |d: &DraggedNode, _, cx| move_into(&d.id, target.clone(), cx))
 }
 
-/// The All / Hosts / Requests switch above the tree. In a narrow sidebar the labels are cut,
-/// with the whole word in a tooltip.
+/// The All / Hosts / Requests switch above the tree. In a narrow sidebar the last
+/// label, usually the longest, is cut, with the whole word in a tooltip.
 fn show_switch(show: Option<SidebarFilter>, this: WeakEntity<Sidebar>) -> impl IntoElement {
     let choice = |id: &'static str, label: SharedString, selected: bool| {
         Button::new(id)
@@ -414,16 +414,22 @@ fn show_switch(show: Option<SidebarFilter>, this: WeakEntity<Sidebar>) -> impl I
         .outline()
         .compact()
         .w_full()
-        .child(choice(
-            "sidebar-show-all",
-            t("dashboard.toolbar.all", "All"),
-            show.is_none(),
-        ))
-        .child(choice(
-            "sidebar-show-hosts",
-            t("projectHome.hosts", "Hosts"),
-            show == Some(SidebarFilter::Hosts),
-        ))
+        .child(
+            choice(
+                "sidebar-show-all",
+                t("dashboard.toolbar.all", "All"),
+                show.is_none(),
+            )
+            .flex_shrink_0(),
+        )
+        .child(
+            choice(
+                "sidebar-show-hosts",
+                t("projectHome.hosts", "Hosts"),
+                show == Some(SidebarFilter::Hosts),
+            )
+            .flex_shrink_0(),
+        )
         .child(choice(
             "sidebar-show-requests",
             t("sidebar.requests", "Requests"),
