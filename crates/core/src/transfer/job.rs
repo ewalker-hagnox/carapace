@@ -601,12 +601,17 @@ impl Runner<'_> {
         let created = self.remote.create_exclusive(temp).await;
         // Without an answer the file may be there. The name is random and was free, so a file
         // there is this one.
-        state.created = match &created {
-            Ok(_) => true,
-            Err(e) => e.unanswered,
-        };
+        let unanswered = created.as_ref().is_err_and(|e| e.unanswered);
+        state.created = created.is_ok() || unanswered;
         if let Some(entry) = state.entry.filter(|_| state.created) {
-            self.journal(move |j| j.made(entry, None)).await;
+            self.journal(move |j| {
+                if unanswered {
+                    j.maybe_made(entry);
+                } else {
+                    j.made(entry, None);
+                }
+            })
+            .await;
         }
         let handle = created.map_err(|e| e.error)?;
         let result = async {

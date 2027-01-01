@@ -31,6 +31,9 @@ const LOCK: &str = "transfers.lock";
 /// Entries kept; the oldest go first.
 pub const MAX_ENTRIES: usize = 500;
 pub const MAX_AGE: Duration = Duration::from_secs(90 * 24 * 60 * 60);
+/// How long a server may take to carry out a create it did not answer. Until then a missing file
+/// can still appear.
+pub const LATE: Duration = Duration::from_secs(24 * 60 * 60);
 /// A larger file is not one of ours.
 pub const MAX_BYTES: u64 = 16 * 1024 * 1024;
 /// Log size past which the finished entries are dropped from it.
@@ -81,9 +84,11 @@ struct Entry {
     path: String,
     /// Seconds since the epoch.
     created: u64,
-    /// The exclusive create succeeded, so the file is ours.
+    /// The exclusive create succeeded, or got no answer: a file there is ours.
     #[serde(skip)]
     made: bool,
+    #[serde(skip)]
+    unanswered: bool,
     #[serde(skip)]
     file: Option<LocalId>,
 }
@@ -91,6 +96,15 @@ struct Entry {
 impl Entry {
     fn expired(&self) -> bool {
         now().saturating_sub(self.created) > MAX_AGE.as_secs()
+    }
+
+    /// Whether a missing file can still come. Not with a clock set back since, which would
+    /// keep the entry for as long.
+    fn may_appear(&self) -> bool {
+        self.unanswered
+            && now()
+                .checked_sub(self.created)
+                .is_some_and(|age| age < LATE.as_secs())
     }
 
     fn same_path(&self, other: &Self) -> bool {
@@ -111,6 +125,9 @@ enum Record {
         id: u64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<LocalId>,
+        /// 0.8 and older ignore it, and drop the entry after one look.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unanswered: bool,
     },
     /// The file was renamed into place or removed, or is not ours.
     Done { id: u64 },
@@ -177,10 +194,15 @@ fn parse(data: &[u8]) -> Vec<Entry> {
             Ok(Record::Begin { id, entry }) => {
                 entries.insert(id, entry);
             }
-            Ok(Record::Made { id, file }) => {
+            Ok(Record::Made {
+                id,
+                file,
+                unanswered,
+            }) => {
                 if let Some(entry) = entries.get_mut(&id) {
                     entry.made = true;
                     entry.file = file;
+                    entry.unanswered = unanswered;
                 }
             }
             Ok(Record::Done { id }) => {
@@ -303,6 +325,7 @@ impl Inner {
                 records.push(Record::Made {
                     id: *id,
                     file: entry.file,
+                    unanswered: entry.unanswered,
                 });
             }
         }
@@ -402,6 +425,7 @@ impl Journal {
             path: path.to_owned(),
             created: now(),
             made: false,
+            unanswered: false,
             file: None,
         };
         let mut inner = self.lock();
@@ -422,13 +446,37 @@ impl Journal {
 
     /// The exclusive create succeeded. `file` is the identity of a local file.
     pub fn made(&self, id: u64, file: Option<LocalId>) {
+        self.record_made(id, file, false);
+    }
+
+    /// The server did not answer the exclusive create of a remote file: it may have made it, or
+    /// make it later.
+    pub fn maybe_made(&self, id: u64) {
+        self.record_made(id, None, true);
+    }
+
+    fn record_made(&self, id: u64, file: Option<LocalId>, unanswered: bool) {
         let mut inner = self.lock();
         let Some(entry) = inner.entries.get_mut(&id) else {
             return;
         };
         entry.made = true;
         entry.file = file;
-        inner.append(&[Record::Made { id, file }]);
+        entry.unanswered = unanswered;
+        inner.append(&[Record::Made {
+            id,
+            file,
+            unanswered,
+        }]);
+    }
+
+    /// Nothing is at the path. The entry goes, unless the file may still appear.
+    pub fn missing(&self, id: u64) {
+        let mut inner = self.lock();
+        if inner.entries.get(&id).is_some_and(|e| !e.may_appear()) {
+            inner.entries.remove(&id);
+            inner.append(&[Record::Done { id }]);
+        }
     }
 
     /// The file was renamed into place or removed, or turned out not to be ours.
@@ -600,6 +648,68 @@ mod tests {
                 .is_some()
         );
         assert!(text(home.path()).contains(".g."));
+    }
+
+    #[test]
+    fn a_create_without_answer_is_looked_for_during_a_day() {
+        let home = tempfile::tempdir().unwrap();
+        let begin = |id: u64, name: &str, age: i64| {
+            format!(
+                r#"{{"op":"begin","id":{id},"server":"srv","path":"{}","created":{}}}"#,
+                part_of(name),
+                now().checked_add_signed(-age).unwrap()
+            )
+        };
+        let day = i64::try_from(LATE.as_secs()).unwrap();
+        // The last one has a field of a later version.
+        let lines = [
+            begin(1, "answered", 0),
+            r#"{"op":"made","id":1}"#.into(),
+            begin(2, "recent", day - 600),
+            r#"{"op":"made","id":2,"unanswered":true}"#.into(),
+            begin(3, "old", day + 600),
+            r#"{"op":"made","id":3,"unanswered":true}"#.into(),
+            begin(4, "ahead", -600),
+            r#"{"op":"made","id":4,"unanswered":true}"#.into(),
+            begin(5, "later", 0),
+            r#"{"op":"made","id":5,"later":true}"#.into(),
+        ];
+        std::fs::write(home.path().join(FILE), lines.join("\n")).unwrap();
+        // Through a second file, which the first journal writes.
+        for _ in 0..2 {
+            let journal = Journal::new(Some(home.path()));
+            assert!(journal.open());
+            assert_eq!(journal.leftovers(Some("srv")).len(), 5);
+        }
+
+        let journal = Journal::new(Some(home.path()));
+        assert!(journal.open());
+        let id = journal.begin(Some("srv"), &part_of("new")).unwrap();
+        journal.maybe_made(id);
+        for _ in 0..2 {
+            for left in journal.leftovers(Some("srv")) {
+                journal.missing(left.id);
+            }
+            let paths: Vec<_> = journal
+                .leftovers(Some("srv"))
+                .into_iter()
+                .map(|l| l.path)
+                .collect();
+            assert_eq!(paths, [part_of("recent"), part_of("new")]);
+        }
+        drop(journal);
+        let journal = Journal::new(Some(home.path()));
+        assert!(journal.open());
+        let left = journal.leftovers(Some("srv"));
+        assert_eq!(left.len(), 2);
+        // Found and removed.
+        left.iter().for_each(|l| journal.done(l.id));
+        journal.settle(true);
+        assert_eq!(text(home.path()), "");
+    }
+
+    fn part_of(name: &str) -> String {
+        format!("/up/.{name}.0123abcd.carapace-part")
     }
 
     #[test]

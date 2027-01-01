@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Transfers: the empty `.carapace-part` file that a stalled server makes after Carapace has looked for it is removed too. For a day, Carapace looks again each time you open the server's files. Before, the file stayed for good. See [the FAQ](docs/faq.md#leftover-carapace-part-files).
+
 ## 0.8.0 (2027-01-01)
 
 ### Changes

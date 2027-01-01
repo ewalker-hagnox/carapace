@@ -45,6 +45,8 @@ pub enum Create {
     Normal,
     /// The file is made, and no answer comes.
     Silent,
+    /// No answer comes, and the file is not made yet: the test makes it.
+    Late,
     /// Another client made the file first; no `lstat` is answered after that.
     Taken,
     /// Another client made the file first, and the server answers "permission denied".
@@ -69,6 +71,8 @@ pub struct Extra {
     /// Every write fails.
     pub fail_writes: bool,
     pub create: Create,
+    /// Creates held by `Create::Late`, by path.
+    pub late: Vec<String>,
     /// No `close` is answered any more.
     pub hold_close: bool,
     /// No `lstat` is answered any more.
@@ -172,6 +176,10 @@ impl MemFs {
         let mut extra = self.3.lock().unwrap();
         extra.create = create;
         extra.hold_lstat = false;
+    }
+    /// The creates `Create::Late` holds.
+    pub fn late(&self) -> Vec<String> {
+        self.3.lock().unwrap().late.clone()
     }
     pub fn hold_close(&self, on: bool) {
         self.3.lock().unwrap().hold_close = on;
@@ -408,6 +416,10 @@ impl russh_sftp::server::Handler for MemSftp {
                 Create::Silent => {
                     self.fs.data(&path, Vec::new());
                     std::future::pending::<()>().await;
+                }
+                Create::Late => {
+                    self.fs.3.lock().unwrap().late.push(path);
+                    return std::future::pending().await;
                 }
                 Create::Taken => {
                     self.fs.data(&path, b"theirs".to_vec());
