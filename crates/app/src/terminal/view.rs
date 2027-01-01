@@ -23,9 +23,9 @@ use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
 use gpui_kit::{
     App, AppContext as _, Bounds, ClipboardItem, Context, Entity, EntityInputHandler, FocusHandle,
-    Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render,
-    ScrollEvent, SharedString, Styled as _, Subscription, Task, UTF16Selection, Window, div, font,
+    Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollEvent,
+    SharedString, Styled as _, Subscription, Task, UTF16Selection, Window, div, font,
     prelude::FluentBuilder as _, px,
 };
 
@@ -79,9 +79,6 @@ pub enum Live {
     Ended,
 }
 
-/// X11 sends the repeats of a held key as plain presses, so there only the release tells.
-const REPORTS_HELD_KEYS: bool = cfg!(not(target_os = "linux"));
-
 /// The scrollback search bar above the grid.
 struct SearchBar {
     input: Entity<InputState>,
@@ -125,11 +122,12 @@ pub struct TerminalView {
     search: Option<SearchBar>,
     /// This tab's font size after zooming; `None` follows the settings.
     font_size: Option<u8>,
-    /// The Enter that sent a saved command may still be down: its repeats are not for the shell.
-    enter_held: bool,
     /// Input handed to the core, for tests.
     #[cfg(test)]
     pub(super) sent: Vec<String>,
+    /// Whether writes succeed, for tests without a shell.
+    #[cfg(test)]
+    writes: Option<bool>,
 }
 
 impl TerminalView {
@@ -168,9 +166,10 @@ impl TerminalView {
             scroll_rest: 0.,
             search: None,
             font_size: None,
-            enter_held: false,
             #[cfg(test)]
             sent: Vec::new(),
+            #[cfg(test)]
+            writes: None,
         }
     }
 
@@ -223,6 +222,7 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         let size = self.emulator.size();
+        self.writes = Some(true);
         self.opened(Ok(id.to_owned()), size, rx, cx);
     }
 
@@ -230,6 +230,11 @@ impl TerminalView {
     pub(crate) fn set_for_test(&mut self, phase: Phase, environment: Option<String>) {
         self.phase = phase;
         self.environment = environment;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn refuse_writes_for_test(&mut self, refuse: bool) {
+        self.writes = Some(!refuse);
     }
 
     /// The input handed to the core since the last call.
@@ -367,7 +372,7 @@ impl TerminalView {
                         continue;
                     };
                     for reply in self.emulator.advance(&bytes) {
-                        self.send(&reply);
+                        let _ = self.send(&reply);
                     }
                 }
                 TerminalEvent::Exit { .. } => {}
@@ -384,31 +389,39 @@ impl TerminalView {
         cx.notify();
     }
 
-    /// Sends input to the shell as is, split to the core's write limit.
-    fn send(&mut self, data: &str) {
+    /// Sends input to the shell as is, split to the core's write limit. A failure is logged here:
+    /// typed input has nothing else to tell, the shell is ending.
+    fn send(&mut self, data: &str) -> Result<(), TerminalError> {
         let Phase::Open(id) = &self.phase else {
-            return;
+            return Ok(());
         };
         #[cfg(test)]
-        self.sent.push(data.to_owned());
-        for chunk in chunks(data, MAX_WRITE_BYTES) {
-            if let Err(e) = self.terminals.write(id, chunk) {
-                log::warn!("terminal input not sent: {}", e.code());
-                break;
-            }
+        if let Some(writes) = self.writes {
+            return if writes {
+                self.sent.push(data.to_owned());
+                Ok(())
+            } else {
+                Err(TerminalError::NotFound)
+            };
         }
+        for chunk in chunks(data, MAX_WRITE_BYTES) {
+            self.terminals
+                .write(id, chunk)
+                .inspect_err(|e| log::warn!("terminal input not sent: {}", e.code()))?;
+        }
+        Ok(())
     }
 
     /// Typed input: shown from the bottom, cursor visible.
-    fn input(&mut self, data: &str, cx: &mut Context<Self>) {
+    fn input(&mut self, data: &str, cx: &mut Context<Self>) -> Result<(), TerminalError> {
         if !matches!(self.phase, Phase::Open(_)) {
-            return;
+            return Ok(());
         }
         self.emulator.scroll_to_bottom();
         self.emulator.clear_selection();
         self.blink_on = true;
-        self.send(data);
         cx.notify();
+        self.send(data)
     }
 
     fn send_resize(&self, id: &str, size: GridSize) {
@@ -458,13 +471,6 @@ impl TerminalView {
             return;
         }
         let keystroke = &event.keystroke;
-        if self.enter_held && keystroke.key == "enter" {
-            if event.is_held || !REPORTS_HELD_KEYS {
-                cx.stop_propagation();
-                return;
-            }
-            self.enter_held = false;
-        }
         let m = &keystroke.modifiers;
         if m.shift && !m.control && !m.alt && !m.platform {
             let page = match keystroke.key.as_str() {
@@ -482,7 +488,7 @@ impl TerminalView {
         let app_cursor = self.emulator.mode().contains(TermMode::APP_CURSOR);
         match key_input(keystroke, app_cursor, cfg!(not(target_os = "macos"))) {
             Some(KeyInput::Send(data)) => {
-                self.input(&data, cx);
+                let _ = self.input(&data, cx);
                 cx.stop_propagation();
             }
             Some(KeyInput::Swallow) => cx.stop_propagation(),
@@ -511,15 +517,19 @@ impl TerminalView {
             );
             return;
         };
-        self.paste_text(&text, cx);
+        let _ = self.paste_text(&text, cx);
     }
 
-    pub(super) fn paste_text(&mut self, text: &str, cx: &mut Context<Self>) {
+    pub(super) fn paste_text(
+        &mut self,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), TerminalError> {
         if text.is_empty() {
-            return;
+            return Ok(());
         }
         let bracketed = self.emulator.mode().contains(TermMode::BRACKETED_PASTE);
-        self.input(&paste_payload(text, bracketed), cx);
+        self.input(&paste_payload(text, bracketed), cx)
     }
 
     pub fn host_id(&self) -> &str {
@@ -543,46 +553,45 @@ impl TerminalView {
 
     /// Puts `text` at the cursor of the shell `session`, as a paste does, and never runs it.
     /// `false` when nothing was sent: another shell, or one that would run each line.
-    pub fn insert_command(&mut self, session: &str, text: &str, cx: &mut Context<Self>) -> bool {
+    pub fn insert_command(
+        &mut self,
+        session: &str,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, CommandError> {
         match self.live() {
             Live::Open {
                 session: id,
                 bracketed,
             } if id == session && (bracketed || !text.contains(['\n', '\r'])) => {
-                self.paste_text(text, cx);
-                true
+                self.paste_text(text, cx)?;
+                Ok(true)
             }
-            _ => false,
+            _ => Ok(false),
         }
     }
 
-    /// Runs `text` in the shell `session`: its paste, then Enter. `false` when nothing was sent.
-    pub fn run_command(&mut self, session: &str, text: &str, cx: &mut Context<Self>) -> bool {
-        match self.live() {
-            Live::Open {
-                session: id,
-                bracketed,
-            } if id == session => {
-                self.input(&run_payload(text, bracketed), cx);
-                true
-            }
-            _ => false,
+    /// Runs `text` in the shell `session`: its paste, then Enter. `false` when nothing was sent:
+    /// another shell, or one that no longer takes a paste as `bracketed` tells.
+    pub fn run_command(
+        &mut self,
+        session: &str,
+        bracketed: bool,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, CommandError> {
+        let asked = Live::Open {
+            session: session.to_owned(),
+            bracketed,
+        };
+        if self.live() != asked {
+            return Ok(false);
         }
+        self.input(&run_payload(text, bracketed), cx)?;
+        Ok(true)
     }
-
     pub fn take_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
-    }
-
-    /// Keeps the Enter that is down now from the shell until it is released.
-    pub fn ignore_held_enter(&mut self) {
-        self.enter_held = true;
-    }
-
-    fn on_key_up(&mut self, event: &KeyUpEvent, _: &mut Window, _: &mut Context<Self>) {
-        if event.keystroke.key == "enter" {
-            self.enter_held = false;
-        }
     }
 
     fn insert_saved(&mut self, _: &InsertCommand, window: &mut Window, cx: &mut Context<Self>) {
@@ -827,7 +836,7 @@ impl TerminalView {
                     (false, true) => "\x1b[A",
                     (false, false) => "\x1b[B",
                 };
-                self.send(&arrow.repeat(count));
+                let _ = self.send(&arrow.repeat(count));
             }
             return;
         }
@@ -862,7 +871,7 @@ impl TerminalView {
             control: m.control,
         };
         if let Some(report) = mouse_report(mode, button, pressed, motion, col, row, mods) {
-            self.send(&report);
+            let _ = self.send(&report);
         }
     }
 
@@ -1153,7 +1162,6 @@ impl Render for TerminalView {
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
-            .on_key_up(cx.listener(Self::on_key_up))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::select_all))
@@ -1221,7 +1229,7 @@ impl EntityInputHandler for TerminalView {
         cx: &mut Context<Self>,
     ) {
         self.marked = None;
-        self.input(text, cx);
+        let _ = self.input(text, cx);
     }
 
     fn replace_and_mark_text_in_range(

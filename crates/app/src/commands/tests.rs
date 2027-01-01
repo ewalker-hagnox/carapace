@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use carapace_core::commands;
 use carapace_core::config::model::AuthMethod;
+use carapace_core::config::validate::MAX_COMMAND_CHARS;
 use carapace_core::config::{
     CommandInput, ConfigStore, EnvironmentKind, HostInput, SavedCommand, Variable, VariableKind,
     VariableScope,
@@ -431,6 +432,11 @@ fn an_empty_value_is_told_before_running(cx: &mut TestAppContext) {
     });
     assert_eq!(warning, "dir is empty.");
     press("enter", cx);
+    assert!(f.sent(cx).is_empty(), "the question opens on Cancel");
+    assert!(shown("command-picker", cx) && !shown("command-run-confirm", cx));
+    press("ctrl-enter", cx);
+    press("tab", cx);
+    press("enter", cx);
     assert_eq!(f.sent(cx), ["rm -rf /*\r"]);
     f.open_picker(cx);
     press("enter", cx);
@@ -560,16 +566,58 @@ fn what_is_not_on_screen_is_not_sent(cx: &mut TestAppContext) {
     assert_eq!(f.sent(cx), ["echo app-dev"]);
 }
 
-/// A terminal reopened meanwhile has another shell, which never gets the confirmed text.
+/// A terminal reopened meanwhile has another shell, which was not asked about.
 #[gpui_kit::test]
-fn another_shell_never_gets_the_confirmed_text(cx: &mut TestAppContext) {
+fn another_shell_is_asked_about_again(cx: &mut TestAppContext) {
     let (f, cx) = open(&[("Redeploy", LINES)], cx);
     f.open_picker(cx);
     press("ctrl-enter", cx);
     f.set(Phase::Open("s2".into()), None, cx);
     press("enter", cx);
+    assert!(f.sent(cx).is_empty() && shown("command-run-confirm", cx));
+    press("enter", cx);
+    assert_eq!(f.sent(cx).len(), 1);
+
+    f.open_picker(cx);
+    press("ctrl-enter", cx);
+    f.set(Phase::Ended(CloseReason::Exited), None, cx);
+    press("enter", cx);
+    assert!(f.sent(cx).is_empty() && !shown("command-run-confirm", cx));
+    assert!(status(cx).contains("not connected"), "{}", status(cx));
+}
+
+/// A program can turn bracketed paste off under the question: each tab would then complete.
+#[gpui_kit::test]
+fn a_shell_that_reads_otherwise_is_asked_about_again(cx: &mut TestAppContext) {
+    let (f, cx) = open(&[("Table", "printf 'a\tb'\nuptime")], cx);
+    f.bracketed(cx);
+    f.open_picker(cx);
+    press("ctrl-enter", cx);
+    assert!(shown("command-run-confirm", cx) && !shown("command-run-warnings", cx));
+    f.output(b"\x1b[?2004l", cx);
+    press("enter", cx);
     assert!(f.sent(cx).is_empty());
-    assert!(shown("command-picker", cx) && !shown("command-run-confirm", cx));
+    assert!(shown("command-run-confirm", cx) && shown("command-run-warnings", cx));
+    press("enter", cx);
+    assert_eq!(f.sent(cx), ["printf 'a\tb'\ruptime\r"]);
+}
+
+#[gpui_kit::test]
+fn a_write_that_fails_keeps_the_picker_open(cx: &mut TestAppContext) {
+    let (f, cx) = open(&[("One", "uptime")], cx);
+    f.open_picker(cx);
+    f.terminal.update(cx, |t, _| t.refuse_writes_for_test(true));
+    for key in ["enter", "ctrl-enter"] {
+        press(key, cx);
+        assert!(shown("command-picker", cx), "{key}");
+    }
+    let notes = cx.update(|window, cx| window.notifications(cx).len());
+    assert!(notes > 0, "the failure is told");
+    f.terminal
+        .update(cx, |t, _| t.refuse_writes_for_test(false));
+    press("enter", cx);
+    assert_eq!(f.sent(cx), ["uptime"]);
+    assert!(!dialogs(cx));
 }
 
 /// The tab on screen can change under the picker: the text goes to the terminal it was opened
@@ -804,6 +852,11 @@ fn a_copy_opens_under_a_free_name_and_delete_asks(cx: &mut TestAppContext) {
     cx.update(|window, cx| super::delete_command(id.clone(), window, cx));
     draw(cx);
     press("enter", cx);
+    assert!(!dialogs(cx));
+    assert_eq!(saved(&f).len(), 3, "the question opens on Cancel");
+    cx.update(|window, cx| super::delete_command(id.clone(), window, cx));
+    draw(cx);
+    click("ok", cx);
     wait(cx, |_| saved(&f).len() == 2);
 }
 
@@ -966,13 +1019,37 @@ fn closing_with_changes_asks(cx: &mut TestAppContext) {
     typed(" -p", cx);
     press("escape", cx);
     assert!(shown("command-text", cx));
-    // Escape keeps editing, then Enter on the question discards.
-    press("escape", cx);
-    assert!(shown("command-text", cx));
-    press("escape", cx);
+    // Escape keeps editing, and so does Enter: the question opens on "Keep editing".
+    for key in ["escape", "enter"] {
+        press(key, cx);
+        assert!(shown("command-text", cx) && !shown("ok", cx), "{key}");
+        press("escape", cx);
+        assert!(shown("ok", cx));
+    }
+    press("tab", cx);
     press("enter", cx);
     wait(cx, |cx| !dialogs(cx));
     assert_eq!(saved(&f)[0].1, "uptime");
+}
+
+#[gpui_kit::test]
+fn a_selection_that_is_too_long_is_told_when_the_editor_opens(cx: &mut TestAppContext) {
+    let (f, cx) = open(&[], cx);
+    let long = "a".repeat(MAX_COMMAND_CHARS + 1);
+    let form =
+        cx.update(|window, cx| editor::open_new(Some(f.project.clone()), None, long, window, cx));
+    draw(cx);
+    let error = |cx: &mut VisualTestContext| {
+        form.read_with(cx, |f, _| f.errors_for_tests()[1].clone())
+            .unwrap_or_default()
+    };
+    assert!(error(cx).contains("longer than 8192"), "{}", error(cx));
+    press("tab", cx);
+    typed("b", cx);
+    assert!(error(cx).contains("longer than 8192"), "{}", error(cx));
+    press("ctrl-a", cx);
+    typed("uptime", cx);
+    assert_eq!(error(cx), "");
 }
 
 #[gpui_kit::test]
@@ -985,10 +1062,31 @@ fn enter_on_cancel_does_not_save(cx: &mut TestAppContext) {
         press("tab", cx);
     }
     press("enter", cx);
-    assert!(shown("command-text", cx), "asks about the unsaved name");
+    assert!(shown("ok", cx), "asks about the unsaved name");
     press("enter", cx);
-    wait(cx, |cx| !dialogs(cx));
+    assert!(shown("command-text", cx) && !shown("ok", cx));
     assert!(saved(&f).is_empty());
+}
+
+/// The repeats of the keys that saved would run the line waiting in the terminal.
+#[gpui_kit::test]
+fn a_held_save_does_not_reach_the_terminal_behind(cx: &mut TestAppContext) {
+    let (f, cx) = open(&[], cx);
+    new_command(&f, "uptime", cx);
+    typed("Log", cx);
+    hold("ctrl-enter", false, cx);
+    hold("ctrl-enter", true, cx);
+    wait(cx, |cx| !dialogs(cx));
+    cx.executor().advance_clock(Duration::from_millis(300));
+    for held in [true, false] {
+        hold("ctrl-enter", held, cx);
+        hold("enter", held, cx);
+    }
+    assert!(f.sent(cx).is_empty());
+    release("enter", cx);
+    press("enter", cx);
+    assert_eq!(f.sent(cx), ["\r"]);
+    assert_eq!(saved(&f).len(), 1);
 }
 
 #[gpui_kit::test]

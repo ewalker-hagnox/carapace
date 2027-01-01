@@ -9,7 +9,6 @@ use carapace_core::external::OpenRequest;
 use futures::channel::oneshot;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::{WindowExt as _, v_flex};
 use gpui_kit::{App, ParentElement as _, SharedString, Styled as _, Window, div};
 
@@ -20,7 +19,7 @@ use crate::editor::FileRef;
 use crate::files::listing::format_size;
 use crate::i18n::{error_text, t, tf};
 use crate::shell::workspace::Workspace;
-use crate::ui::{notice, notify};
+use crate::ui::{DialogButtons, notice, notify};
 
 fn fail(message: SharedString, cx: &mut App) {
     notify(
@@ -125,7 +124,7 @@ fn ask_notice(window: &mut Window, cx: &mut App) -> oneshot::Receiver<Option<boo
                     ),
             )
             .footer(
-                DialogFooter::new()
+                DialogButtons::new()
                     .child(
                         Button::new("edited-notice-cancel")
                             .label(t("common.cancel", "Cancel"))

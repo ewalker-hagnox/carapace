@@ -26,6 +26,7 @@ use crate::manage::location::{self, Picker};
 use crate::manage::{call, name_taken, validate};
 use crate::model::AppModel;
 use crate::terminal::{INSERT_COMMAND_SHORTCUT, mono_font};
+use crate::ui::Answers as _;
 
 /// The fields as typed, compared with the ones the dialog opened with.
 #[derive(Clone, PartialEq, Eq)]
@@ -159,10 +160,11 @@ fn ask_to_discard(closer: Closer, window: &mut Window, cx: &mut App) {
                 "commands.editor.discardText",
                 "Your changes to this command are not saved.",
             ))
-            .show_cancel(true)
-            .cancel_text(t("commands.editor.keep", "Keep editing"))
-            .ok_text(t("commands.editor.discard", "Discard"))
-            .ok_variant(ButtonVariant::Danger)
+            .answers(
+                t("commands.editor.keep", "Keep editing"),
+                t("commands.editor.discard", "Discard"),
+                ButtonVariant::Danger,
+            )
             .button_props(DialogButtonProps::default().on_ok(move |_, _, cx| {
                 let closer = closer.clone();
                 // The closer updates the window, which is being updated now.
@@ -170,6 +172,16 @@ fn ask_to_discard(closer: Closer, window: &mut Window, cx: &mut App) {
                 true
             }))
     });
+}
+
+fn too_long(text: &str) -> Option<SharedString> {
+    (commands::clean(text).chars().count() > MAX_COMMAND_CHARS).then(|| {
+        tf(
+            "commands.editor.textTooLong",
+            "The command is longer than {max} characters",
+            &[("max", &MAX_COMMAND_CHARS.to_string())],
+        )
+    })
 }
 
 impl CommandForm {
@@ -203,7 +215,7 @@ impl CommandForm {
         .detach();
         cx.subscribe(&text, |f, _, event: &InputEvent, cx| {
             if let InputEvent::Change = event {
-                f.text_error = None;
+                f.text_error = too_long(&f.text.read(cx).value());
                 f.recheck(cx);
             }
         })
@@ -239,6 +251,8 @@ impl CommandForm {
             closer: None,
         };
         form.opened_with = form.draft(cx);
+        // A selection of the terminal can be longer than a command.
+        form.text_error = too_long(&form.opened_with.text);
         form.recheck(cx);
         form
     }
@@ -272,17 +286,10 @@ impl CommandForm {
     fn validated(&mut self, draft: &Draft) -> bool {
         let label = t("commands.editor.name", "Name");
         self.name_error = validate::name(&label, &draft.name).err();
-        let length = commands::clean(&draft.text).chars().count();
-        self.text_error = if length == 0 {
+        self.text_error = if commands::clean(&draft.text).is_empty() {
             Some(t("commands.editor.textRequired", "Enter a command"))
-        } else if length > MAX_COMMAND_CHARS {
-            Some(tf(
-                "commands.editor.textTooLong",
-                "The command is longer than {max} characters",
-                &[("max", &MAX_COMMAND_CHARS.to_string())],
-            ))
         } else {
-            None
+            too_long(&draft.text)
         };
         let length = draft.description.trim().chars().count();
         self.description_error = (length > MAX_COMMAND_DESCRIPTION_CHARS).then(|| {

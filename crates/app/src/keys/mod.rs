@@ -47,7 +47,7 @@ use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
 use crate::manage::form_dialog::{self, Closer};
 use crate::manage::notify_error;
-use crate::ui::{EmptyState, notify};
+use crate::ui::{Answers as _, EmptyState, notify};
 
 fn stopped() -> CommandError {
     CommandError::new("unknown", "the operation stopped before it finished")
@@ -330,10 +330,11 @@ pub fn delete(key: &KeyView, window: &mut Window, cx: &mut App) {
                 "The key is removed from the list and any saved passphrase is forgotten.",
             ))
             .child(div().mt_2().child(body))
-            .show_cancel(true)
-            .cancel_text(t("common.cancel", "Cancel"))
-            .ok_text(t("common.delete", "Delete"))
-            .ok_variant(ButtonVariant::Danger)
+            .answers(
+                t("common.cancel", "Cancel"),
+                t("common.delete", "Delete"),
+                ButtonVariant::Danger,
+            )
             .button_props(DialogButtonProps::default().on_ok(move |_, _, cx| {
                 let files = generated && chosen.get();
                 let b = cx.backend();

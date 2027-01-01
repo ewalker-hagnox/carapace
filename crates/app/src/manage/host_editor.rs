@@ -42,6 +42,7 @@ use crate::i18n::{error_text, t, tf};
 use crate::keys::KeyStore;
 use crate::model::{Address, AppModel};
 use crate::shell::workspace::{TabInfo, TabItem, TabStatus, Workspace};
+use crate::ui::Answers as _;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AuthKind {
@@ -546,10 +547,11 @@ impl HostEditor {
                     "Replace the template?",
                 ))
                 .description(content.clone())
-                .show_cancel(true)
-                .cancel_text(t("projectTree.hostDialog.replace.no", "Keep template"))
-                .ok_text(t("projectTree.hostDialog.replace.yes", "Replace"))
-                .ok_variant(ButtonVariant::Primary)
+                .answers(
+                    t("projectTree.hostDialog.replace.no", "Keep template"),
+                    t("projectTree.hostDialog.replace.yes", "Replace"),
+                    ButtonVariant::Primary,
+                )
                 .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
                     apply(window, cx);
                     true

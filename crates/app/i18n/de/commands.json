@@ -46,6 +46,7 @@
     "keep": "Weiter bearbeiten"
   },
   "picker": {
+    "notSent": "Befehl nicht gesendet",
     "title": "Befehle für {host}",
     "search": "Befehle suchen",
     "environment": "Umgebung: {name}",

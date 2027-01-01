@@ -46,6 +46,7 @@
     "keep": "Seguir editando"
   },
   "picker": {
+    "notSent": "Comando no enviado",
     "title": "Comandos para {host}",
     "search": "Buscar comandos",
     "environment": "Entorno: {name}",

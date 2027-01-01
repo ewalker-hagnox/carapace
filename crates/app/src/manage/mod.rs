@@ -27,6 +27,7 @@ use carapace_core::edit;
 use carapace_core::error::CommandError;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{App, Context, SharedString, Window};
@@ -38,7 +39,7 @@ use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
 use crate::model::{AppModel, Scope};
 use crate::shell::workspace::{Route, Workspace};
-use crate::ui::notice;
+use crate::ui::{Answers as _, notice};
 pub use confirm::Counts;
 
 type Res<T> = Result<T, CommandError>;
@@ -486,9 +487,11 @@ pub fn move_node_asking(node_id: String, to: Destination, window: &mut Window, c
         alert
             .title(title.clone())
             .description(content.clone())
-            .show_cancel(true)
-            .cancel_text(t("common.cancel", "Cancel"))
-            .ok_text(t("projectTree.moveDialog.move", "Move"))
+            .answers(
+                t("common.cancel", "Cancel"),
+                t("projectTree.moveDialog.move", "Move"),
+                ButtonVariant::Primary,
+            )
             .button_props(DialogButtonProps::default().on_ok(move |_, _, cx| {
                 let (id, d) = (to.0.clone(), to.1.clone());
                 move_node(id, d.project_id, d.parent_id, cx);

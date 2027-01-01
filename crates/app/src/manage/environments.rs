@@ -24,6 +24,7 @@ use super::{apply, call, notify_error, validate};
 use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
 use crate::model::AppModel;
+use crate::ui::Answers as _;
 
 pub const KINDS: [EnvironmentKind; 4] = [
     EnvironmentKind::Production,
@@ -351,10 +352,11 @@ pub fn delete_environment(
         alert
             .title(t("environments.delete.label", "Delete environment?"))
             .description(content.clone())
-            .show_cancel(true)
-            .cancel_text(t("common.cancel", "Cancel"))
-            .ok_text(t("common.delete", "Delete"))
-            .ok_variant(ButtonVariant::Danger)
+            .answers(
+                t("common.cancel", "Cancel"),
+                t("common.delete", "Delete"),
+                ButtonVariant::Danger,
+            )
             .button_props(DialogButtonProps::default().on_ok(move |_, _, cx| {
                 let backend = cx.backend();
                 let (store, secrets, ssh, edits) = (

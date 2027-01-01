@@ -46,6 +46,7 @@
     "keep": "Continuer à modifier"
   },
   "picker": {
+    "notSent": "Commande non envoyée",
     "title": "Commandes pour {host}",
     "search": "Rechercher des commandes",
     "environment": "Environnement : {name}",

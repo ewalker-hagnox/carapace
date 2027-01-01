@@ -46,6 +46,7 @@
     "keep": "继续编辑"
   },
   "picker": {
+    "notSent": "命令未发送",
     "title": "{host} 的命令",
     "search": "搜索命令",
     "environment": "环境：{name}",

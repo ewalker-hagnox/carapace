@@ -14,12 +14,13 @@ use carapace_core::error::CommandError;
 use carapace_core::ssh::{ConnectionInfo, connection_id};
 use carapace_core::tunnel::{self, State, Status};
 use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, SharedString, Task, Window};
 
 use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
 use crate::model::AppModel;
-use crate::ui::notice;
+use crate::ui::{Answers as _, notice};
 pub use form::{open_add, open_duplicate, open_edit};
 use state::{Pending, Row};
 pub use tab::open;
@@ -492,10 +493,11 @@ pub fn delete(host_id: String, tunnel_id: String, window: &mut Window, cx: &mut 
         let (host_id, tunnel_id) = (host_id.clone(), tunnel_id.clone());
         let alert = alert
             .title(title.clone())
-            .show_cancel(true)
-            .cancel_text(t("common.cancel", "Cancel"))
-            .ok_text(t("common.delete", "Delete"))
-            .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
+            .answers(
+                t("common.cancel", "Cancel"),
+                t("common.delete", "Delete"),
+                ButtonVariant::Danger,
+            )
             .button_props(
                 gpui_kit::component::dialog::DialogButtonProps::default().on_ok(move |_, _, cx| {
                     remove(host_id.clone(), tunnel_id.clone(), cx);

@@ -21,13 +21,14 @@ use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
-use gpui_kit::{App, Entity, KeyBinding, Keystroke, NoAction, SharedString, Window, actions};
+use gpui_kit::{App, Entity, KeyBinding, Keystroke, SharedString, Window, actions};
 
 use crate::backend::BackendExt as _;
 use crate::i18n::{t, tf};
 use crate::manage::{call, notify_error};
 use crate::model::AppModel;
 use crate::terminal::{INSERT_COMMAND_SHORTCUT, TerminalView};
+use crate::ui::Answers as _;
 
 actions!(
     commands,
@@ -44,8 +45,6 @@ actions!(
 );
 
 const PICKER_CONTEXT: &str = "CommandPicker";
-/// Around buttons: Enter presses the focused one, not the default of the dialog.
-pub(crate) const BUTTONS_CONTEXT: &str = "CommandButtons";
 const FORM_CONTEXT: &str = "CommandForm";
 
 const RUN_SHORTCUT: &str = if cfg!(target_os = "macos") {
@@ -57,13 +56,11 @@ const RUN_SHORTCUT: &str = if cfg!(target_os = "macos") {
 pub fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new(RUN_SHORTCUT, RunCommand, Some(PICKER_CONTEXT)),
-        KeyBinding::new("enter", NoAction, Some(BUTTONS_CONTEXT)),
         KeyBinding::new(RUN_SHORTCUT, SaveCommand, Some(FORM_CONTEXT)),
         // In a textarea Tab indents, which would trap the keyboard in the form.
         KeyBinding::new("tab", NextField, Some("CommandForm > Input")),
         KeyBinding::new("shift-tab", PreviousField, Some("CommandForm > Input")),
     ]);
-    picker::init(cx);
 }
 
 /// A shortcut as the platform writes it.
@@ -206,10 +203,11 @@ fn delete_command(command_id: String, window: &mut Window, cx: &mut App) {
         alert
             .title(t("commands.delete.title", "Delete command?"))
             .description(body.clone())
-            .show_cancel(true)
-            .cancel_text(t("common.cancel", "Cancel"))
-            .ok_text(t("common.delete", "Delete"))
-            .ok_variant(ButtonVariant::Danger)
+            .answers(
+                t("common.cancel", "Cancel"),
+                t("common.delete", "Delete"),
+                ButtonVariant::Danger,
+            )
             .button_props(DialogButtonProps::default().on_ok(move |_, _, cx| {
                 let (store, id) = (cx.backend().store.clone(), id.to_string());
                 crate::manage::apply(

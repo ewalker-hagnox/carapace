@@ -4,8 +4,7 @@
 //! What is sent is the text shown. The state of the highlighted command is worked out again
 //! when a key is pressed, and nothing is sent when it is not the one on screen any more.
 //!
-//! A held Enter repeats: the first press acts, the others go nowhere until the key is released
-//! (see [`EnterKey`]), in the picker, in the confirmation and in the terminal behind.
+//! A held Enter repeats: only the first press acts.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -15,7 +14,7 @@ use carapace_core::config::{Node, VariableScope};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
-use gpui_kit::component::dialog::{DialogButtonProps, DialogFooter, DialogId};
+use gpui_kit::component::dialog::{DialogButtonProps, DialogId};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::tag::Tag;
@@ -24,24 +23,28 @@ use gpui_kit::component::{
     h_flex, v_flex,
 };
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, Font, Global, IndentAdjustment,
-    InteractiveElement as _, IntoElement, KeyUpEvent, Keystroke, LineFragment, ParentElement as _,
-    Pixels, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    AnyElement, App, AppContext as _, Context, Entity, Font, IndentAdjustment,
+    InteractiveElement as _, IntoElement, Keystroke, LineFragment, ParentElement as _, Pixels,
+    Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
     TestSupportExt as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px, rems,
 };
 
-use super::{BUTTONS_CONTEXT, PICKER_CONTEXT, RUN_SHORTCUT, RunCommand, first_line, keys};
+use super::{PICKER_CONTEXT, RUN_SHORTCUT, RunCommand, first_line, keys};
 use crate::connect::name_list;
 use crate::i18n::{t, tf};
+use crate::manage::notify_error;
 use crate::model::AppModel;
 use crate::shell::workspace::Workspace;
 use crate::terminal::{Live, TerminalView, mono_font};
 use crate::theme::status_text;
-use crate::ui::EmptyState;
+use crate::ui::{DialogButtons, EmptyState, dialog_buttons, held_enter};
 
 const WIDTH: f32 = 640.;
 /// Under this window height the list is shorter, and under this width the buttons show no keys.
 const SMALL_WINDOW: f32 = 600.;
+/// Under this width the dialog shrinks or the longest translations take a third line of status.
+const NARROW_WINDOW: f32 = 760.;
+const STATUS_LINE: f32 = 1.25;
 /// A longer line is shown whole and confirmed before it runs.
 const MAX_LINE_CHARS: usize = 300;
 const PREVIEW_LINES: usize = 3;
@@ -51,65 +54,6 @@ const PREVIEW_CHARS: usize = 1000;
 const PREVIEW_FONT: f32 = 0.75;
 const PREVIEW_LINE: f32 = 1.125;
 const CONFIRM_ROWS: usize = 12;
-
-/// Whether the last key pressed was Enter: a menu item chosen with it opens the picker while
-/// the key is still down.
-struct LastKeyWasEnter(bool);
-
-impl Global for LastKeyWasEnter {}
-
-pub(super) fn init(cx: &mut App) {
-    cx.set_global(LastKeyWasEnter(false));
-    cx.intercept_keystrokes(|event, _, cx| {
-        let enter = is_enter(&event.keystroke);
-        if cx.global::<LastKeyWasEnter>().0 != enter {
-            cx.set_global(LastKeyWasEnter(enter));
-        }
-    })
-    .detach();
-}
-
-/// Whatever the modifiers: one of them can be released before Enter.
-fn is_enter(keystroke: &Keystroke) -> bool {
-    let Keystroke { key: name, .. } = keystroke;
-    name == "enter"
-}
-
-/// Whether Enter is down. Not every platform marks the repeats of a held key, so the picker
-/// counts on its release.
-#[derive(Clone, Default)]
-struct EnterKey(Rc<Cell<bool>>);
-
-impl EnterKey {
-    fn is_down(&self) -> bool {
-        self.0.get()
-    }
-
-    /// Lets one Enter through the picker's contexts, and no other until the key is released.
-    fn watch(&self, window: &Window, cx: &mut App) -> Subscription {
-        let (down, handle) = (self.0.clone(), window.window_handle());
-        cx.intercept_keystrokes(move |event, window, cx| {
-            let ours = window.window_handle() == handle
-                && is_enter(&event.keystroke)
-                && event
-                    .context_stack
-                    .iter()
-                    .any(|c| c.contains(PICKER_CONTEXT) || c.contains(BUTTONS_CONTEXT));
-            if ours && down.replace(true) {
-                cx.stop_propagation();
-            }
-        })
-    }
-
-    fn released(&self) -> impl Fn(&KeyUpEvent, &mut Window, &mut App) + 'static {
-        let down = self.0.clone();
-        move |event, _, _| {
-            if is_enter(&event.keystroke) {
-                down.set(false);
-            }
-        }
-    }
-}
 
 /// What the highlighted command can do. `PartialEq` tells whether the screen is up to date.
 #[derive(Clone, PartialEq)]
@@ -176,7 +120,6 @@ pub(super) struct Picker {
     /// What the last frame showed.
     shown: Rc<RefCell<Option<Shown>>>,
     preview_width: Rc<Cell<Pixels>>,
-    enter: EnterKey,
     dialog: Option<DialogId>,
     _watch: Vec<Subscription>,
 }
@@ -212,13 +155,8 @@ pub(super) fn open(terminal: &Entity<TerminalView>, window: &mut Window, cx: &mu
 
 impl Picker {
     fn new(terminal: &Entity<TerminalView>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let enter = EnterKey::default();
-        enter
-            .0
-            .set(window.last_input_was_keyboard() && cx.global::<LastKeyWasEnter>().0);
         let model = AppModel::global(cx);
         let watch = vec![
-            enter.watch(window, cx),
             cx.observe_in(&model, window, |p: &mut Self, _, window, cx| {
                 p.reload(window, cx)
             }),
@@ -233,7 +171,6 @@ impl Picker {
             list: cx.new(|cx| CommandState::new(window, cx)),
             shown: Rc::default(),
             preview_width: Rc::new(Cell::new(px(WIDTH))),
-            enter,
             dialog: None,
             _watch: watch,
         }
@@ -390,6 +327,9 @@ impl Picker {
     }
 
     fn insert(&mut self, command_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if held_enter::repeats(window, cx) {
+            return;
+        }
         let Some(shown) = self.current(command_id, window, cx) else {
             return;
         };
@@ -399,6 +339,9 @@ impl Picker {
     }
 
     fn run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if held_enter::repeats(window, cx) {
+            return;
+        }
         let Some(shown) = self
             .highlighted(cx)
             .and_then(|id| self.current(&id, window, cx))
@@ -414,34 +357,43 @@ impl Picker {
         }
     }
 
-    /// Sends what was shown to the shell it was shown for, then goes back to the terminal.
-    /// `false`, with the picker still open, when that shell is gone.
-    fn send(&self, shown: &Shown, run: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let State::Ready { session, .. } = &shown.state else {
-            return false;
+    /// Sends what was shown to the shell it was shown for, then goes back to the terminal. The
+    /// picker stays open when nothing was sent: that shell is gone, or takes the text in another
+    /// way than the one shown, or the write failed.
+    fn send(&self, shown: &Shown, run: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let State::Ready {
+            session, bracketed, ..
+        } = &shown.state
+        else {
+            return;
         };
-        let held = self.enter.is_down();
-        let sent = self
-            .terminal
-            .update(cx, |terminal, cx| {
-                let sent = if run {
-                    terminal.run_command(session, &shown.text, cx)
-                } else {
-                    terminal.insert_command(session, &shown.text, cx)
-                };
-                if sent && held {
-                    terminal.ignore_held_enter();
+        let sent = self.terminal.update(cx, |terminal, cx| {
+            if run {
+                terminal.run_command(session, *bracketed, &shown.text, cx)
+            } else {
+                terminal.insert_command(session, &shown.text, cx)
+            }
+        });
+        match sent {
+            Ok(Ok(true)) => {
+                self.close(window, cx);
+                self.focus_terminal(window, cx);
+            }
+            Ok(Err(e)) => {
+                notify_error(t("commands.picker.notSent", "Command not sent"), &e, cx);
+                cx.notify();
+            }
+            Ok(Ok(false)) | Err(_) => {
+                cx.notify();
+                // The warnings of the question no longer hold: ask with the ones that do.
+                if let Some(fresh) = self.evaluate(&shown.command_id, window, cx)
+                    && run
+                    && matches!(fresh.state, State::Ready { asks: true, .. })
+                {
+                    self.confirm_run(fresh, window, cx);
                 }
-                sent
-            })
-            .unwrap_or(false);
-        if !sent {
-            cx.notify();
-            return false;
+            }
         }
-        self.close(window, cx);
-        self.focus_terminal(window, cx);
-        true
     }
 
     fn close(&self, window: &mut Window, cx: &mut App) {
@@ -546,16 +498,18 @@ impl Picker {
                 .auto_grow(1, CONFIRM_ROWS)
                 .default_value(shown.text.clone())
         });
-        let run_focus = cx.focus_handle();
+        let (cancel_focus, run_focus) = (cx.focus_handle(), cx.focus_handle());
+        // `rm -rf {{dir}}/*` without its value is another command.
+        let cautious = !empty.is_empty();
         let picker = cx.entity().downgrade();
-        let released = self.enter.clone();
         let shown = Rc::new(shown);
         let first = Cell::new(true);
         let id = Rc::new(Cell::new(None::<DialogId>));
         let dialog_id = id.clone();
         let opened = window.open_dialog(cx, move |dialog, window, cx| {
             if first.replace(false) {
-                run_focus.focus(window, cx);
+                let first = if cautious { &cancel_focus } else { &run_focus };
+                first.focus(window, cx);
             }
             let run = {
                 let (picker, shown, id) = (picker.clone(), shown.clone(), dialog_id.clone());
@@ -612,23 +566,19 @@ impl Picker {
                         }),
                 )
                 .footer(
-                    div()
-                        .key_context(BUTTONS_CONTEXT)
-                        .capture_key_up(released.released())
+                    DialogButtons::new()
                         .child(
-                            DialogFooter::new()
-                                .child(
-                                    Button::new("command-run-cancel")
-                                        .label(t("common.cancel", "Cancel"))
-                                        .on_click(cancel),
-                                )
-                                .child(
-                                    Button::new("command-run-confirm")
-                                        .primary()
-                                        .track_focus(&run_focus)
-                                        .label(t("commands.run.submit", "Run"))
-                                        .on_click(run),
-                                ),
+                            Button::new("command-run-cancel")
+                                .track_focus(&cancel_focus)
+                                .label(t("common.cancel", "Cancel"))
+                                .on_click(cancel),
+                        )
+                        .child(
+                            Button::new("command-run-confirm")
+                                .primary()
+                                .track_focus(&run_focus)
+                                .label(t("commands.run.submit", "Run"))
+                                .on_click(run),
                         ),
                 )
         });
@@ -743,9 +693,7 @@ impl Picker {
                 .accessibility_label(label.clone())
                 .tooltip(format!("{label} ({})", keys(shortcut)))
                 .label(label)
-                .when_some(hint, |b, stroke| {
-                    b.child(Kbd::new(stroke).appearance(false))
-                })
+                .when_some(hint, |b, stroke| b.child(Kbd::new(stroke)))
         };
         let new = Button::new("command-new")
             .small()
@@ -753,7 +701,7 @@ impl Picker {
             .label(t("commands.new", "New command"))
             .on_click(action(|p, window, cx| p.new_command(window, cx)));
         let footer = v_flex()
-            .key_context(BUTTONS_CONTEXT)
+            .key_context(dialog_buttons::CONTEXT)
             .gap_2()
             .pt_3()
             .border_t_1()
@@ -767,7 +715,7 @@ impl Picker {
         };
         footer
             .child(self.preview(&shown.text, this, cx))
-            .child(self.status_line(&shown, cx))
+            .child(self.status_line(&shown, window, cx))
             .child(
                 h_flex()
                     .flex_wrap()
@@ -862,7 +810,7 @@ impl Picker {
             )
     }
 
-    fn status_line(&self, shown: &Shown, cx: &App) -> impl IntoElement {
+    fn status_line(&self, shown: &Shown, window: &Window, cx: &App) -> impl IntoElement {
         let theme = cx.theme();
         let text = self.status(&shown.state, cx);
         let calm = match &shown.state {
@@ -880,8 +828,7 @@ impl Picker {
             .test_support()
             .role(Role::Status)
             .aria_label(text.clone())
-            // Two lines at least, so the buttons stay in place for most commands.
-            .min_h(rems(2.5))
+            .min_h(rems(STATUS_LINE * status_lines(window)))
             .text_sm()
             .text_color(color)
             .child(text)
@@ -1012,14 +959,21 @@ fn item(row: &Row) -> CommandItem {
         })
 }
 
+/// The room kept for the status, so the buttons stay in place from a command to the next.
+fn status_lines(window: &Window) -> f32 {
+    if window.viewport_size().width < px(NARROW_WINDOW) {
+        3.
+    } else {
+        2.
+    }
+}
+
 impl Render for Picker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let released = self.enter.released();
         let body = v_flex()
             .id("command-picker")
             .test_support()
             .key_context(PICKER_CONTEXT)
-            .capture_key_up(released)
             .on_action(cx.listener(|p, _: &RunCommand, window, cx| p.run(window, cx)))
             .gap_2();
         if self.groups.is_empty() {
@@ -1027,7 +981,7 @@ impl Render for Picker {
             return body.child(self.empty_state(cx));
         }
         let height = if window.viewport_size().height < px(SMALL_WINDOW) {
-            rems(11.)
+            rems(11. - STATUS_LINE * (status_lines(window) - 2.))
         } else {
             rems(18.75)
         };
