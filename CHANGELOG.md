@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- Transfers: the distance to the server slows a single upload or download far less. A job sends more requests at once while that makes it faster, and fewer when they start to wait. Measured with one file on a fast link: at 20 ms of latency, from 6 to 90 MB/s down and from 9 to 85 MB/s up; at 100 ms, from 1 to 19 MB/s down and from 2 to 20 MB/s up. See [Transfers](docs/file-transfer.md#transfers).
+- Folders open faster during a transfer: in 0.7 s instead of 1.1 s during a download at 10 Mbit/s with 50 ms of latency.
+- Connections send small requests without waiting for the server to confirm the previous one (`TCP_NODELAY`, as `ssh` does).
+
+### Fixes
+
+- Transfers: three jobs at once on a very slow link (256 kbit/s) could fail because an answer took over 30 seconds. Each job now starts with a single request.
+
 ## 0.8.0 (2027-01-01)
 
 ### Changes
