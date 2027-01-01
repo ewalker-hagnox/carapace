@@ -1,4 +1,4 @@
-//! File I/O on the shared channel for the transfer queue. Names and paths are built by the
+//! File I/O on one channel, for the transfer queue and external edits. Names and paths are built by the
 //! caller from checked components; nothing here follows a symlink unless stated.
 
 use russh_sftp::protocol::{OpenFlags, Packet};

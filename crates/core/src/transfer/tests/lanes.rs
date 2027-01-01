@@ -47,10 +47,8 @@ impl World {
 async fn a_listing_does_not_wait_for_a_transfer() {
     let mut w = world(170).await;
     let sources = w.files(3, 1024 * 1024);
-    let ids = {
-        w.server.fs().set_delay(20);
-        w.start(&sources).await
-    };
+    w.server.fs().set_delay(20);
+    let ids = w.start(&sources).await;
     w.server.fs().set_delay(3000);
     tokio::time::sleep(Duration::from_millis(100)).await;
     let ssh = &w.conns.ssh.manager;
