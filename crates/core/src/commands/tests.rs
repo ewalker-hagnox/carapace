@@ -1,4 +1,4 @@
-use super::template::Segment::{Literal, Reference};
+use super::template::Segment::{Escaped, Literal, Reference};
 use super::*;
 use crate::config::model::{AuthMethod, Environment, EnvironmentKind, Host, Node, Project};
 use crate::config::validate::{MAX_COMMAND_CHARS, MAX_COMMAND_DESCRIPTION_CHARS};
@@ -95,9 +95,17 @@ fn only_a_valid_name_between_double_braces_is_a_reference() {
         ("{{{x}}}", vec![Literal("{"), Reference("x"), Literal("}")]),
         ("{{a{{b}}", vec![Literal("{{a"), Reference("b")]),
         ("${{x}}", vec![Literal("$"), Reference("x")]),
-        (r"\{{end}}", vec![Literal("{{end}}")]),
-        (r"{{x}}\{{else}}", vec![Reference("x"), Literal("{{else}}")]),
-        (r"\\{{x}}", vec![Literal(r"\"), Literal("{{x}}")]),
+        (r"\{{end}}", vec![Escaped("end", "{{end}}")]),
+        (
+            r"{{x}}\{{else}}",
+            vec![Reference("x"), Escaped("else", "{{else}}")],
+        ),
+        (r"\\{{x}}", vec![Literal(r"\"), Reference("x")]),
+        (r"\\\{{x}}", vec![Literal(r"\"), Escaped("x", "{{x}}")]),
+        (
+            r"a\\b\\\\{{x}}\\c",
+            vec![Literal(r"a\\b\\"), Reference("x"), Literal(r"\\c")],
+        ),
         (&fits, vec![Reference(&longest)]),
         (&too_long, vec![Literal(&too_long)]),
     ] {
@@ -117,6 +125,7 @@ fn only_a_valid_name_between_double_braces_is_a_reference() {
         "${1:-x}",
         "$$",
         r"\{{ x }}",
+        r"\\{{ x }}",
         r"a\b",
     ] {
         assert_eq!(segments(literal), vec![Literal(literal)], "{literal}");
@@ -215,6 +224,46 @@ fn the_shell_syntax_is_noted_for_known_variables_only() {
     assert_eq!(found.dollar, names(&["service", "mixed"]));
     assert_eq!(found.undefined, names(&["nope"]));
     assert!(found.secret.is_empty());
+}
+
+#[test]
+fn an_escaped_variable_is_noted_when_it_exists() {
+    let config = config();
+    let text = r"C:\{{service}}\{{service}} \{{end}} \\{{place}} \{{mixed}} \{{token}}";
+    let found = check(&config, Some("shop"), text);
+    assert_eq!(found.escaped, names(&["service", "mixed", "token"]));
+    assert!(found.secret.is_empty() && found.undefined.is_empty());
+    assert_eq!(
+        check(&config, None, text).escaped,
+        names(&["service", "token"])
+    );
+    assert_eq!(
+        text_of(
+            &config,
+            "nas",
+            None,
+            r"C:\\{{place}}\x \\\{{place}} \{{end}}"
+        ),
+        r"C:\here\x \{{place}} {{end}}"
+    );
+}
+
+#[test]
+fn variables_without_a_value_are_listed() {
+    let mut config = config();
+    config.variables.extend([
+        plain("blank", " \t\n"),
+        plain("hidden", "\u{200b}\u{202e}"),
+        Variable {
+            value: None,
+            ..plain("none", "")
+        },
+    ]);
+    let run = |text| resolve(&config, "nas", None, text).unwrap();
+    let out = run("rm -rf {{none}}/{{empty}}/{{place}}/{{blank}}{{hidden}}{{empty}}*");
+    assert_eq!(out.empty, names(&["none", "empty", "blank", "hidden"]));
+    assert!(run(r"{{place}} \{{empty}}").empty.is_empty());
+    assert!(run("df -h").empty.is_empty());
 }
 
 #[test]

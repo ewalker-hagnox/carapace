@@ -18,7 +18,7 @@
   "fileNotReadable": "Carapace 无法读取此文件。",
   "fileTooLarge": "Carapace 数据文件最大为 {max} MiB。",
   "fileTooManyKeys": "该文件包含 {count} 个 SSH 密钥（最多 {max} 个）。",
-  "fileTooManyNodes": "该文件包含 {count} 个主机和集合（最多 {max} 个）。",
+  "fileTooManyNodes": "该文件包含 {count} 个主机、请求、命令和集合（最多 {max} 个）。",
   "fileTooManyProjects": "该文件包含 {count} 个项目（最多 {max} 个）。",
   "fileTooManyVariables": "该文件的某个范围包含超过 {max} 个变量。",
   "folderMissing": "此文件夹不存在。",
@@ -30,7 +30,7 @@
   "importBlocked": "无法以“{strategy, select, merge {合并} replace {替换} other {保留两者}}”方式执行此导入：{reasons}。",
   "inFile": "文件“{file}”：{error}",
   "inFileTwice": "{who} 在文件中出现了两次。",
-  "inconsistentNodes": "主机和集合不一致：{error}。",
+  "inconsistentNodes": "主机、请求、命令和集合不一致：{error}。",
   "insideHome": "请选择 Carapace 数据文件夹之外的文件夹。",
   "insideItself": "{who} 包含在其自身之中。",
   "invalidFile": "{errors}",
@@ -75,7 +75,7 @@
   "wouldBeTooDeep": "某个集合的嵌套将超过 {max} 层",
   "wouldHaveTooManyGlobals": "将有 {count} 个全局变量（最多 {max} 个）",
   "wouldHaveTooManyKeys": "将有 {count} 个 SSH 密钥（最多 {max} 个）",
-  "wouldHaveTooManyNodes": "将有 {count} 个主机和集合（最多 {max} 个）",
+  "wouldHaveTooManyNodes": "将有 {count} 个主机、请求、命令和集合（最多 {max} 个）",
   "wouldHaveTooManyProjects": "将有 {count} 个项目（最多 {max} 个）",
   "writeFailed": "无法写入该文件。"
 }

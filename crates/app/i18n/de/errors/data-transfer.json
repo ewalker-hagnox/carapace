@@ -18,7 +18,7 @@
   "fileNotReadable": "Carapace kann diese Datei nicht lesen.",
   "fileTooLarge": "Carapace-Datendateien sind höchstens {max} MiB groß.",
   "fileTooManyKeys": "Die Datei enthält {count} SSH-Schlüssel (max. {max}).",
-  "fileTooManyNodes": "Die Datei enthält {count} Hosts und Sammlungen (max. {max}).",
+  "fileTooManyNodes": "Die Datei enthält {count} Hosts, Anfragen, Befehle und Sammlungen (max. {max}).",
   "fileTooManyProjects": "Die Datei enthält {count} Projekte (max. {max}).",
   "fileTooManyVariables": "Ein Bereich der Datei enthält mehr als {max} Variablen.",
   "folderMissing": "Dieser Ordner existiert nicht.",
@@ -30,7 +30,7 @@
   "importBlocked": "Dieser Import ist mit „{strategy, select, merge {Zusammenführen} replace {Ersetzen} other {Beide behalten}}“ nicht möglich: {reasons}.",
   "inFile": "Datei „{file}“: {error}",
   "inFileTwice": "{who} ist zweimal in der Datei.",
-  "inconsistentNodes": "Die Hosts und Sammlungen sind nicht konsistent: {error}.",
+  "inconsistentNodes": "Die Hosts, Anfragen, Befehle und Sammlungen sind nicht konsistent: {error}.",
   "insideHome": "Wählen Sie einen Ordner außerhalb des Carapace-Datenordners.",
   "insideItself": "{who} liegt in sich selbst.",
   "invalidFile": "{errors}",
@@ -75,7 +75,7 @@
   "wouldBeTooDeep": "eine Sammlung wäre tiefer als {max} Ebenen verschachtelt",
   "wouldHaveTooManyGlobals": "es gäbe {count} globale Variablen (max. {max})",
   "wouldHaveTooManyKeys": "es gäbe {count} SSH-Schlüssel (max. {max})",
-  "wouldHaveTooManyNodes": "es gäbe {count} Hosts und Sammlungen (max. {max})",
+  "wouldHaveTooManyNodes": "es gäbe {count} Hosts, Anfragen, Befehle und Sammlungen (max. {max})",
   "wouldHaveTooManyProjects": "es gäbe {count} Projekte (max. {max})",
   "writeFailed": "Die Datei konnte nicht geschrieben werden."
 }

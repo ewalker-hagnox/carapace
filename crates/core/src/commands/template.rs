@@ -39,6 +39,11 @@ pub fn clean(text: &str) -> String {
     out
 }
 
+/// Whether a value leaves nothing to see in a command.
+pub(super) fn is_blank(value: &str) -> bool {
+    value.chars().all(|c| c.is_whitespace() || is_hidden(c))
+}
+
 /// One line of cleaned text, trimmed: a name or a description.
 pub(crate) fn clean_line(text: &str) -> String {
     clean(text).replace(['\n', '\t'], " ").trim().to_owned()
@@ -48,6 +53,8 @@ pub(crate) fn clean_line(text: &str) -> String {
 pub(super) enum Segment<'a> {
     Literal(&'a str),
     Reference(&'a str),
+    /// The name in an escaped `{{name}}`, and that text.
+    Escaped(&'a str, &'a str),
 }
 
 /// The valid name `text` starts with, when `close` follows it.
@@ -61,8 +68,10 @@ pub(super) fn leading_name<'a>(text: &'a str, close: &str) -> Option<&'a str> {
     (is_valid_name(name) && text[end..].starts_with(close)).then_some(name)
 }
 
-/// `{{name}}` is a reference and `\{{name}}` the text `{{name}}`. Anything else is literal, so
-/// there is no malformed case. Names are read up to their length limit, which keeps this linear.
+/// `{{name}}` is a reference and `\{{name}}` the text `{{name}}`. In the backslashes right
+/// before one, each pair stands for one backslash and a single one left escapes. Anything else
+/// is literal, backslashes included, so there is no malformed case. Names are read up to their
+/// length limit, which keeps this linear.
 pub(super) fn segments(text: &str) -> Vec<Segment<'_>> {
     let mut out = Vec::new();
     let mut literal = 0;
@@ -74,13 +83,17 @@ pub(super) fn segments(text: &str) -> Vec<Segment<'_>> {
             continue;
         };
         let end = open + 2 + name.len() + 2;
-        let escaped = open > literal && text.as_bytes()[open - 1] == b'\\';
-        let before = &text[literal..if escaped { open - 1 } else { open }];
+        let run = text.as_bytes()[literal..open]
+            .iter()
+            .rev()
+            .take_while(|b| **b == b'\\')
+            .count();
+        let before = &text[literal..open - run.div_ceil(2)];
         if !before.is_empty() {
             out.push(Segment::Literal(before));
         }
-        out.push(if escaped {
-            Segment::Literal(&text[open..end])
+        out.push(if run % 2 == 1 {
+            Segment::Escaped(name, &text[open..end])
         } else {
             Segment::Reference(name)
         });

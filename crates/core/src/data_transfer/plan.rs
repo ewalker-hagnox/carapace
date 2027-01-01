@@ -2115,7 +2115,7 @@ impl<'a> Builder<'a> {
         if r.nodes.len() > MAX_NODES {
             out.push(crate::text!(
                 "errors.dataTransfer.wouldHaveTooManyNodes",
-                "there would be {count} hosts and collections (max {max})",
+                "there would be {count} hosts, requests, commands and collections (max {max})",
                 count = r.nodes.len(),
                 max = MAX_NODES
             ));

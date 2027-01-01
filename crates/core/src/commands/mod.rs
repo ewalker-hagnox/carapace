@@ -13,7 +13,7 @@ use crate::error::CommandError;
 use crate::resolve::required;
 use crate::vars::Layers;
 
-use template::{Segment, leading_name, segments};
+use template::{Segment, is_blank, leading_name, segments};
 
 pub(crate) use template::clean_line;
 pub use template::{clean, references};
@@ -91,6 +91,9 @@ pub struct Check {
     pub undefined: Vec<String>,
     /// `${x}` where x is a variable of the app: the shell gets it as it is.
     pub dollar: Vec<String>,
+    /// `\{{x}}` where x is a variable of the app: kept as text. Meant in a template, a mistake
+    /// in a Windows path such as `C:\{{x}}`.
+    pub escaped: Vec<String>,
 }
 
 /// Every variable seen from a place, with whether one of its definitions is secret: the global
@@ -115,21 +118,28 @@ fn seen_from<'a>(config: &'a ConfigFile, project_id: Option<&str>) -> HashMap<&'
 /// The checks of a command of `project_id` (Home: `None`), on its cleaned text.
 pub fn check(config: &ConfigFile, project_id: Option<&str>, text: &str) -> Check {
     let text = clean(text);
-    let names = references(&text);
+    let segments = segments(&text);
     let mut dollars = text
         .match_indices("${")
         .filter_map(|(i, open)| leading_name(&text[i + open.len()..], "}"))
         .peekable();
     let mut out = Check::default();
-    if names.is_empty() && dollars.peek().is_none() {
+    if dollars.peek().is_none() && segments.iter().all(|s| matches!(s, Segment::Literal(_))) {
         return out;
     }
     let seen = seen_from(config, project_id);
-    for name in names {
-        match seen.get(name) {
-            Some(true) => out.secret.push(name.to_owned()),
-            Some(false) => {}
-            None => out.undefined.push(name.to_owned()),
+    let (mut used, mut kept) = (HashSet::new(), HashSet::new());
+    for segment in segments {
+        match segment {
+            Segment::Reference(name) if used.insert(name) => match seen.get(name) {
+                Some(true) => out.secret.push(name.to_owned()),
+                Some(false) => {}
+                None => out.undefined.push(name.to_owned()),
+            },
+            Segment::Escaped(name, _) if seen.contains_key(name) && kept.insert(name) => {
+                out.escaped.push(name.to_owned());
+            }
+            _ => {}
         }
     }
     let mut listed = HashSet::new();
@@ -147,6 +157,9 @@ pub struct Resolved {
     /// At least 1. Counted on the resolved text: a value can hold line breaks.
     pub lines: usize,
     pub uses_variables: bool,
+    /// Variables used whose value is empty or blank, in the order of the text: `rm -rf {{dir}}/*`
+    /// is then another command.
+    pub empty: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,14 +185,14 @@ pub fn resolve(
     let text = clean(text);
     let segments = segments(&text);
     let uses_variables = segments.iter().any(|s| matches!(s, Segment::Reference(_)));
-    let (mut secret, mut missing) = (Vec::new(), Vec::new());
+    let (mut secret, mut missing, mut empty) = (Vec::new(), Vec::new(), Vec::new());
     let mut parts: Vec<&str> = Vec::with_capacity(segments.len());
     if uses_variables {
         let layers = layers_of(config, host_id, environment_id)?;
         let mut values: HashMap<&str, Option<&str>> = HashMap::new();
         for segment in segments {
             let name = match segment {
-                Segment::Literal(literal) => {
+                Segment::Literal(literal) | Segment::Escaped(_, literal) => {
                     parts.push(literal);
                     continue;
                 }
@@ -196,13 +209,19 @@ pub fn resolve(
                         secret.push(name.to_owned());
                         None
                     }
-                    Some((_, v)) => Some(v.value.as_deref().unwrap_or_default()),
+                    Some((_, v)) => {
+                        let value = v.value.as_deref().unwrap_or_default();
+                        if is_blank(value) {
+                            empty.push(name.to_owned());
+                        }
+                        Some(value)
+                    }
                 });
             parts.extend(*value);
         }
     } else {
         parts.extend(segments.iter().map(|s| match s {
-            Segment::Literal(part) | Segment::Reference(part) => *part,
+            Segment::Literal(part) | Segment::Reference(part) | Segment::Escaped(_, part) => *part,
         }));
     }
     if !secret.is_empty() {
@@ -220,6 +239,7 @@ pub fn resolve(
         lines: text.matches('\n').count() + 1,
         text,
         uses_variables,
+        empty,
     })
 }
 

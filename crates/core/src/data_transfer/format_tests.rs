@@ -377,7 +377,7 @@ fn cycles_depth_and_size_are_checked() {
     assert!(
         invalid_messages(&many)
             .iter()
-            .any(|m| m.contains("5001 hosts and collections"))
+            .any(|m| m.contains("5001 hosts, requests, commands and collections"))
     );
 }
 

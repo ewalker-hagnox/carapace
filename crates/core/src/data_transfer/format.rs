@@ -501,7 +501,7 @@ fn check_sizes(file: &DataFile) -> Vec<Text> {
     if file.nodes.len() > MAX_NODES {
         out.push(crate::text!(
             "errors.dataTransfer.fileTooManyNodes",
-            "The file holds {count} hosts and collections (max {max}).",
+            "The file holds {count} hosts, requests, commands and collections (max {max}).",
             count = file.nodes.len(),
             max = MAX_NODES
         ));
@@ -575,7 +575,7 @@ fn check(file: &DataFile) -> Vec<Text> {
     {
         out.push(crate::text!(
             "errors.dataTransfer.inconsistentNodes",
-            "The hosts and collections are not consistent: {error}.",
+            "The hosts, requests, commands and collections are not consistent: {error}.",
             error = e
         ));
     }

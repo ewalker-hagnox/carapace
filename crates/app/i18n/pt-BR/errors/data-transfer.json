@@ -18,7 +18,7 @@
   "fileNotReadable": "O Carapace não consegue ler este arquivo.",
   "fileTooLarge": "Os arquivos de dados do Carapace têm no máximo {max} MiB.",
   "fileTooManyKeys": "O arquivo contém {count} chaves SSH (máx. {max}).",
-  "fileTooManyNodes": "O arquivo contém {count} hosts e coleções (máx. {max}).",
+  "fileTooManyNodes": "O arquivo contém {count} hosts, requisições, comandos e coleções (máx. {max}).",
   "fileTooManyProjects": "O arquivo contém {count} projetos (máx. {max}).",
   "fileTooManyVariables": "Um escopo do arquivo contém mais de {max} variáveis.",
   "folderMissing": "Esta pasta não existe.",
@@ -30,7 +30,7 @@
   "importBlocked": "Não é possível fazer esta importação com “{strategy, select, merge {Mesclar} replace {Substituir} other {Manter ambos}}”: {reasons}.",
   "inFile": "arquivo “{file}”: {error}",
   "inFileTwice": "{who}: aparece duas vezes no arquivo.",
-  "inconsistentNodes": "Os hosts e as coleções não são consistentes: {error}.",
+  "inconsistentNodes": "Os hosts, as requisições, os comandos e as coleções não são consistentes: {error}.",
   "insideHome": "Escolha uma pasta fora da pasta de dados do Carapace.",
   "insideItself": "{who}: aninhamento circular.",
   "invalidFile": "{errors}",
@@ -75,7 +75,7 @@
   "wouldBeTooDeep": "uma coleção ficaria aninhada em mais de {max} níveis",
   "wouldHaveTooManyGlobals": "haveria {count} variáveis globais (máx. {max})",
   "wouldHaveTooManyKeys": "haveria {count} chaves SSH (máx. {max})",
-  "wouldHaveTooManyNodes": "haveria {count} hosts e coleções (máx. {max})",
+  "wouldHaveTooManyNodes": "haveria {count} hosts, requisições, comandos e coleções (máx. {max})",
   "wouldHaveTooManyProjects": "haveria {count} projetos (máx. {max})",
   "writeFailed": "Não foi possível gravar o arquivo."
 }
