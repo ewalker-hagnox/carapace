@@ -83,21 +83,21 @@ struct Running {
 /// The sends in flight, by the `sendId` the frontend chose.
 #[derive(Default)]
 pub struct Sends {
-    running: Mutex<HashMap<String, Running>>,
+    running: Arc<Mutex<HashMap<String, Running>>>,
     next: AtomicU64,
 }
 
 /// Removes its send from the registry when dropped, however the send ended.
-pub struct SendGuard<'a> {
-    sends: &'a Sends,
+pub struct SendGuard {
+    running: Arc<Mutex<HashMap<String, Running>>>,
     id: String,
     token: u64,
     pub cancelled: oneshot::Receiver<()>,
 }
 
-impl Drop for SendGuard<'_> {
+impl Drop for SendGuard {
     fn drop(&mut self) {
-        let mut running = lock(&self.sends.running);
+        let mut running = lock(&self.running);
         if running.get(&self.id).is_some_and(|r| r.token == self.token) {
             running.remove(&self.id);
         }
@@ -113,7 +113,7 @@ pub enum Busy {
 }
 
 impl Sends {
-    pub fn begin(&self, id: &str) -> Result<SendGuard<'_>, Busy> {
+    pub fn begin(&self, id: &str) -> Result<SendGuard, Busy> {
         let mut running = lock(&self.running);
         if running.contains_key(id) {
             return Err(Busy::Running);
@@ -125,7 +125,7 @@ impl Sends {
         let (cancel, cancelled) = oneshot::channel();
         running.insert(id.to_owned(), Running { token, cancel });
         Ok(SendGuard {
-            sends: self,
+            running: self.running.clone(),
             id: id.to_owned(),
             token,
             cancelled,

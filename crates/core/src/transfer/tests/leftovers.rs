@@ -307,6 +307,80 @@ async fn a_part_file_made_without_an_answer_is_removed_after_reconnecting() {
 }
 
 #[tokio::test]
+async fn a_part_file_made_after_the_cleanup_looked_goes_at_a_later_open() {
+    let mut w = world(169).await;
+    w.server.fs().set_create(Create::Late);
+    fs::write(w.lp("big"), b"new").unwrap();
+    let big = [w.lp("big")];
+    let ids = w
+        .enqueue(Direction::Upload, &big, HOME, ConflictPolicy::Ask)
+        .await
+        .unwrap();
+    eventually("the create", || !w.server.fs().late().is_empty()).await;
+    let part = w.server.fs().late().remove(0);
+    w.server.drop_clients().await;
+    assert_eq!(w.finish(&ids).await[0].state, TransferState::Failed);
+    w.server.fs().set_create(Create::Normal);
+
+    for unreadable in [false, true] {
+        w.server.fs().set_fail_lstat(unreadable);
+        w.conns.ssh.connect().await.unwrap();
+        w.m.clean_remote(w.conns.remote(CONN).await.unwrap()).await;
+        assert!(journal(w.home.path()).contains(&part));
+        w.conns.ssh.manager.disconnect(CONN).await.unwrap();
+    }
+
+    w.server.fs().set_fail_lstat(false);
+
+    // Now the server gets to it. Carapace has been started again meanwhile.
+    w.server.fs().data(&part, Vec::new());
+    let theirs = home(".big.ffffffff.carapace-part");
+    w.server.fs().data(&theirs, Vec::new());
+    let app_home = tempfile::tempdir().unwrap();
+    fs::copy(w.home.path().join(FILE), app_home.path().join(FILE)).unwrap();
+    let conns = conns_for(&w.server);
+    conns.ssh.connect().await.unwrap();
+    let (m, _rx) = queue(&conns, app_home.path());
+    m.clean_local().await;
+    assert!(journal(app_home.path()).contains(&part));
+    m.clean_remote(conns.remote(CONN).await.unwrap()).await;
+    assert_eq!(w.server.fs().get(&part), None);
+    assert_eq!(journal(app_home.path()), "");
+    assert!(w.server.fs().get(&theirs).is_some());
+}
+
+#[tokio::test]
+async fn a_late_part_file_is_remembered_when_the_connection_stays_up() {
+    let server = start_server(171).await;
+    let (app_home, local) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    fs::write(local.path().join("big"), b"new").unwrap();
+    let conns = conns_for(&server);
+    conns.ssh.connect().await.unwrap();
+    let remote = conns.remote(CONN).await.unwrap();
+    remote.set_request_timeout(3);
+    let m = TransferManager::with_home(Arc::new(Only(remote.clone())), app_home.path());
+    server.fs().set_create(Create::Late);
+    m.enqueue(EnqueueRequest {
+        connection_id: CONN.into(),
+        direction: Direction::Upload,
+        sources: vec![s(&local.path().join("big"))],
+        target_dir: HOME.into(),
+        conflict: ConflictPolicy::Ask,
+    })
+    .await
+    .unwrap();
+    eventually("the job to give up", || !m.has_active()).await;
+    let part = server.fs().late().remove(0);
+    assert!(remote.ended().borrow().is_none());
+    assert!(journal(app_home.path()).contains(&part));
+
+    server.fs().data(&part, Vec::new());
+    m.clean_remote(conns.remote(CONN).await.unwrap()).await;
+    assert_eq!(server.fs().get(&part), None);
+    assert_eq!(journal(app_home.path()), "");
+}
+
+#[tokio::test]
 async fn a_part_file_the_server_refused_to_make_is_kept() {
     let mut w = world(167).await;
     hook(&w.conns, &w.m);

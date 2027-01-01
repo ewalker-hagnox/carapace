@@ -198,11 +198,12 @@ fn edits_are_saved_without_any_secret_value(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_send_can_be_cancelled(cx: &mut TestAppContext) {
-    let port = server(false);
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = silent.local_addr().unwrap().port();
     let (f, cx) = open(format!("http://127.0.0.1:{port}/"), cx);
     cx.update(|window, cx| f.view.update(cx, |v, cx| v.send(window, cx)));
-    std::thread::sleep(Duration::from_millis(200));
     cx.run_until_parked();
+    let _held = silent.accept().unwrap();
     f.view.read_with(cx, |v, cx| {
         assert!(v.sending());
         assert_eq!(tab(v, cx), (Work::Running, "Echo, sending".into()));
@@ -211,6 +212,36 @@ fn a_send_can_be_cancelled(cx: &mut TestAppContext) {
     wait(cx, |cx| finished(&f.view, cx));
     f.view.read_with(cx, |v, _| {
         assert!(matches!(v.phase, Phase::Cancelled { sent: true }))
+    });
+}
+
+#[gpui_kit::test]
+fn a_cancel_before_the_send_has_started_is_not_lost(cx: &mut TestAppContext) {
+    let port = server(false);
+    let (f, cx) = open(format!("http://127.0.0.1:{port}/"), cx);
+    // Every thread of the runtime is busy, so the send cannot start yet.
+    let (started, running) = std::sync::mpsc::channel();
+    let (release, blocked) = std::sync::mpsc::channel::<()>();
+    let blocked = std::sync::Arc::new(std::sync::Mutex::new(blocked));
+    for _ in 0..crate::backend::TEST_WORKERS {
+        let (started, blocked) = (started.clone(), blocked.clone());
+        drop(cx.read(|cx| {
+            cx.backend().spawn(async move {
+                started.send(()).unwrap();
+                let _ = blocked.lock().unwrap().recv();
+            })
+        }));
+        running.recv().unwrap();
+    }
+    cx.update(|window, cx| f.view.update(cx, |v, cx| v.send(window, cx)));
+    f.view.update(cx, |v, cx| {
+        assert!(v.sending());
+        v.cancel(cx);
+    });
+    drop(release);
+    wait(cx, |cx| finished(&f.view, cx));
+    f.view.read_with(cx, |v, _| {
+        assert!(matches!(v.phase, Phase::Cancelled { .. }))
     });
 }
 
