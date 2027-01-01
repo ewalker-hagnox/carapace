@@ -56,8 +56,12 @@ impl Chain {
 
 /// A server that sends an empty round, then nothing for longer than the tests wait.
 fn silent() -> Vec<Round> {
+    silent_for(Duration::from_secs(4))
+}
+
+fn silent_for(delay: Duration) -> Vec<Round> {
     vec![Round {
-        delay: Duration::from_secs(4),
+        delay,
         ..Round::default()
     }]
 }
@@ -283,7 +287,8 @@ fn a_question_does_not_wait_for_the_reply_of_another_server(cx: &mut TestAppCont
     c.direct(1, cx);
     c.save_password(0, cx);
     c.save_password(1, cx);
-    c.servers[0].ask_only(silent());
+    // The first connect has to last until its Cancel, however slow the second one is.
+    c.servers[0].ask_only(silent_for(Duration::from_secs(3600)));
     c.servers[1].ask_only(token());
     let first = c.connect(0, cx);
     c.wait_for("wait-cancel", cx);

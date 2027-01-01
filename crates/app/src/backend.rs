@@ -243,7 +243,7 @@ impl Backend {
     #[cfg(test)]
     pub fn test_runtime() -> Runtime {
         tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
+            .worker_threads(TEST_WORKERS)
             .enable_all()
             .build()
             .expect("tokio runtime")
@@ -331,6 +331,10 @@ impl Backend {
         async move { rx.await.ok() }
     }
 }
+
+/// Threads of a runtime in tests.
+#[cfg(test)]
+pub const TEST_WORKERS: usize = 2;
 
 /// Opens nothing: tests never start an editor app.
 #[cfg(test)]
