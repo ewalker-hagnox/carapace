@@ -56,7 +56,7 @@ fn failure_text(outcome: &Outcome) -> Option<(SharedString, SharedString)> {
     Some((response::failure(&e).0, sentence(&error_text(&e)).into()))
 }
 
-/// "14:02:31 · 124 ms · 3.4 KB": what a row says before the environment.
+/// "14:02:31 · 124 ms · 3.4 KiB": what a row says before the environment.
 fn facts(row: &Row, s: &Summary) -> String {
     let mut parts = vec![when(row.at), format::duration(s.duration_ms)];
     parts.extend(s.body_bytes.map(format_size));

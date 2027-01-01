@@ -10,7 +10,7 @@
     "passphrase": "Gespeicherte Passphrase vergessen"
   },
   "forgotten": {
-    "title": "Gespeicherter geheimer Wert vergessen",
+    "title": "Gespeicherten geheimen Wert vergessen",
     "password": "Das für diesen Host gespeicherte Passwort wurde entfernt.",
     "passphrase": "Die für diesen Host gespeicherte Passphrase wurde entfernt."
   },
