@@ -470,7 +470,7 @@ impl Journal {
         }]);
     }
 
-    /// Nothing is at the path. The entry goes, unless the file may still appear.
+    /// Nothing was found at the path. The entry goes, unless the file may still appear.
     pub fn missing(&self, id: u64) {
         let mut inner = self.lock();
         if inner.entries.get(&id).is_some_and(|e| !e.may_appear()) {

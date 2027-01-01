@@ -322,12 +322,15 @@ async fn a_part_file_made_after_the_cleanup_looked_goes_at_a_later_open() {
     assert_eq!(w.finish(&ids).await[0].state, TransferState::Failed);
     w.server.fs().set_create(Create::Normal);
 
-    for _ in 0..2 {
+    for unreadable in [false, true] {
+        w.server.fs().set_fail_lstat(unreadable);
         w.conns.ssh.connect().await.unwrap();
         w.m.clean_remote(w.conns.remote(CONN).await.unwrap()).await;
         assert!(journal(w.home.path()).contains(&part));
         w.conns.ssh.manager.disconnect(CONN).await.unwrap();
     }
+
+    w.server.fs().set_fail_lstat(false);
 
     // Now the server gets to it. Carapace has been started again meanwhile.
     w.server.fs().data(&part, Vec::new());
@@ -344,6 +347,37 @@ async fn a_part_file_made_after_the_cleanup_looked_goes_at_a_later_open() {
     assert_eq!(w.server.fs().get(&part), None);
     assert_eq!(journal(app_home.path()), "");
     assert!(w.server.fs().get(&theirs).is_some());
+}
+
+#[tokio::test]
+async fn a_late_part_file_is_remembered_when_the_connection_stays_up() {
+    let server = start_server(171).await;
+    let (app_home, local) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    fs::write(local.path().join("big"), b"new").unwrap();
+    let conns = conns_for(&server);
+    conns.ssh.connect().await.unwrap();
+    let remote = conns.remote(CONN).await.unwrap();
+    remote.set_request_timeout(3);
+    let m = TransferManager::with_home(Arc::new(Only(remote.clone())), app_home.path());
+    server.fs().set_create(Create::Late);
+    m.enqueue(EnqueueRequest {
+        connection_id: CONN.into(),
+        direction: Direction::Upload,
+        sources: vec![s(&local.path().join("big"))],
+        target_dir: HOME.into(),
+        conflict: ConflictPolicy::Ask,
+    })
+    .await
+    .unwrap();
+    eventually("the job to give up", || !m.has_active()).await;
+    let part = server.fs().late().remove(0);
+    assert!(remote.ended().borrow().is_none());
+    assert!(journal(app_home.path()).contains(&part));
+
+    server.fs().data(&part, Vec::new());
+    m.clean_remote(conns.remote(CONN).await.unwrap()).await;
+    assert_eq!(server.fs().get(&part), None);
+    assert_eq!(journal(app_home.path()), "");
 }
 
 #[tokio::test]

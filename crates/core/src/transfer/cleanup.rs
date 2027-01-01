@@ -26,7 +26,7 @@ const OPEN_WAIT: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Outcome {
     Removed,
-    /// Nothing is at the path of a remote file.
+    /// Nothing is at the path of a remote file, or the server cannot look at it.
     Missing,
     /// Gone, or not the file the entry is about.
     NotOurs,
@@ -189,19 +189,19 @@ async fn remote_pass(inner: &Inner, remote: &Remote, server: &str, removed: &mut
 }
 
 async fn remove_remote(remote: &Remote, path: &str) -> Outcome {
-    let gone = |e: FsError| match e {
+    let or = |e: FsError, refused: Outcome| match e {
         FsError::Network | FsError::NotConnected | FsError::Timeout => Outcome::Later,
-        _ => Outcome::NotOurs,
+        _ => refused,
     };
     match remote.stat_link(path).await {
         Ok(Some(m)) if m.kind == EntryKind::File => {}
         Ok(None) => return Outcome::Missing,
         Ok(Some(_)) => return Outcome::NotOurs,
-        Err(e) => return gone(e),
+        Err(e) => return or(e, Outcome::Missing),
     }
     match remote.remove_entry(path).await {
         Ok(()) => Outcome::Removed,
-        Err(e) => gone(e),
+        Err(e) => or(e, Outcome::NotOurs),
     }
 }
 

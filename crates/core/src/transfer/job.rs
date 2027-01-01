@@ -226,6 +226,15 @@ struct Temp {
     entry: Option<u64>,
 }
 
+#[derive(PartialEq)]
+enum TempEnd {
+    /// Placed, removed or never ours.
+    Gone,
+    /// Nothing to remove. A server that answers out of order can still be making it.
+    Missing,
+    Left,
+}
+
 struct Runner<'a> {
     ctl: &'a Ctl,
     dst: Side,
@@ -477,14 +486,20 @@ impl Runner<'_> {
                     &mut state,
                 )
                 .await;
-            let left = state.created
-                && !matches!(result, Ok(Placed::Done))
-                && !self.remove_temp(&temp).await;
-            if let Some(entry) = state.entry.filter(|_| !left) {
-                self.journal(move |j| j.done(entry)).await;
+            let end = if state.created && !matches!(result, Ok(Placed::Done)) {
+                self.remove_temp(&temp).await
+            } else {
+                TempEnd::Gone
+            };
+            if let Some(entry) = state.entry {
+                match end {
+                    TempEnd::Gone => _ = self.journal(move |j| j.done(entry)).await,
+                    TempEnd::Missing => _ = self.journal(move |j| j.missing(entry)).await,
+                    TempEnd::Left => {}
+                }
             }
             self.ctl.unclaim(&key);
-            if let Some(server) = self.server.as_deref().filter(|_| left) {
+            if let Some(server) = self.server.as_deref().filter(|_| end == TempEnd::Left) {
                 self.ctl.left_on(server);
             }
             match result {
@@ -509,15 +524,18 @@ impl Runner<'_> {
         blocking(move || Ok(f(&journal))).await.ok()
     }
 
-    /// Whether the temp file is gone. After a lost connection it stays, for the cleanup of a
-    /// later connection.
-    async fn remove_temp(&mut self, temp: &str) -> bool {
+    /// After a lost connection the temp file stays, for the cleanup of a later connection.
+    async fn remove_temp(&mut self, temp: &str) -> TempEnd {
         if matches!(self.dst, Side::Remote(_)) && self.remote.ended().borrow().is_some() {
-            return false;
+            return TempEnd::Left;
         }
         let removed = timeout(CLEANUP_TIMEOUT, self.dst.remove(temp)).await;
         self.unanswered |= removed.is_err();
-        matches!(removed, Ok(Ok(()) | Err(FsError::NotFound(_))))
+        match removed {
+            Ok(Ok(())) => TempEnd::Gone,
+            Ok(Err(FsError::NotFound(_))) => TempEnd::Missing,
+            _ => TempEnd::Left,
+        }
     }
 
     /// Sets `state.created` once the temp file exists, or may exist.
