@@ -21,6 +21,8 @@ use super::super::format;
 use super::super::response;
 use super::super::view::{METHODS, ResponseTab};
 use super::{CONTEXT, Entry, HistoryView, Listing, Opened, mode, problem, when};
+use crate::connect::prompts::sentence;
+use crate::files::listing::format_size;
 use crate::i18n::{error_text, t, tf};
 use crate::shell::workspace::Workspace;
 use crate::ui::{EmptyState, MethodBadge};
@@ -51,13 +53,13 @@ fn failure_text(outcome: &Outcome) -> Option<(SharedString, SharedString)> {
         return None;
     };
     let e = CommandError::from(failure.error());
-    Some((response::failure(&e).0, error_text(&e)))
+    Some((response::failure(&e).0, sentence(&error_text(&e)).into()))
 }
 
-/// "14:02:31 · 124 ms · 3.4 KB": what a row says before the environment.
+/// "14:02:31 · 124 ms · 3.4 KiB": what a row says before the environment.
 fn facts(row: &Row, s: &Summary) -> String {
     let mut parts = vec![when(row.at), format::duration(s.duration_ms)];
-    parts.extend(s.body_bytes.map(format::size));
+    parts.extend(s.body_bytes.map(format_size));
     parts.extend(failure_text(&s.outcome).map(|(title, _)| title.to_string()));
     parts.join(" · ")
 }
@@ -511,7 +513,7 @@ impl HistoryView {
             .child(div().text_sm().child(format::duration(s.duration_ms)))
             .children(
                 s.body_bytes
-                    .map(|bytes| div().text_sm().child(format::size(bytes))),
+                    .map(|bytes| div().text_sm().child(format_size(bytes))),
             )
             .children(
                 stored
@@ -686,7 +688,7 @@ impl HistoryView {
                             t("requests.response.unknownType", "Unknown type").to_string()
                         }),
                     ),
-                    ("size", &format::size(*total_bytes)),
+                    ("size", &format_size(*total_bytes)),
                 ],
             ))),
             StoredBody::Text {
@@ -702,8 +704,8 @@ impl HistoryView {
                         "history.body.cut",
                         "Only the first {shown} of {total} was stored.",
                         &[
-                            ("shown", &format::size(*stored_bytes)),
-                            ("total", &format::size(*total_bytes)),
+                            ("shown", &format_size(*stored_bytes)),
+                            ("total", &format_size(*total_bytes)),
                         ],
                     )))
                 })
@@ -758,5 +760,18 @@ impl Render for HistoryView {
             .on_action(cx.listener(Self::on_back))
             .size_full()
             .child(content)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use carapace_core::http::history::{Failure, Outcome};
+
+    use super::failure_text;
+
+    #[test]
+    fn the_text_of_a_failed_send_is_a_sentence() {
+        let (_, text) = failure_text(&Outcome::Failed(Failure::TooManyRedirects)).unwrap();
+        assert_eq!(text, "Too many redirects.");
     }
 }

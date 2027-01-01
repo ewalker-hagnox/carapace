@@ -329,13 +329,13 @@ pub fn delete_environment(
     let content = if env.variables.is_empty() {
         tf(
             "environments.delete.empty",
-            "“{name}” will be deleted, with the passwords saved for it.",
+            "“{name}” will be deleted, with the passwords saved for it. This cannot be undone.",
             &[("name", &env.name)],
         )
     } else {
         tf(
             "environments.delete.content",
-            "“{name}” and its {count, plural, one {# variable} other {# variables}} will be deleted, with its secret values and the passwords saved for it.",
+            "“{name}” and its {count, plural, one {# variable} other {# variables}} will be deleted, with its secret values and the passwords saved for it. This cannot be undone.",
             &[
                 ("name", &env.name),
                 ("count", &env.variables.len().to_string()),

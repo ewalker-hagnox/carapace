@@ -63,6 +63,7 @@ impl RenderOnce for TabStrip {
                     TabStatus::Connection(status) => tab
                         .aria_label(label)
                         .prefix(prefix.child(StatusDot::new(status)).child(icon)),
+                    TabStatus::Plain => tab.aria_label(label).prefix(prefix.child(icon)),
                     TabStatus::Work { state, description } => tab
                         .aria_label(description.clone())
                         .tooltip(move |window, cx| {

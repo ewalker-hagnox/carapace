@@ -47,6 +47,7 @@
     "item": "{name}: {source}",
     "title": "{count, plural, one {# credencial encontrada} other {# credenciales encontradas}}",
     "note": "No se escriben en las solicitudes. Cada una va a una variable secreta a la que se refieren las solicitudes.",
+    "noteNotAdded": "No se escriben en las solicitudes, que se refieren a variables secretas que no se añaden.",
     "store": "Guardar estas credenciales en el llavero",
     "storeNote": "Sin esto, las variables secretas se crean vacías y las rellenas tú."
   },

@@ -10,11 +10,11 @@
     "passphrase": "Gespeicherte Passphrase vergessen"
   },
   "forgotten": {
-    "title": "Gespeichertes Secret vergessen",
+    "title": "Gespeicherten geheimen Wert vergessen",
     "password": "Das für diesen Host gespeicherte Passwort wurde entfernt.",
     "passphrase": "Die für diesen Host gespeicherte Passphrase wurde entfernt."
   },
-  "notForgotten": "Gespeichertes Secret nicht vergessen",
+  "notForgotten": "Gespeicherter geheimer Wert nicht vergessen",
   "notFound": {
     "title": "Host nicht gefunden",
     "text": "Er wurde möglicherweise gelöscht. Wählen Sie in der Seitenleiste einen anderen Host.",

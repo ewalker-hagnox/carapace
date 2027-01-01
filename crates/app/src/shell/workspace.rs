@@ -48,6 +48,8 @@ pub enum Work {
 pub enum TabStatus {
     /// The connection of the tab's host, shown as a dot before the icon.
     Connection(DotStatus),
+    /// Only the icon: the tab does not work over a connection.
+    Plain,
     /// Shown in the place of the icon. `description` is what the tooltip and screen readers say.
     Work {
         state: Work,

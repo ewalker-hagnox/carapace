@@ -23,7 +23,7 @@ The request bar holds the method, the URL, **Send** and **Save**. Below it, the 
 - **Headers** lists the headers Carapace adds when you don't set them under **Automatic headers**: `Host`, `User-Agent: Carapace/<version>`, `Accept: */*`, `Content-Type` from the body, `Content-Length` and `Accept-Encoding: gzip, deflate`. A header you add with the same name replaces the automatic one.
 - **Settings** has **Follow redirects** (on by default, at most 10) and **Timeout** (30 seconds by default, 1 to 300). The timeout covers connecting, TLS and the whole response.
 
-Limits: the URL is at most 8 KB, the body text at most 1 MB, and each table at most 100 rows.
+Limits: the URL is at most 8 KiB, the body text at most 1 MiB, and each table at most 100 rows.
 
 ## Variables and environments
 
@@ -66,9 +66,9 @@ The response shows the status, the total time (including redirects), the size an
 | CSS | `text/css` | one declaration per line |
 | Form | `application/x-www-form-urlencoded` | one decoded `name = value` per line |
 
-Formatting only changes whitespace (CSS may also get the optional `;` before a `}`). A body that does not parse, is nested very deeply, takes more than 2 seconds to format or is larger than 1 MB is shown as received. YAML, JavaScript and other types are always shown as received.
+Formatting only changes whitespace (CSS may also get the optional `;` before a `}`). A body that does not parse, is nested very deeply, takes more than 2 seconds to format or is larger than 1 MiB is shown as received. YAML, JavaScript and other types are always shown as received.
 
-The first 5 MB of a text body are shown. Carapace reads at most 50 MB of a response; past that, the download stops and the response says so. A body that is not text (an image, an archive) is not shown: save it instead.
+The first 5 MiB of a text body are shown. Carapace reads at most 50 MiB of a response; past that, the download stops and the response says so. A body that is not text (an image, an archive) is not shown: save it instead.
 
 **Save body…** writes the body as received to a file you pick, owner-only. **The saved file is not redacted**: if the server sent a secret value back, the file contains it.
 
@@ -85,10 +85,10 @@ Click an entry, or press Enter, to see what was sent and the response headers. E
 What is kept, in **Settings** > **HTTP requests** > **Request history**:
 
 - **Without response bodies** (default): everything but the response body.
-- **With response bodies**: also the first 1 MB of text bodies. Other bodies (images, archives) are never stored. A response body can hold a credential that Carapace cannot recognise, such as an access token a login returns.
+- **With response bodies**: also the first 1 MiB of text bodies. Other bodies (images, archives) are never stored. A response body can hold a credential that Carapace cannot recognise, such as an access token a login returns.
 - **Off**: new sends are not recorded. What is already stored stays until you clear it.
 
-Each request keeps its last 50 entries, and all requests together at most 2,000 entries and 100 MB; the oldest go first. **Clear…** in the history empties the one of the request, **Clear all history…** in Settings empties all of them. Deleting a request, a collection or a project deletes the history of its requests; the history of requests an import removed goes at the next start. The history is never exported.
+Each request keeps its last 50 entries, and all requests together at most 2,000 entries and 100 MiB; the oldest go first. **Clear…** in the history empties the one of the request, **Clear all history…** in Settings empties all of them. Deleting a request, a collection or a project deletes the history of its requests; the history of requests an import removed goes at the next start. The history is never exported.
 
 Entries are in `history.db`, in the Carapace folder. Their contents are encrypted (XChaCha20-Poly1305) with a random key kept in the system keychain. The file shows in clear only the ids of the entries and requests, the times and the sizes. Without the keychain nothing is recorded, and the response says so. A program that runs in your unlocked session can read the key, as for any keychain entry.
 
@@ -126,7 +126,7 @@ Read: the method (`-X`, or POST when there is a body, HEAD with `-I`), the URL a
 
 ### Postman
 
-Pick a collection file in format v2.0 or v2.1 (up to 8 MB). The collection becomes a collection, its folders become nested collections, and each request keeps its method, URL, query, headers, body (raw, JSON, urlencoded, form data text fields) and Basic or Bearer authentication, inherited from its folder or the collection when it sets none. `{{name}}` becomes `${name}`. A Postman environment file is also accepted and gives variables only.
+Pick a collection file in format v2.0 or v2.1 (up to 8 MiB). The collection becomes a collection, its folders become nested collections, and each request keeps its method, URL, query, headers, body (raw, JSON, urlencoded, form data text fields) and Basic or Bearer authentication, inherited from its folder or the collection when it sets none. `{{name}}` becomes `${name}`. A Postman environment file is also accepted and gives variables only.
 
 Listed in the preview, and not imported: pre-request and test scripts, file bodies and file fields, GraphQL bodies, other authentication types, dynamic variables such as `{{$guid}}` (kept as text), requests with a method Carapace does not send, and folders nested more than 16 levels deep.
 

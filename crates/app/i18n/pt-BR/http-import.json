@@ -47,6 +47,7 @@
     "item": "{name}: {source}",
     "title": "{count, plural, one {# credencial encontrada} other {# credenciais encontradas}}",
     "note": "Elas não são escritas nas requisições. Cada uma vai para uma variável secreta que as requisições referenciam.",
+    "noteNotAdded": "Elas não são escritas nas requisições, que referenciam variáveis secretas que não são adicionadas.",
     "store": "Guardar estas credenciais no chaveiro",
     "storeNote": "Sem isso, as variáveis secretas são criadas vazias e você as preenche."
   },

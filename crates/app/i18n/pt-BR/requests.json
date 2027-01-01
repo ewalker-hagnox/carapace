@@ -128,11 +128,11 @@
     "formatFailed": "{format} inválido. Nada foi alterado.",
     "formatGaveUp": "Formatação interrompida: lenta demais, aninhamento profundo demais ou outros corpos ainda estão sendo formatados. Nada foi alterado.",
     "formatUnsafe": "Este {format} não pode ser formatado sem alterar seu conteúdo. Nada foi alterado.",
-    "formatTooLarge": "Formatação desativada para corpos acima de 1 MB",
+    "formatTooLarge": "Formatação desativada para corpos acima de 1 MiB",
     "formatUnsupported": "Nenhum formatador para este tipo de conteúdo",
     "invalidJson": "JSON inválido na linha {line}. Ele é enviado como foi digitado.",
     "contentType": "Tipo de conteúdo",
-    "tooLarge": "O corpo é maior que 1 MB.",
+    "tooLarge": "O corpo é maior que 1 MiB.",
     "filePartsLater": "Partes de arquivo ainda não são suportadas."
   },
   "auth": {
@@ -201,7 +201,7 @@
     "wrap": "Quebrar",
     "body": "Corpo da resposta",
     "sentBody": "Corpo enviado",
-    "prettyOff": "Formatação desativada para corpos acima de 1 MB",
+    "prettyOff": "Formatação desativada para corpos acima de 1 MiB",
     "noBody": "Sem corpo.",
     "truncated": "Mostrando os primeiros {shown} de {total}. Salve o corpo para obtê-lo por completo.",
     "stopped": "O download parou em {cap}.",

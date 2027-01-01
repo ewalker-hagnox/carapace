@@ -321,10 +321,15 @@ impl ProjectPage {
             ),
         };
         let env_actions = self.layer.clone().map(|env| {
+            let name = envs
+                .iter()
+                .find(|e| e.0 == env)
+                .map_or_else(String::new, |e| e.1.to_string());
             let project = self.project_id.clone();
             let is_active = active.as_deref() == Some(env.as_str());
             let this = this.clone();
             h_flex()
+                .flex_none()
                 .gap_2()
                 .when(!is_active, |d| {
                     let (project, env) = (project.clone(), env.clone());
@@ -342,24 +347,30 @@ impl ProjectPage {
                         .ghost()
                         .small()
                         .icon(IconName::Ellipsis)
+                        .tooltip(tf(
+                            "dashboard.card.actionsFor",
+                            "Actions for {name}",
+                            &[("name", &name)],
+                        ))
                         .dropdown_menu(move |menu, _, _| {
                             let (p1, e1) = (project.clone(), env.clone());
                             let (p2, e2, this) = (project.clone(), env.clone(), this.clone());
                             let (p3, e3) = (project.clone(), env.clone());
                             menu.item(
-                                PopupMenuItem::new(t("variables.layers.edit", "Edit…")).on_click(
-                                    move |_, window, cx| {
+                                PopupMenuItem::new(t("variables.layers.edit", "Edit…"))
+                                    .icon(IconName::Pencil)
+                                    .on_click(move |_, window, cx| {
                                         environments::edit_environment(
                                             p1.clone(),
                                             e1.clone(),
                                             window,
                                             cx,
                                         )
-                                    },
-                                ),
+                                    }),
                             )
                             .item(
                                 PopupMenuItem::new(t("variables.layers.duplicate", "Duplicate…"))
+                                    .icon(IconName::CopyPlus)
                                     .on_click(move |_, window, cx| {
                                         let this = this.clone();
                                         environments::duplicate_environment(
@@ -378,6 +389,7 @@ impl ProjectPage {
                             .separator()
                             .item(
                                 PopupMenuItem::new(t("variables.layers.delete", "Delete…"))
+                                    .icon(IconName::Trash)
                                     .on_click(move |_, window, cx| {
                                         environments::delete_environment(
                                             p3.clone(),
@@ -407,6 +419,8 @@ impl ProjectPage {
                     .gap_4()
                     .child(
                         v_flex()
+                            .flex_1()
+                            .min_w_0()
                             .gap_1()
                             .child(div().text_lg().font_semibold().child(title))
                             .child(div().text_sm().text_color(muted).child(subtitle)),
@@ -566,6 +580,55 @@ mod tests {
         let back = cx.update(|window, cx| page.update(cx, |p, cx| p.editor(window, cx)));
         assert_eq!(back, editor, "the same editor, with its unsaved row");
         back.read_with(cx, |e, cx| assert!(e.is_dirty(cx)));
+    }
+
+    /// The explanation of an environment wraps instead of pushing its actions out of the page.
+    #[gpui_kit::test]
+    fn environment_actions_stay_in_a_narrow_page(cx: &mut TestAppContext) {
+        use gpui_kit::base::Root;
+        use gpui_kit::test::TestWindowExt as _;
+        use gpui_kit::{px, size};
+
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let (backend, _memory) = Backend::for_tests(dir.path().to_path_buf());
+        let shop = backend.store.create_project("Shop").unwrap();
+        backend
+            .store
+            .create_environment(&shop.id, "Dev", EnvironmentKind::Development)
+            .unwrap();
+        let staging = backend
+            .store
+            .create_environment(&shop.id, "Staging", EnvironmentKind::Staging)
+            .unwrap();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            cx.set_global(backend);
+            crate::model::init(cx);
+        });
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let page = cx.new(|cx| {
+                let blank: AnyView = cx.new(|_| Blank).into();
+                let mut page = ProjectPage::new(shop.id.clone(), blank.clone(), blank, cx);
+                page.section = Section::Variables;
+                page.show_layer(Some(staging.id.clone()), cx);
+                page
+            });
+            Root::new(page, window, cx)
+        });
+        wait(cx, |cx| {
+            cx.read(|cx| AppModel::global(cx).read(cx).project(&shop.id).is_some())
+        });
+        cx.simulate_resize(size(px(600.), px(600.)));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            for id in ["environment-activate", "environment-menu"] {
+                let bounds = window.find(id).bounds();
+                assert!(bounds.right() <= px(600.), "{id} ends at {bounds:?}");
+            }
+        });
     }
 
     #[gpui_kit::test]

@@ -108,7 +108,7 @@
       "secretTitle": "Ce fichier contient une valeur secrète",
       "secretNext": "Retirez-la du fichier et définissez-la plutôt dans Variables.",
       "tooLargeTitle": "Ce fichier est trop volumineux",
-      "tooLargeDetail": "Les fichiers de données Carapace font au plus 8 Mo.",
+      "tooLargeDetail": "Les fichiers de données Carapace font au plus 8 MiB.",
       "unreadableTitle": "Impossible de lire le fichier",
       "localDrive": "Choisissez un fichier sur un disque de cet ordinateur.",
       "keychainUnavailable": "Le trousseau système n’est pas disponible. Rien n’a été importé.",

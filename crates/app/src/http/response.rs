@@ -19,6 +19,7 @@ use gpui_kit::{
 use super::format;
 use super::view::{Phase, RequestView, ResponseTab};
 use crate::connect::prompts::sentence;
+use crate::files::listing::format_size;
 use crate::i18n::{error_text, t, tf};
 use crate::shell::workspace::Workspace;
 use crate::ui::EmptyState;
@@ -174,7 +175,7 @@ fn body_tab(view: &RequestView, result: &HttpResult, cx: &mut Context<RequestVie
                                 t("requests.response.unknownType", "Unknown type").to_string()
                             }),
                         ),
-                        ("size", &format::size(*total_bytes)),
+                        ("size", &format_size(*total_bytes)),
                     ],
                 ))
                 .child(
@@ -206,8 +207,8 @@ fn body_tab(view: &RequestView, result: &HttpResult, cx: &mut Context<RequestVie
                         "requests.response.truncated",
                         "Showing the first {shown} of {total}. Save the body to get all of it.",
                         &[
-                            ("shown", &format::size(*shown_bytes)),
-                            ("total", &format::size(*total_bytes)),
+                            ("shown", &format_size(*shown_bytes)),
+                            ("total", &format_size(*total_bytes)),
                         ],
                     )))
                 })
@@ -215,14 +216,14 @@ fn body_tab(view: &RequestView, result: &HttpResult, cx: &mut Context<RequestVie
                     d.child(div().text_xs().text_color(warning).child(tf(
                         "requests.response.stopped",
                         "The download stopped at {cap}.",
-                        &[("cap", &format::size(carapace_core::http::KEEP_CAP as u64))],
+                        &[("cap", &format_size(carapace_core::http::KEEP_CAP as u64))],
                     )))
                 })
                 .when(*total_bytes as usize > format::PRETTY_CAP, |d| {
                     d.child(muted(
                         t(
                             "requests.response.prettyOff",
-                            "Formatting off for bodies over 1 MB",
+                            "Formatting off for bodies over 1 MiB",
                         ),
                         cx,
                     ))
@@ -377,8 +378,8 @@ fn done(view: &RequestView, result: &HttpResult, cx: &mut Context<RequestView>) 
         "requests.response.sizeHint",
         "Body {body}, headers {headers}",
         &[
-            ("body", &format::size(result.sizes.body)),
-            ("headers", &format::size(result.sizes.headers)),
+            ("body", &format_size(result.sizes.body)),
+            ("headers", &format_size(result.sizes.headers)),
         ],
     );
     let time_hint = t(
@@ -405,7 +406,7 @@ fn done(view: &RequestView, result: &HttpResult, cx: &mut Context<RequestView>) 
             div()
                 .id("resp-size")
                 .text_sm()
-                .child(format::size(result.sizes.body))
+                .child(format_size(result.sizes.body))
                 .tooltip(move |window, cx| Tooltip::new(size_hint.clone()).build(window, cx)),
         )
         .when_some(result.redirect_held.as_deref(), |d, host| {

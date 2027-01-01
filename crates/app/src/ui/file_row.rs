@@ -118,9 +118,11 @@ impl RenderOnce for FileRow {
             .px_2()
             .text_sm()
             .rounded(theme.radius)
+            // Always there, so that selecting does not move the content.
+            .border_1()
+            .border_color(theme.transparent)
             .when(self.selected, |d| {
                 d.bg(theme.list_active)
-                    .border_1()
                     .border_color(theme.list_active_border)
             })
             .when(!self.selected, |d| d.hover(|s| s.bg(theme.list_hover)))

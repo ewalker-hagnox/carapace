@@ -108,7 +108,7 @@
       "secretTitle": "This file contains a secret value",
       "secretNext": "Remove it from the file and set it in Variables instead.",
       "tooLargeTitle": "This file is too large",
-      "tooLargeDetail": "Carapace data files are at most 8 MB.",
+      "tooLargeDetail": "Carapace data files are at most 8 MiB.",
       "unreadableTitle": "The file could not be read",
       "localDrive": "Choose a file on a drive of this computer.",
       "keychainUnavailable": "The system keychain is not available. Nothing was imported.",

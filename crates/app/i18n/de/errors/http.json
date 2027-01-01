@@ -1,11 +1,11 @@
 {
   "missingVariables": "{count, plural, one {{names} ist nicht in {env} definiert} other {{names} sind nicht in {env} definiert}}",
   "missingVariablesNone": "{count, plural, one {{names} ist nicht definiert} other {{names} sind nicht definiert}}",
-  "secretNotSet": "das Secret {name} hat in {env} auf diesem Computer keinen Wert",
-  "secretNotSetNone": "das Secret {name} hat auf diesem Computer keinen Wert",
+  "secretNotSet": "die geheime Variable {name} hat in {env} auf diesem Computer keinen Wert",
+  "secretNotSetNone": "die geheime Variable {name} hat auf diesem Computer keinen Wert",
   "invalidUrl": "die URL ist nach dem Auflösen ihrer Variablen ungültig",
   "invalidScheme": "die URL muss http oder https verwenden",
-  "secretInUrl": "{count, plural, one {das Secret {names} steht in der URL} other {die Secrets {names} stehen in der URL}}; verwenden Sie einen Header oder einen Query-Parameter",
+  "secretInUrl": "{count, plural, one {die geheime Variable {names} steht in der URL} other {die geheimen Variablen {names} stehen in der URL}}; verwenden Sie einen Header oder einen Query-Parameter",
   "network": {
     "dns": "Der Name {host} konnte nicht aufgelöst werden.",
     "refused": "{host} hat die Verbindung abgelehnt.",

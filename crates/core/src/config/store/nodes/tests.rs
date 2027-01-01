@@ -604,7 +604,7 @@ fn a_save_past_the_read_cap_is_refused_and_writes_nothing() {
     match s.create_request(None, None, "r8", Some(&big)) {
         Err(ConfigError::InvalidInput(t)) => {
             assert_eq!(t.key, Some("errors.config.fileTooLarge"));
-            assert_eq!(t.params["max"], "8 MB");
+            assert_eq!(t.params["max"], "8 MiB");
         }
         other => panic!("{other:?}"),
     }

@@ -20,7 +20,8 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Task, Window, div, px,
+    Render, SharedString, Styled as _, Subscription, Task, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::{count_text, join, notify_error, pick_open};
@@ -48,6 +49,7 @@ pub struct HttpImportView {
     editor: Option<Entity<EditorState>>,
     file_name: String,
     parsed: Option<Result<Arc<Imported>, ImportError>>,
+    /// The user's choice, which only counts when there are new variables.
     add_variables: bool,
     store_credentials: bool,
     busy: bool,
@@ -263,10 +265,6 @@ impl HttpImportView {
             );
             editor
         });
-        let add_variables = parsed
-            .as_ref()
-            .and_then(|p| p.as_ref().ok())
-            .is_some_and(|i| i.new_variables() > 0);
         Self {
             source,
             project_id,
@@ -276,7 +274,7 @@ impl HttpImportView {
             editor,
             file_name,
             parsed,
-            add_variables,
+            add_variables: true,
             store_credentials: false,
             busy: false,
             parse_task: None,
@@ -312,11 +310,15 @@ impl HttpImportView {
         self.parsed.as_ref().and_then(|p| p.as_ref().ok())
     }
 
+    fn adds_variables(&self) -> bool {
+        self.add_variables && self.imported().is_some_and(|i| i.new_variables() > 0)
+    }
+
     fn can_import(&self) -> bool {
         !self.busy
             && self
                 .imported()
-                .is_some_and(|i| i.requests > 0 || (i.new_variables() > 0 && self.add_variables))
+                .is_some_and(|i| i.requests > 0 || self.adds_variables())
     }
 
     fn render_preview(&self, imported: &Imported, cx: &mut Context<Self>) -> AnyElement {
@@ -383,6 +385,17 @@ impl HttpImportView {
 
         let credentials: Vec<&ImportedVariable> = imported.credentials().collect();
         if !credentials.is_empty() {
+            let note = if new_vars > 0 && !self.add_variables {
+                t(
+                    "httpImport.credentials.noteNotAdded",
+                    "They are not written in the requests, which refer to secret variables that are not added.",
+                )
+            } else {
+                t(
+                    "httpImport.credentials.note",
+                    "They are not written in the requests. Each one goes into a secret variable that the requests refer to.",
+                )
+            };
             let mut list = v_flex().gap_1().text_sm();
             for v in &credentials {
                 list = list.child(credential_label(v));
@@ -395,16 +408,13 @@ impl HttpImportView {
                         "{count, plural, one {# credential found} other {# credentials found}}",
                         &[("count", &credentials.len().to_string())],
                     )))
-                    .child(div().text_sm().text_color(muted).child(t(
-                        "httpImport.credentials.note",
-                        "They are not written in the requests. Each one goes into a secret variable that the requests refer to.",
-                    )))
+                    .child(div().text_sm().text_color(muted).child(note))
                     .child(list)
                     .child(
                         Checkbox::new("http-import-credentials")
                             .self_start()
-                            .checked(self.store_credentials && self.add_variables)
-                            .disabled(!self.add_variables)
+                            .checked(self.store_credentials && self.adds_variables())
+                            .disabled(!self.adds_variables())
                             .label(t(
                                 "httpImport.credentials.store",
                                 "Store these credentials in the keychain",
@@ -414,10 +424,12 @@ impl HttpImportView {
                                 cx.notify();
                             })),
                     )
-                    .child(div().text_xs().text_color(muted).child(t(
-                        "httpImport.credentials.storeNote",
-                        "Without it, the secret variables are created empty and you fill them in.",
-                    ))),
+                    .when(self.adds_variables(), |section| {
+                        section.child(div().text_xs().text_color(muted).child(t(
+                            "httpImport.credentials.storeNote",
+                            "Without it, the secret variables are created empty and you fill them in.",
+                        )))
+                    }),
             );
         }
 
@@ -488,8 +500,8 @@ impl HttpImportView {
         self.busy = true;
         cx.notify();
         let options = ApplyOptions {
-            variables: self.add_variables,
-            credentials: self.store_credentials && self.add_variables,
+            variables: self.adds_variables(),
+            credentials: self.store_credentials && self.adds_variables(),
         };
         let (project, parent) = (self.project_id.clone(), self.parent_id.clone());
         let place = self.place.clone();
@@ -746,4 +758,50 @@ pub fn import_postman(project_id: Option<String>, parent_id: Option<String>, cx:
         },
         cx,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use gpui_kit::base::Root;
+    use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext};
+
+    use super::{HttpImportView, Source};
+    use crate::backend::Backend;
+
+    /// The curl dialog opens without a command: what is pasted later still adds its variables,
+    /// and clearing the choice holds while the command is edited.
+    #[gpui_kit::test]
+    fn a_pasted_command_adds_its_variables_by_default(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let (backend, _memory) = Backend::for_tests(dir.path().to_path_buf());
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_global(backend);
+            crate::model::init(cx);
+        });
+        let mut view = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let import = cx.new(|cx| {
+                HttpImportView::new(Source::Curl, None, None, None, String::new(), window, cx)
+            });
+            view = Some(import.clone());
+            Root::new(import, window, cx)
+        });
+        let view = view.unwrap();
+        let paste = |command: &str, cx: &mut VisualTestContext| {
+            view.update(cx, |v, cx| v.reparse(command.into(), cx));
+            cx.executor().advance_clock(Duration::from_millis(300));
+            cx.run_until_parked();
+            view.read_with(cx, |v, _| (v.imported().is_some(), v.adds_variables()))
+        };
+
+        assert_eq!(paste("curl https://api.example.com", cx), (true, false));
+        let with_token = "curl -H 'Authorization: Bearer demo' https://api.example.com";
+        assert_eq!(paste(with_token, cx), (true, true));
+        view.update(cx, |v, _| v.add_variables = false);
+        assert_eq!(paste(&format!("{with_token}/orders"), cx), (true, false));
+    }
 }

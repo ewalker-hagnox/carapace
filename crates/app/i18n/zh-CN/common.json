@@ -108,7 +108,7 @@
       "secretTitle": "此文件包含机密值",
       "secretNext": "请从文件中删除它，改为在“变量”中设置。",
       "tooLargeTitle": "此文件过大",
-      "tooLargeDetail": "Carapace 数据文件最大为 8 MB。",
+      "tooLargeDetail": "Carapace 数据文件最大为 8 MiB。",
       "unreadableTitle": "无法读取该文件",
       "localDrive": "请选择此电脑驱动器上的文件。",
       "keychainUnavailable": "系统钥匙串不可用。未导入任何内容。",

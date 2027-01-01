@@ -17,7 +17,7 @@
   "pathNotFile": "der Pfad muss eine Datei bezeichnen",
   "pickerBusy": "eine Dateiauswahl ist bereits geöffnet",
   "required": "{name} ist erforderlich (höchstens {max} Zeichen)",
-  "sensitive": "{name} kann Secrets enthalten; bestätigen Sie, um die Datei auf diesen Computer zu kopieren",
+  "sensitive": "{name} kann geheime Werte enthalten; bestätigen Sie, um die Datei auf diesen Computer zu kopieren",
   "tooLarge": "{name} ist zu groß zum Bearbeiten (max. 1 GiB)",
   "unknownId": "bearbeitete Datei nicht gefunden"
 }
