@@ -9,7 +9,6 @@ use carapace_core::error::CommandError;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::{Radio, RadioGroup};
@@ -358,33 +357,33 @@ pub fn delete_environment(
                 t("common.cancel", "Cancel"),
                 t("common.delete", "Delete"),
                 ButtonVariant::Danger,
+                move |_, cx| {
+                    let backend = cx.backend();
+                    let (store, secrets, ssh, edits) = (
+                        backend.store.clone(),
+                        backend.secrets.clone(),
+                        backend.ssh.clone(),
+                        backend.edits.clone(),
+                    );
+                    let (project, env) = (ids.0.clone(), ids.1.clone());
+                    apply(
+                        t("environments.delete.failed", "Environment not deleted"),
+                        async move {
+                            edit::delete_environment(
+                                &store,
+                                &secrets,
+                                &ssh,
+                                Some(&edits),
+                                &project,
+                                &env,
+                            )
+                            .await
+                        },
+                        cx,
+                    );
+                    true
+                },
             )
-            .button_props(DialogButtonProps::default().on_ok(move |_, _, cx| {
-                let backend = cx.backend();
-                let (store, secrets, ssh, edits) = (
-                    backend.store.clone(),
-                    backend.secrets.clone(),
-                    backend.ssh.clone(),
-                    backend.edits.clone(),
-                );
-                let (project, env) = (ids.0.clone(), ids.1.clone());
-                apply(
-                    t("environments.delete.failed", "Environment not deleted"),
-                    async move {
-                        edit::delete_environment(
-                            &store,
-                            &secrets,
-                            &ssh,
-                            Some(&edits),
-                            &project,
-                            &env,
-                        )
-                        .await
-                    },
-                    cx,
-                );
-                true
-            }))
     });
 }
 

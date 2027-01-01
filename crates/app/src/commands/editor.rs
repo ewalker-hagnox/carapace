@@ -6,7 +6,6 @@ use carapace_core::commands::{self, Check};
 use carapace_core::config::validate::{MAX_COMMAND_CHARS, MAX_COMMAND_DESCRIPTION_CHARS};
 use carapace_core::config::{CommandInput, SavedCommand};
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::select::Select;
@@ -164,13 +163,13 @@ fn ask_to_discard(closer: Closer, window: &mut Window, cx: &mut App) {
                 t("commands.editor.keep", "Keep editing"),
                 t("commands.editor.discard", "Discard"),
                 ButtonVariant::Danger,
+                move |_, cx| {
+                    let closer = closer.clone();
+                    // The closer updates the window, which is being updated now.
+                    cx.defer(move |cx| closer.close(cx));
+                    true
+                },
             )
-            .button_props(DialogButtonProps::default().on_ok(move |_, _, cx| {
-                let closer = closer.clone();
-                // The closer updates the window, which is being updated now.
-                cx.defer(move |cx| closer.close(cx));
-                true
-            }))
     });
 }
 

@@ -11,7 +11,6 @@ use carapace_core::text::Text;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::radio::{Radio, RadioGroup};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -808,11 +807,11 @@ fn confirm_replace(view: Entity<ImportView>, window: &mut Window, cx: &mut App) 
                 t("common.cancel", "Cancel"),
                 t("dataTransfer.import.confirmYes", "Replace"),
                 ButtonVariant::Danger,
+                move |_, cx| {
+                    apply(view.clone(), cx);
+                    true
+                },
             )
-            .button_props(DialogButtonProps::default().on_ok(move |_, _, cx| {
-                apply(view.clone(), cx);
-                true
-            }))
     });
 }
 

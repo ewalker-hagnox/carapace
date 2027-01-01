@@ -491,19 +491,15 @@ pub fn delete(host_id: String, tunnel_id: String, window: &mut Window, cx: &mut 
     });
     window.open_alert_dialog(cx, move |alert, _, _| {
         let (host_id, tunnel_id) = (host_id.clone(), tunnel_id.clone());
-        let alert = alert
-            .title(title.clone())
-            .answers(
-                t("common.cancel", "Cancel"),
-                t("common.delete", "Delete"),
-                ButtonVariant::Danger,
-            )
-            .button_props(
-                gpui_kit::component::dialog::DialogButtonProps::default().on_ok(move |_, _, cx| {
-                    remove(host_id.clone(), tunnel_id.clone(), cx);
-                    true
-                }),
-            );
+        let alert = alert.title(title.clone()).answers(
+            t("common.cancel", "Cancel"),
+            t("common.delete", "Delete"),
+            ButtonVariant::Danger,
+            move |_, cx| {
+                remove(host_id.clone(), tunnel_id.clone(), cx);
+                true
+            },
+        );
         match &note {
             Some(note) => alert.description(note.clone()),
             None => alert,

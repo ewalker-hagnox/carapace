@@ -18,7 +18,6 @@ use carapace_core::config::SavedCommand;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{App, Entity, KeyBinding, Keystroke, SharedString, Window, actions};
@@ -207,16 +206,16 @@ fn delete_command(command_id: String, window: &mut Window, cx: &mut App) {
                 t("common.cancel", "Cancel"),
                 t("common.delete", "Delete"),
                 ButtonVariant::Danger,
+                move |_, cx| {
+                    let (store, id) = (cx.backend().store.clone(), id.to_string());
+                    crate::manage::apply(
+                        t("commands.delete.failed", "Command not deleted"),
+                        async move { commands::delete(&store, &id) },
+                        cx,
+                    );
+                    true
+                },
             )
-            .button_props(DialogButtonProps::default().on_ok(move |_, _, cx| {
-                let (store, id) = (cx.backend().store.clone(), id.to_string());
-                crate::manage::apply(
-                    t("commands.delete.failed", "Command not deleted"),
-                    async move { commands::delete(&store, &id) },
-                    cx,
-                );
-                true
-            }))
     });
 }
 

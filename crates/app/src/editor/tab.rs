@@ -639,11 +639,11 @@ impl EditorTab {
                     t("common.cancel", "Cancel"),
                     t("editor.docs.reloadYes", "Reload"),
                     ButtonVariant::Danger,
+                    move |window, cx| {
+                        let _ = this.update(cx, |tab, cx| tab.reload_connected(window, cx));
+                        true
+                    },
                 )
-                .on_ok(move |_, window, cx| {
-                    let _ = this.update(cx, |tab, cx| tab.reload_connected(window, cx));
-                    true
-                })
         });
     }
 

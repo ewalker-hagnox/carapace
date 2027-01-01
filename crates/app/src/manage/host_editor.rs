@@ -17,7 +17,6 @@ use carapace_core::host_test::Draft;
 use gpui_kit::StatefulInteractiveElement as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::form::{Field, field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -551,11 +550,11 @@ impl HostEditor {
                     t("projectTree.hostDialog.replace.no", "Keep template"),
                     t("projectTree.hostDialog.replace.yes", "Replace"),
                     ButtonVariant::Primary,
+                    move |window, cx| {
+                        apply(window, cx);
+                        true
+                    },
                 )
-                .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
-                    apply(window, cx);
-                    true
-                }))
         });
     }
 

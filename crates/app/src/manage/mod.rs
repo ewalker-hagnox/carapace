@@ -28,7 +28,6 @@ use carapace_core::error::CommandError;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{App, Context, SharedString, Window};
 
@@ -491,12 +490,12 @@ pub fn move_node_asking(node_id: String, to: Destination, window: &mut Window, c
                 t("common.cancel", "Cancel"),
                 t("projectTree.moveDialog.move", "Move"),
                 ButtonVariant::Primary,
+                move |_, cx| {
+                    let (id, d) = (to.0.clone(), to.1.clone());
+                    move_node(id, d.project_id, d.parent_id, cx);
+                    true
+                },
             )
-            .button_props(DialogButtonProps::default().on_ok(move |_, _, cx| {
-                let (id, d) = (to.0.clone(), to.1.clone());
-                move_node(id, d.project_id, d.parent_id, cx);
-                true
-            }))
     });
 }
 

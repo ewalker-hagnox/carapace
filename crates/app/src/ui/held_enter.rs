@@ -183,8 +183,7 @@ mod tests {
             let answered = answered.clone();
             alert
                 .title("Sure?")
-                .answers("No", "Yes", ButtonVariant::Danger)
-                .on_ok(move |_, _, _| {
+                .answers("No", "Yes", ButtonVariant::Danger, move |_, _| {
                     answered.set(answered.get() + 1);
                     true
                 })

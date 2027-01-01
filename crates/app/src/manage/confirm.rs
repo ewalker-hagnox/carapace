@@ -7,7 +7,6 @@ use carapace_core::config::{Node, jump};
 use carapace_core::edit;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::{App, SharedString, Window};
 
 use super::{call, go_to, notify_error};
@@ -223,11 +222,11 @@ fn confirm_then(
                 t("common.cancel", "Cancel"),
                 t("common.delete", "Delete"),
                 ButtonVariant::Danger,
+                move |_, cx| {
+                    delete(cx);
+                    true
+                },
             )
-            .button_props(DialogButtonProps::default().on_ok(move |_, _, cx| {
-                delete(cx);
-                true
-            }))
     });
 }
 
