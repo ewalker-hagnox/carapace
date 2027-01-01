@@ -41,8 +41,7 @@ use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
 use crate::keys::KeyStore;
 use crate::model::{Address, AppModel};
-use crate::shell::workspace::{TabInfo, TabItem, Workspace};
-use crate::ui::DotStatus;
+use crate::shell::workspace::{TabInfo, TabItem, TabStatus, Workspace};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AuthKind {
@@ -761,7 +760,7 @@ impl TabItem for HostEditor {
         };
         TabInfo {
             title,
-            status: DotStatus::Idle.into(),
+            status: TabStatus::Plain,
             host_id: self.host_id.clone(),
         }
     }

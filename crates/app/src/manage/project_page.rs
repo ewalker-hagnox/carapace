@@ -347,19 +347,20 @@ impl ProjectPage {
                             let (p2, e2, this) = (project.clone(), env.clone(), this.clone());
                             let (p3, e3) = (project.clone(), env.clone());
                             menu.item(
-                                PopupMenuItem::new(t("variables.layers.edit", "Edit…")).on_click(
-                                    move |_, window, cx| {
+                                PopupMenuItem::new(t("variables.layers.edit", "Edit…"))
+                                    .icon(IconName::Pencil)
+                                    .on_click(move |_, window, cx| {
                                         environments::edit_environment(
                                             p1.clone(),
                                             e1.clone(),
                                             window,
                                             cx,
                                         )
-                                    },
-                                ),
+                                    }),
                             )
                             .item(
                                 PopupMenuItem::new(t("variables.layers.duplicate", "Duplicate…"))
+                                    .icon(IconName::CopyPlus)
                                     .on_click(move |_, window, cx| {
                                         let this = this.clone();
                                         environments::duplicate_environment(
@@ -378,6 +379,7 @@ impl ProjectPage {
                             .separator()
                             .item(
                                 PopupMenuItem::new(t("variables.layers.delete", "Delete…"))
+                                    .icon(IconName::Trash)
                                     .on_click(move |_, window, cx| {
                                         environments::delete_environment(
                                             p3.clone(),
