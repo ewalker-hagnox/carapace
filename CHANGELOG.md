@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- Saved commands: keep the shell commands you retype at Home or in a project, next to your hosts and requests, and insert or run them from a terminal with Ctrl+Shift+P (Cmd+Shift+P on macOS). A command uses the variables of the terminal's environment as `{{name}}`, and the exact text is shown before it is sent. A text with several lines asks before it runs. Secret variables are not allowed in a command. Once a command is saved, older versions of Carapace refuse `data.json`, and exported files that hold commands. See [Saved commands](docs/commands.md).
+
 ## 0.8.0 (2027-01-01)
 
 ### Changes
