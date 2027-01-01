@@ -905,5 +905,12 @@ fn connection_ids_and_bound_targets() {
     assert_eq!(k.bound_to(SecretKind::Passphrase), "~/.ssh/id");
 }
 
+#[tokio::test]
+async fn small_requests_do_not_wait_for_the_one_before() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    assert!(dial("127.0.0.1", port).await.unwrap().nodelay().unwrap());
+}
+
 mod interactive;
 mod probe;
