@@ -68,7 +68,7 @@ async fn jobs_in_turn_share_one_channel_and_jobs_at_once_have_their_own() {
     w.conns.sftp.on_open(Box::new(move |_| {
         seen.fetch_add(1, Ordering::SeqCst);
     }));
-    let sources = w.files(3, 256 * 1024);
+    let sources = w.files(3, 4 * 1024 * 1024);
     for _ in 0..3 {
         for source in &sources {
             let v = w
