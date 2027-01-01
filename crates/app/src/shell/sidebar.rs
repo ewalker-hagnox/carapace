@@ -16,8 +16,8 @@ use gpui_kit::component::{ActiveTheme as _, Collapsible, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, StyleRefinement,
-    Styled as _, WeakEntity, Window, div, px,
+    Overflow, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, WeakEntity, Window, div, px,
 };
 
 /// Room for the App block: its padding, heading and three links.
@@ -157,7 +157,7 @@ impl Sidebar {
                     _ => parent.map(str::to_owned),
                 };
                 let drag = (id.clone(), label.clone(), into);
-                match node {
+                unclipped(match node {
                     Node::Collection(_) => SidebarMenuItem::new(label)
                         .id(SharedString::from(format!("node-{id}")))
                         .suffix(move |_, _| drop_layer(drag.clone()))
@@ -222,7 +222,7 @@ impl Sidebar {
                                 manage::node_context_menu(popup, &edit)
                             })
                     }
-                }
+                })
             })
             .collect()
     }
@@ -249,7 +249,7 @@ impl Sidebar {
     ) -> SidebarMenuItem {
         let workspace = self.workspace.clone();
         let active = *current == route;
-        SidebarMenuItem::new(label)
+        unclipped(SidebarMenuItem::new(label))
             .icon(icon)
             .active(active)
             .on_click(move |_, _, cx| {
@@ -265,7 +265,7 @@ impl Sidebar {
         let workspace = self.workspace.read(cx);
         let showing = workspace.active.is_none() && workspace.route == route;
         let target = self.workspace.clone();
-        SidebarMenuItem::new(t("sidebar.dashboard", "Dashboard"))
+        unclipped(SidebarMenuItem::new(t("sidebar.dashboard", "Dashboard")))
             .id("sidebar-dashboard")
             .icon(IconName::LayoutDashboard)
             .active(showing)
@@ -309,6 +309,13 @@ impl Sidebar {
             tag.small().child(count.to_string()).into_any_element()
         })
     }
+}
+
+/// Kit rows clip their sides, which cuts the keyboard focus ring drawn around them; the label
+/// has its own clipping.
+fn unclipped(mut item: SidebarMenuItem) -> SidebarMenuItem {
+    item.style().overflow.x = Some(Overflow::Visible);
+    item
 }
 
 /// A tree row being dragged: its node id and name.
@@ -391,32 +398,37 @@ fn drop_layer(
         .on_drop(move |d: &DraggedNode, _, cx| move_into(&d.id, target.clone(), cx))
 }
 
-/// The All / Hosts / Requests switch above the tree.
+/// The All / Hosts / Requests switch above the tree. In a narrow sidebar the labels are cut,
+/// with the whole word in a tooltip.
 fn show_switch(show: Option<SidebarFilter>, this: WeakEntity<Sidebar>) -> impl IntoElement {
+    let choice = |id: &'static str, label: SharedString, selected: bool| {
+        Button::new(id)
+            .flex_auto()
+            .min_w_0()
+            .tooltip(label.clone())
+            .label(label)
+            .selected(selected)
+    };
     ButtonGroup::new("sidebar-show")
         .small()
         .outline()
+        .compact()
         .w_full()
-        .child(
-            Button::new("sidebar-show-all")
-                .flex_1()
-                .label(t("dashboard.toolbar.all", "All"))
-                .selected(show.is_none()),
-        )
-        .child(
-            Button::new("sidebar-show-hosts")
-                .flex_1()
-                .icon(IconName::Server)
-                .label(t("projectHome.hosts", "Hosts"))
-                .selected(show == Some(SidebarFilter::Hosts)),
-        )
-        .child(
-            Button::new("sidebar-show-requests")
-                .flex_1()
-                .icon(IconName::Globe)
-                .label(t("sidebar.requests", "Requests"))
-                .selected(show == Some(SidebarFilter::Requests)),
-        )
+        .child(choice(
+            "sidebar-show-all",
+            t("dashboard.toolbar.all", "All"),
+            show.is_none(),
+        ))
+        .child(choice(
+            "sidebar-show-hosts",
+            t("projectHome.hosts", "Hosts"),
+            show == Some(SidebarFilter::Hosts),
+        ))
+        .child(choice(
+            "sidebar-show-requests",
+            t("sidebar.requests", "Requests"),
+            show == Some(SidebarFilter::Requests),
+        ))
         .on_click(move |selected, _, cx| {
             let show = match selected.first() {
                 Some(1) => Some(SidebarFilter::Hosts),
@@ -427,8 +439,7 @@ fn show_switch(show: Option<SidebarFilter>, this: WeakEntity<Sidebar>) -> impl I
         })
 }
 
-/// A block of the sidebar that lights up under the pointer, like the pickers' header: the
-/// filter, the switch and the tree they act on, or the App links.
+/// A block of the sidebar: the filter, the switch and the tree they act on, or the App links.
 #[derive(Clone)]
 struct Panel {
     /// Links above the filter: the scope's dashboard.
@@ -489,16 +500,12 @@ impl SidebarItem for Panel {
         cx: &mut App,
     ) -> impl IntoElement {
         let id = id.into();
-        // Lighter than the header's full accent: hovered and selected rows inside use the
-        // accent too and must stay visible on it.
-        let hover = cx.theme().sidebar_accent.opacity(0.5);
         let collapsed = self.collapsed;
         v_flex()
             .id(id.clone())
             .gap_2()
             .p_2()
             .rounded(cx.theme().radius)
-            .hover(move |style| style.bg(hover))
             .when(self.tree.is_some(), |panel| {
                 panel
                     .drag_over::<DraggedNode>(|style, d, _, cx| {
@@ -588,7 +595,10 @@ impl Render for Sidebar {
             .w_full()
             .flex_1()
             .min_h_0()
-            .header(SidebarHeader::new().child(super::scope_picker::pickers(self.model.read(cx))))
+            // The space under the header stays while the list scrolls.
+            .header(div().w_full().pb_2().child(
+                SidebarHeader::new().child(super::scope_picker::pickers(self.model.read(cx))),
+            ))
             .child(Panel::tree(
                 SidebarMenu::new().child(self.dashboard_link(model, cx)),
                 self.filter.clone(),
@@ -795,5 +805,50 @@ mod tests {
             assert!(shown(&empty.id, Some(SidebarFilter::Hosts)));
             assert!(shown(&empty.id, Some(SidebarFilter::Requests)));
         });
+    }
+
+    /// At the smallest width of the shell's split, every choice of the switch stays in the
+    /// sidebar.
+    #[gpui_kit::test]
+    fn the_switch_fits_a_narrow_sidebar(cx: &mut TestAppContext) {
+        use gpui_kit::AppContext as _;
+        use gpui_kit::base::Root;
+        use gpui_kit::test::TestWindowExt as _;
+        use gpui_kit::{px, size};
+
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let (backend, _memory) = Backend::for_tests(dir.path().to_path_buf());
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_reduce_motion(true);
+            cx.set_global(backend);
+            crate::model::init(cx);
+            super::super::workspace::init(cx);
+        });
+        let handle = cx.add_window(|window, cx| {
+            let view = cx.new(|cx| Sidebar::new(window, cx));
+            Root::new(view, window, cx)
+        });
+        let handle: gpui_kit::AnyWindowHandle = handle.into();
+        gpui_kit::VisualTestContext::from_window(handle, cx)
+            .simulate_resize(size(px(200.), px(600.)));
+        cx.run_until_parked();
+        cx.update_window(handle, |_, w, cx| {
+            w.render_frame(cx);
+            let mut end = px(0.);
+            for id in [
+                "sidebar-show-all",
+                "sidebar-show-hosts",
+                "sidebar-show-requests",
+            ] {
+                let bounds = w.find(id).bounds();
+                assert!(bounds.left() >= end - px(1.), "{id} overlaps: {bounds:?}");
+                assert!(bounds.size.width > px(0.), "{id}");
+                end = bounds.right();
+            }
+            assert!(end <= px(200.), "the switch ends at {end:?}");
+        })
+        .unwrap();
     }
 }
