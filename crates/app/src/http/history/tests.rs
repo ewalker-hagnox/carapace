@@ -1,6 +1,6 @@
 use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use carapace_core::config::model::{
@@ -24,16 +24,22 @@ use crate::model::AppModel;
 
 /// Answers every request with a JSON body and a session cookie.
 fn server() -> u16 {
+    holding_server().0
+}
+
+/// The same, with `/slow` held until the sender sends or is dropped.
+fn holding_server() -> (u16, mpsc::Sender<()>) {
     const BODY: &str = r#"{"access_token":"tok-from-server"}"#;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
+    let (release, released) = mpsc::channel();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut s) = stream else { break };
             let mut buf = [0u8; 8192];
             let n = s.read(&mut buf).unwrap_or(0);
             if buf[..n].windows(5).any(|w| w == b"/slow") {
-                std::thread::sleep(Duration::from_millis(1500));
+                let _ = released.recv();
             }
             let response = format!(
                 "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nSet-Cookie: sid=cookie-9f\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{BODY}",
@@ -42,7 +48,7 @@ fn server() -> u16 {
             let _ = s.write_all(response.as_bytes());
         }
     });
-    port
+    (port, release)
 }
 
 struct Fixture {
@@ -545,7 +551,8 @@ fn deleting_and_clearing_ask_first(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_send_shows_its_response_and_a_late_one_joins_the_list(cx: &mut TestAppContext) {
-    let f = Fixture::new(server(), cx);
+    let (port, release) = holding_server();
+    let f = Fixture::new(port, cx);
     f.send(cx);
     f.click("resp-history", cx);
     f.wait_for("history-delete-0", cx);
@@ -574,6 +581,7 @@ fn a_send_shows_its_response_and_a_late_one_joins_the_list(cx: &mut TestAppConte
     f.wait_for("history-delete-0", cx);
     assert!(f.view.read_with(cx, |v, _| v.sending()));
     assert!(!f.shows("history-delete-1", cx));
+    release.send(()).unwrap();
     f.wait_for("history-delete-1", cx);
     assert!(f.shows("history-back", cx));
 }
