@@ -2,7 +2,7 @@ use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use tokio::sync::{oneshot, watch};
@@ -73,6 +73,17 @@ impl Inner {
         claim(&mut lock(self), &key, CLEANUP_OWNER).then(|| Claim { inner: self, key })
     }
 
+    /// Keeps `remote` as the channel to clean `server` (a `server_key`) with.
+    pub(super) fn reached(&self, server: &str, remote: &Arc<Remote>) {
+        let mut st = lock(self);
+        st.servers.retain(|_, r| r.strong_count() > 0);
+        st.servers.insert(server.to_owned(), Arc::downgrade(remote));
+    }
+
+    pub(super) fn channel(&self, server: &str) -> Option<Arc<Remote>> {
+        lock(self).servers.get(server)?.upgrade()
+    }
+
     /// Empties the journal of what finished, unless a job is still writing: the last one does.
     pub(super) async fn settle(&self) {
         let idle = lock(self).claims.is_empty();
@@ -102,6 +113,8 @@ struct State {
     resuming: VecDeque<String>,
     /// Temporary files and destinations being written, with the job writing each.
     claims: HashMap<String, String>,
+    /// The channel last opened to each server, by `server_key`.
+    servers: HashMap<String, Weak<Remote>>,
 }
 
 struct Job {
@@ -282,6 +295,12 @@ impl Ctl {
 
     pub fn unclaim(&self, key: &str) {
         lock(&self.inner).claims.remove(key);
+    }
+
+    /// Cleans `server` once more, for a file this job left there and no longer claims: a
+    /// connection made meanwhile was cleaned before the claim ended.
+    pub fn left_on(&self, server: &str) {
+        tokio::spawn(cleanup::on_server(self.inner.clone(), server.to_owned()));
     }
 
     /// Pauses the job until the user decides, giving its slot to the queue meanwhile.
@@ -680,6 +699,12 @@ async fn run_job(ctl: Ctl, spec: Spec, go: oneshot::Receiver<()>) {
 #[cfg(test)]
 pub(super) fn running_count(m: &TransferManager) -> usize {
     lock(&m.inner).running
+}
+
+/// What a job does once it released a file it left on `server`.
+#[cfg(test)]
+pub(super) async fn released_on(m: &TransferManager, server: &str) {
+    cleanup::on_server(m.inner.clone(), server.to_owned()).await;
 }
 
 /// Claims a path as a running job does.

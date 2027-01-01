@@ -432,6 +432,9 @@ impl Runner<'_> {
                 self.journal(move |j| j.done(entry)).await;
             }
             self.ctl.unclaim(&key);
+            if let Some(server) = self.server.as_deref().filter(|_| left) {
+                self.ctl.left_on(server);
+            }
             match result {
                 Err(Stop::Failed(FsError::AlreadyExists(p))) if !state.created && p == temp => {
                     continue;

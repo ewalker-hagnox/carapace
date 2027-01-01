@@ -54,6 +54,8 @@ pub struct Extra {
     pub denied_files: HashSet<String>,
     /// Every write fails.
     pub fail_writes: bool,
+    /// How many of the next removals fail.
+    pub fail_removes: u32,
     pub fsyncs: u64,
 }
 
@@ -142,6 +144,9 @@ impl MemFs {
     }
     pub fn set_fail_writes(&self, on: bool) {
         self.3.lock().unwrap().fail_writes = on;
+    }
+    pub fn set_fail_removes(&self, n: u32) {
+        self.3.lock().unwrap().fail_removes = n;
     }
     pub fn fsyncs(&self) -> u64 {
         self.3.lock().unwrap().fsyncs
@@ -613,6 +618,13 @@ impl russh_sftp::server::Handler for MemSftp {
 
     async fn remove(&mut self, id: u32, filename: String) -> Result<Status, Self::Error> {
         let path = MemFs::absolute(&filename);
+        {
+            let left = &mut self.fs.3.lock().unwrap().fail_removes;
+            if *left > 0 {
+                *left -= 1;
+                return Err(StatusCode::Failure);
+            }
+        }
         let mut map = self.fs.0.lock().unwrap();
         match map.get(&path) {
             None => Err(StatusCode::NoSuchFile),

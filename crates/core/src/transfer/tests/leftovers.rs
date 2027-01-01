@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::ssh::test_server::{ed25519, trust_only};
-use crate::transfer::journal::FILE;
-use crate::transfer::manager::claim_path;
+use crate::transfer::journal::{FILE, server_key};
+use crate::transfer::manager::{claim_path, released_on};
 
 /// The part file of `big` on the server or on this machine.
 fn remote_part(server: &TestServer) -> Option<String> {
@@ -399,23 +399,52 @@ async fn an_entry_that_outlived_its_file_deletes_nothing() {
 }
 
 #[tokio::test]
-async fn a_claimed_leftover_is_tried_again() {
+async fn a_file_released_after_a_reconnect_goes_without_another_one() {
     let (server, app_home, part) = cut_upload(162).await;
     let conns = conns_for(&server);
     conns.ssh.connect().await.unwrap();
     let (m, _rx) = queue(&conns, app_home.path());
     m.clean_local().await;
     let claim = claim_path(&m, &format!("remote:{part}"));
-    let cleanup = tokio::spawn(m.clean_remote(conns.remote(CONN).await.unwrap()));
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let remote = conns.remote(CONN).await.unwrap();
+    let key = server_key(remote.identity()).unwrap();
+    m.clean_remote(remote).await;
+    released_on(&m, &key).await;
     assert!(server.fs().get(&part).is_some());
+    assert!(journal(app_home.path()).contains(&part));
+
     drop(claim);
-    timeout(Duration::from_secs(20), cleanup)
-        .await
-        .unwrap()
-        .unwrap();
+    released_on(&m, "another server").await;
+    assert!(server.fs().get(&part).is_some());
+    released_on(&m, &key).await;
     assert_eq!(server.fs().get(&part), None);
     assert_eq!(journal(app_home.path()), "");
+    assert_eq!(server.sftp_opens(), 2);
+}
+
+#[tokio::test]
+async fn a_file_a_job_leaves_is_cleaned_once_released() {
+    let mut w = world(164).await;
+    hook(&w.conns, &w.m);
+    fs::write(w.lp("big"), bytes(1, BIG)).unwrap();
+    w.server.fs().set_delay(5);
+    w.server.fs().set_fail_removes(1);
+    let big = [w.lp("big")];
+    let ids = w
+        .enqueue(Direction::Upload, &big, HOME, ConflictPolicy::Ask)
+        .await
+        .unwrap();
+    w.until("progress", |s| {
+        s.views.get(&ids[0]).is_some_and(|v| v.done_bytes > 0)
+    })
+    .await;
+    let part = remote_part(&w.server).unwrap();
+    w.m.cancel(&ids[0]).unwrap();
+    assert_eq!(w.finish(&ids).await[0].state, TransferState::Cancelled);
+    eventually("the part file to go", || {
+        w.server.fs().get(&part).is_none() && journal(w.home.path()).is_empty()
+    })
+    .await;
 }
 
 #[tokio::test]

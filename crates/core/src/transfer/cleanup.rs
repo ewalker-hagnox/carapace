@@ -21,9 +21,6 @@ use crate::sftp::Remote;
 /// An instance that quits or is being replaced by an update can still hold the journal.
 const OPEN_TRIES: u32 = 10;
 const OPEN_WAIT: Duration = Duration::from_secs(1);
-/// A job cut by a lost connection holds its file while it stops, at most about ten seconds.
-const CLAIMED_TRIES: u32 = 5;
-const CLAIMED_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Outcome {
@@ -132,50 +129,49 @@ pub async fn remote(inner: Arc<Inner>, remote: Arc<Remote>) {
     };
     let journal = inner.journal.clone();
     let _ = blocking(move || Ok(journal.open())).await;
-    let channel = Arc::downgrade(&remote);
+    // Before the pass: a job that releases a file after the pass went by it finds the channel.
+    inner.reached(&server, &remote);
     drop(remote);
+    on_server(inner, server).await;
+}
+
+/// Removes what nobody claims on `server`, over the channel last opened to it. A file still
+/// claimed is left to its job, which calls this again once it released the file.
+pub async fn on_server(inner: Arc<Inner>, server: String) {
     let mut removed = 0;
-    for n in 0..CLAIMED_TRIES {
-        if n > 0 {
-            tokio::time::sleep(CLAIMED_WAIT).await;
-        }
-        // Not held while waiting, so that an unused channel can close.
-        let Some(remote) = channel.upgrade() else {
+    while let Some(remote) = inner.channel(&server) {
+        if remote_pass(&inner, &remote, &server, &mut removed).await {
             break;
-        };
-        match remote_pass(&inner, &remote, &server, &mut removed).await {
-            Pass::Claimed => {}
-            Pass::Over => break,
+        }
+        // The pass of a newer channel may have gone by the file this one was holding.
+        if inner
+            .channel(&server)
+            .is_none_or(|r| Arc::ptr_eq(&r, &remote))
+        {
+            break;
         }
     }
     finish(&inner, removed).await;
 }
 
-enum Pass {
-    Over,
-    /// Some files are still claimed by a job.
-    Claimed,
-}
-
-async fn remote_pass(inner: &Inner, remote: &Remote, server: &str, removed: &mut u32) -> Pass {
-    let mut pass = Pass::Over;
+/// `false` when the channel stopped answering midway.
+async fn remote_pass(inner: &Inner, remote: &Remote, server: &str, removed: &mut u32) -> bool {
     for left in leftovers(inner, Some(server.to_owned())).await {
         let Some(_claim) = inner.claim(format!("remote:{}", left.path)) else {
-            pass = Pass::Claimed;
             continue;
         };
         if !holds(inner, left.id).await {
             continue;
         }
         match remove_remote(remote, &left.path).await {
-            // The channel is gone; the next one goes on from here.
-            Outcome::Later => return Pass::Over,
+            // The next channel goes on from here.
+            Outcome::Later => return false,
             Outcome::Removed => *removed += 1,
             Outcome::NotOurs => {}
         }
         done(inner, left.id).await;
     }
-    pass
+    true
 }
 
 async fn remove_remote(remote: &Remote, path: &str) -> Outcome {
