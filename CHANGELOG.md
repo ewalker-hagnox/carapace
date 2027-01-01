@@ -2,8 +2,21 @@
 
 ## Unreleased
 
+### Changes
+
+- Project cards on Home count saved requests too.
+- Sizes of HTTP bodies are in KiB and MiB, as in Files. Limits in texts use the same units.
+
 ### Fixes
 
+- Sidebar: the **All**, **Hosts** and **Requests** buttons stay inside a narrow sidebar, the list no longer scrolls right up to the pickers, the blocks no longer light up under the pointer, and the keyboard focus ring of a row keeps its sides.
+- Deleting an environment says that it cannot be undone.
+- History: the reason of a failed send ends with a full stop.
+- Files: selecting a row no longer moves its content.
+- Import curl: with the variables unchecked, the notes under the credentials no longer say that variables are created.
+- The host editor tabs have no status dot.
+- The menu of an environment has icons.
+- German and Chinese use one word for secrets.
 - Transfers: the hidden `.carapace-part` file of an upload cut by a lost connection is also removed when you reconnect before the upload has finished stopping. Before, it could stay until the server's files were opened again. An empty one that the server made while the connection was lost is removed too. Before, it stayed for good.
 - Transfers on Windows: a download into a path over 240 characters with a folder name ending in a dot no longer fails.
 

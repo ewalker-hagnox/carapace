@@ -13,9 +13,9 @@ use gpui_kit::{
     Styled as _, Subscription, Task, Window, div,
 };
 
-use super::super::format;
 use super::{Emptied, confirm, mode, problem};
 use crate::backend::BackendExt as _;
+use crate::files::listing::format_size;
 use crate::i18n::{t, tf};
 use crate::ui::notice;
 
@@ -74,7 +74,7 @@ pub fn settings_group(cx: &App) -> SettingGroup {
                 div().text_sm().text_color(crate::theme::status_text(cx.theme().warning, cx)).child(tf(
                     "settings.history.bodiesNote",
                     "Response bodies can hold tokens or personal data that Carapace cannot recognise. The first {size} of each text body is stored.",
-                    &[("size", &format::size(MAX_STORED_BODY as u64))],
+                    &[("size", &format_size(MAX_STORED_BODY as u64))],
                 ))
             })
             .id("history-bodies-note"),
@@ -149,7 +149,7 @@ impl UsageLine {
                 "{count, plural, one {# entry} other {# entries}}, {size}",
                 &[
                     ("count", &usage.entries.to_string()),
-                    ("size", &format::size(usage.bytes)),
+                    ("size", &format_size(usage.bytes)),
                 ],
             ),
             Some(Err(e)) => problem(*e).0,

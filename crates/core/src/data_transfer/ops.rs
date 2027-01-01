@@ -129,7 +129,7 @@ fn read_error(e: &io::Error) -> CommandError {
             "too_large",
             crate::text!(
                 "errors.dataTransfer.fileTooLarge",
-                "Carapace data files are at most {max} MB.",
+                "Carapace data files are at most {max} MiB.",
                 max = format::MAX_FILE_BYTES / (1024 * 1024)
             ),
         ),
@@ -796,7 +796,7 @@ pub fn export_too_large() -> CommandError {
         "too_large",
         crate::text!(
             "errors.dataTransfer.exportTooLarge",
-            "The export would be larger than {max} MB, more than Carapace can import. Export one project at a time.",
+            "The export would be larger than {max} MiB, more than Carapace can import. Export one project at a time.",
             max = format::MAX_FILE_BYTES / (1024 * 1024)
         ),
     )

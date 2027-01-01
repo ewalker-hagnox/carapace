@@ -47,6 +47,7 @@
     "item": "{name} : {source}",
     "title": "{count, plural, one {# identifiant secret trouvé} other {# identifiants secrets trouvés}}",
     "note": "Ils ne sont pas écrits dans les requêtes. Chacun va dans une variable secrète que les requêtes référencent.",
+    "noteNotAdded": "Ils ne sont pas écrits dans les requêtes, qui référencent des variables secrètes qui ne sont pas ajoutées.",
     "store": "Enregistrer ces identifiants dans le trousseau",
     "storeNote": "Sans cela, les variables secrètes sont créées vides et vous les renseignez vous-même."
   },

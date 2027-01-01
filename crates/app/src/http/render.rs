@@ -638,7 +638,7 @@ impl RequestView {
                 } else if text.len() > carapace_core::http::format::PRETTY_CAP {
                     Some(Some(t(
                         "requests.body.formatTooLarge",
-                        "Formatting off for bodies over 1 MB",
+                        "Formatting off for bodies over 1 MiB",
                     )))
                 } else if format.is_none() {
                     Some(Some(t(
@@ -795,12 +795,10 @@ impl RequestView {
                     .aria_label(t("requests.body.editor", "Request body")),
             )
             .when(too_large, |d| {
-                d.child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().danger)
-                        .child(t("requests.body.tooLarge", "The body is larger than 1 MB.")),
-                )
+                d.child(div().text_xs().text_color(cx.theme().danger).child(t(
+                    "requests.body.tooLarge",
+                    "The body is larger than 1 MiB.",
+                )))
             })
     }
 

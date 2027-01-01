@@ -47,6 +47,7 @@
     "item": "{name}: {source}",
     "title": "{count, plural, one {# Zugangsdatum gefunden} other {# Zugangsdaten gefunden}}",
     "note": "Sie werden nicht in die Anfragen geschrieben. Jedes landet in einer geheimen Variable, auf die die Anfragen verweisen.",
+    "noteNotAdded": "Sie werden nicht in die Anfragen geschrieben; diese verweisen auf geheime Variablen, die nicht hinzugefügt werden.",
     "store": "Diese Zugangsdaten im Schlüsselbund speichern",
     "storeNote": "Ohne diese Option werden die geheimen Variablen leer angelegt und Sie füllen sie selbst aus."
   },

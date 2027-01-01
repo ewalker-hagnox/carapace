@@ -24,6 +24,7 @@ use super::format;
 use super::history::{self, HistoryView};
 use super::kv::KvRows;
 use crate::backend::BackendExt as _;
+use crate::files::listing::format_size;
 use crate::i18n::{error_text, t, tf};
 use crate::model::AppModel;
 use crate::shell::workspace::{TabInfo, TabItem, TabStatus, Work};
@@ -1453,7 +1454,7 @@ impl RequestView {
                             "Saved {file}. Only the first {size} was received.",
                             &[
                                 ("file", &file),
-                                ("size", &format::size(http::KEEP_CAP as u64)),
+                                ("size", &format_size(http::KEEP_CAP as u64)),
                             ],
                         )
                     } else {

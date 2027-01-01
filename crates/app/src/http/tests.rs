@@ -74,7 +74,7 @@ fn wait(cx: &mut VisualTestContext, done: impl Fn(&mut VisualTestContext) -> boo
 fn tab(v: &RequestView, cx: &gpui_kit::App) -> (Work, String) {
     match v.tab_info(cx).status {
         TabStatus::Work { state, description } => (state, description.to_string()),
-        TabStatus::Connection(_) => panic!("a request has no connection of its own"),
+        other => panic!("a request has no connection of its own: {other:?}"),
     }
 }
 

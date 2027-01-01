@@ -78,7 +78,7 @@
     "saveFirst": "Speichern oder schließen Sie {name} zuerst in Carapace.",
     "noticeTitle": "Bevor Sie außerhalb von Carapace bearbeiten",
     "settingNotSaved": "Einstellung nicht gespeichert",
-    "sensitiveTitle": "Eine Datei kopieren, die Secrets enthalten kann?",
+    "sensitiveTitle": "Eine Datei kopieren, die geheime Werte enthalten kann?",
     "sensitiveContent": "{name} kann Schlüssel, Passwörter oder Tokens enthalten. Während Sie die Datei bearbeiten, wird eine Kopie im Klartext auf diesem Computer gespeichert (nur Ihr Konto kann sie lesen).",
     "openAnyway": "Trotzdem öffnen",
     "permissionDenied": "Sie haben keine Berechtigung, {name} auf {host} zu lesen.",

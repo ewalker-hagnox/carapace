@@ -108,7 +108,7 @@
       "secretTitle": "Este archivo contiene un valor secreto",
       "secretNext": "Quítalo del archivo y defínelo en Variables.",
       "tooLargeTitle": "Este archivo es demasiado grande",
-      "tooLargeDetail": "Los archivos de datos de Carapace ocupan como máximo 8 MB.",
+      "tooLargeDetail": "Los archivos de datos de Carapace ocupan como máximo 8 MiB.",
       "unreadableTitle": "No se pudo leer el archivo",
       "localDrive": "Elige un archivo de una unidad de este equipo.",
       "keychainUnavailable": "El llavero del sistema no está disponible. No se importó nada.",

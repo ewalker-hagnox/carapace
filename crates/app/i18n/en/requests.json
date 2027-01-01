@@ -128,11 +128,11 @@
     "formatFailed": "Not valid {format}. Nothing was changed.",
     "formatGaveUp": "Formatting stopped: too slow, nested too deeply, or other bodies are still formatting. Nothing was changed.",
     "formatUnsafe": "This {format} cannot be formatted without changing its content. Nothing was changed.",
-    "formatTooLarge": "Formatting off for bodies over 1 MB",
+    "formatTooLarge": "Formatting off for bodies over 1 MiB",
     "formatUnsupported": "No formatter for this content type",
     "invalidJson": "Not valid JSON at line {line}. It is sent as typed.",
     "contentType": "Content type",
-    "tooLarge": "The body is larger than 1 MB.",
+    "tooLarge": "The body is larger than 1 MiB.",
     "filePartsLater": "File parts are not supported yet."
   },
   "auth": {
@@ -201,7 +201,7 @@
     "wrap": "Wrap",
     "body": "Response body",
     "sentBody": "Sent body",
-    "prettyOff": "Formatting off for bodies over 1 MB",
+    "prettyOff": "Formatting off for bodies over 1 MiB",
     "noBody": "No body.",
     "truncated": "Showing the first {shown} of {total}. Save the body to get all of it.",
     "stopped": "The download stopped at {cap}.",

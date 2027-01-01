@@ -56,7 +56,7 @@
   "data": {
     "title": "Daten",
     "nothing": "Noch nichts zu exportieren.",
-    "note": "Exportieren Sie Projekte, Hosts, Sammlungen und Variablen in eine Datei oder importieren Sie eine. Passwörter und andere Secrets sind nie enthalten. App-Einstellungen sind nicht enthalten.",
+    "note": "Exportieren Sie Projekte, Hosts, Sammlungen und Variablen in eine Datei oder importieren Sie eine. Passwörter und andere geheime Werte sind nie enthalten. App-Einstellungen sind nicht enthalten.",
     "export": "Exportieren…",
     "import": "Importieren…",
     "backups": "Sicherungsordner öffnen"

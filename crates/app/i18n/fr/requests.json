@@ -128,11 +128,11 @@
     "formatFailed": "{format} non valide. Rien n’a été modifié.",
     "formatGaveUp": "Mise en forme interrompue : trop lente, imbrication trop profonde, ou d’autres corps sont en cours de mise en forme. Rien n’a été modifié.",
     "formatUnsafe": "Ce {format} ne peut pas être mis en forme sans modifier son contenu. Rien n’a été modifié.",
-    "formatTooLarge": "Mise en forme désactivée au-delà de 1 Mo",
+    "formatTooLarge": "Mise en forme désactivée au-delà de 1 MiB",
     "formatUnsupported": "Aucun formateur pour ce type de contenu",
     "invalidJson": "JSON non valide à la ligne {line}. Il est envoyé tel que saisi.",
     "contentType": "Type de contenu",
-    "tooLarge": "Le corps dépasse 1 Mo.",
+    "tooLarge": "Le corps dépasse 1 MiB.",
     "filePartsLater": "Les parties de type fichier ne sont pas encore prises en charge."
   },
   "auth": {
@@ -201,7 +201,7 @@
     "wrap": "Retour à la ligne",
     "body": "Corps de la réponse",
     "sentBody": "Corps envoyé",
-    "prettyOff": "Mise en forme désactivée au-delà de 1 Mo",
+    "prettyOff": "Mise en forme désactivée au-delà de 1 MiB",
     "noBody": "Aucun corps.",
     "truncated": "Affichage des {shown} premiers sur {total}. Enregistrez le corps pour l’obtenir en entier.",
     "stopped": "Le téléchargement s’est arrêté à {cap}.",

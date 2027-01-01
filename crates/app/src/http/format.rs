@@ -1,4 +1,4 @@
-//! Text helpers of the request tab: durations, sizes, automatic headers. Body formatting
+//! Text helpers of the request tab: durations, automatic headers. Body formatting
 //! lives in `carapace_core::http::format`.
 
 pub use carapace_core::http::format::{PRETTY_CAP, json_error_line};
@@ -9,22 +9,6 @@ pub fn duration(ms: u64) -> String {
         format!("{ms} ms")
     } else {
         format!("{:.1} s", ms as f64 / 1000.0)
-    }
-}
-
-/// "512 B", "1.5 KB", "3.2 MB" (1024 based).
-pub fn size(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
     }
 }
 
@@ -159,12 +143,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn durations_and_sizes_read_naturally() {
+    fn durations_read_naturally() {
         assert_eq!(duration(124), "124 ms");
         assert_eq!(duration(1250), "1.2 s");
-        assert_eq!(size(512), "512 B");
-        assert_eq!(size(1536), "1.5 KB");
-        assert_eq!(size(3 * 1024 * 1024), "3.0 MB");
     }
 
     #[test]

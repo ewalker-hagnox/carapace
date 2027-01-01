@@ -79,7 +79,7 @@
     "noticeTitle": "在 Carapace 外部编辑之前",
     "settingNotSaved": "设置未保存",
     "sensitiveTitle": "复制可能包含机密的文件？",
-    "sensitiveContent": "{name} 可能包含密钥、密码或令牌。编辑期间，它的副本会以明文形式存储在此电脑上（只有您的账户可以读取）。",
+    "sensitiveContent": "{name} 可能包含机密、密码或令牌。编辑期间，它的副本会以明文形式存储在此电脑上（只有您的账户可以读取）。",
     "openAnyway": "仍然打开",
     "permissionDenied": "您没有读取 {host} 上 {name} 的权限。",
     "appNotFound": "未找到编辑器应用。请在“设置”中重新选择。",

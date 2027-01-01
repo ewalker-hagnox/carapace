@@ -192,7 +192,7 @@ fn serialize(cfg: &ConfigFile) -> Result<Vec<u8>, ConfigError> {
         return Err(ConfigError::InvalidInput(crate::text!(
             "errors.config.fileTooLarge",
             "Your data would be larger than {max}. Remove or shorten some requests.",
-            max = format!("{} MB", MAX_FILE_BYTES / (1024 * 1024))
+            max = format!("{} MiB", MAX_FILE_BYTES / (1024 * 1024))
         )));
     }
     Ok(json)

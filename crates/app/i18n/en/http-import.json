@@ -47,6 +47,7 @@
     "item": "{name}: {source}",
     "title": "{count, plural, one {# credential found} other {# credentials found}}",
     "note": "They are not written in the requests. Each one goes into a secret variable that the requests refer to.",
+    "noteNotAdded": "They are not written in the requests, which refer to secret variables that are not added.",
     "store": "Store these credentials in the keychain",
     "storeNote": "Without it, the secret variables are created empty and you fill them in."
   },

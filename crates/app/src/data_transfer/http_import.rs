@@ -20,7 +20,8 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FontWeight, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Subscription, Task, Window, div, px,
+    Render, SharedString, Styled as _, Subscription, Task, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::{count_text, join, notify_error, pick_open};
@@ -383,6 +384,17 @@ impl HttpImportView {
 
         let credentials: Vec<&ImportedVariable> = imported.credentials().collect();
         if !credentials.is_empty() {
+            let note = if new_vars > 0 && !self.add_variables {
+                t(
+                    "httpImport.credentials.noteNotAdded",
+                    "They are not written in the requests, which refer to secret variables that are not added.",
+                )
+            } else {
+                t(
+                    "httpImport.credentials.note",
+                    "They are not written in the requests. Each one goes into a secret variable that the requests refer to.",
+                )
+            };
             let mut list = v_flex().gap_1().text_sm();
             for v in &credentials {
                 list = list.child(credential_label(v));
@@ -395,10 +407,7 @@ impl HttpImportView {
                         "{count, plural, one {# credential found} other {# credentials found}}",
                         &[("count", &credentials.len().to_string())],
                     )))
-                    .child(div().text_sm().text_color(muted).child(t(
-                        "httpImport.credentials.note",
-                        "They are not written in the requests. Each one goes into a secret variable that the requests refer to.",
-                    )))
+                    .child(div().text_sm().text_color(muted).child(note))
                     .child(list)
                     .child(
                         Checkbox::new("http-import-credentials")
@@ -414,10 +423,12 @@ impl HttpImportView {
                                 cx.notify();
                             })),
                     )
-                    .child(div().text_xs().text_color(muted).child(t(
-                        "httpImport.credentials.storeNote",
-                        "Without it, the secret variables are created empty and you fill them in.",
-                    ))),
+                    .when(self.add_variables, |section| {
+                        section.child(div().text_xs().text_color(muted).child(t(
+                            "httpImport.credentials.storeNote",
+                            "Without it, the secret variables are created empty and you fill them in.",
+                        )))
+                    }),
             );
         }
 
