@@ -18,7 +18,7 @@ use super::types::{
 };
 use crate::files::{self, FsError};
 use crate::localfs;
-use crate::sftp::{self, Remote};
+use crate::sftp::{self, Lane, Remote};
 use crate::ssh::SessionEnd;
 
 pub const MAX_RUNNING: usize = 3;
@@ -36,9 +36,16 @@ pub type Emit = Arc<dyn Fn(TransferEvent) -> bool + Send + Sync>;
 
 pub type RemoteFuture<'a> = Pin<Box<dyn Future<Output = Result<Arc<Remote>, FsError>> + Send + 'a>>;
 
-/// Hands out the shared SFTP channel of a live connection (`NotConnected` otherwise).
+pub type LaneFuture<'a> = Pin<Box<dyn Future<Output = Option<Lane>> + Send + 'a>>;
+
 pub trait Connections: Send + Sync + 'static {
+    /// The shared SFTP channel of a live connection (`NotConnected` otherwise).
     fn remote<'a>(&'a self, connection_id: &'a str) -> RemoteFuture<'a>;
+
+    /// A channel for one running job. `None`: the job uses the shared one.
+    fn lane<'a>(&'a self, _connection_id: &'a str) -> LaneFuture<'a> {
+        Box::pin(std::future::ready(None))
+    }
 }
 
 /// Told about every job that reached done, failed or cancelled, outside the queue lock.

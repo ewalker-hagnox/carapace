@@ -6,6 +6,7 @@
 
 - Project cards on Home count saved requests too.
 - Sizes of HTTP bodies are in KiB and MiB, as in Files. Limits in texts use the same units.
+- Transfers: each running job uses an SFTP session of its own. On a server with a slow or busy disk, folders open without waiting for the transfers, and several jobs no longer wait for each other. Nothing changes when the network is the limit. A server that allows no more sessions gets the jobs on the file explorer's session, as before. See [Transfers](docs/file-transfer.md#transfers).
 
 ### Fixes
 

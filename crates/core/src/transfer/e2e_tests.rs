@@ -43,6 +43,10 @@ impl Connections for Conns {
     fn remote<'a>(&'a self, connection_id: &'a str) -> RemoteFuture<'a> {
         Box::pin(async move { self.sftp.channel(&self.ssh, connection_id).await })
     }
+
+    fn lane<'a>(&'a self, connection_id: &'a str) -> LaneFuture<'a> {
+        Box::pin(self.sftp.lane(&self.ssh, connection_id))
+    }
 }
 
 struct World {

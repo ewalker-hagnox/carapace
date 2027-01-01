@@ -51,7 +51,7 @@ Servers with two-factor authentication ask their own questions, in the **Server 
 
 ### "the server allows no more sessions on this connection"
 
-The server refused another terminal or file explorer on the host's connection (OpenSSH `MaxSessions`). Carapace opens an extra connection in that case, but only with credentials it can reuse without asking: a saved password or passphrase, a secret variable, an unencrypted key or the SSH agent. A server that asks for a code at each connection never gets one. Otherwise, save the password when you connect, close another tab of the host, or raise `MaxSessions` in the server's `sshd_config`. See [Terminal](terminal.md).
+The server refused another terminal or file explorer on the host's connection (OpenSSH `MaxSessions`). Each running transfer also uses a session, until about ten seconds after it ends. Carapace opens an extra connection in that case, but only with credentials it can reuse without asking: a saved password or passphrase, a secret variable, an unencrypted key or the SSH agent. A server that asks for a code at each connection never gets one. Otherwise, save the password when you connect, close another tab of the host, wait for its transfers to end, or raise `MaxSessions` in the server's `sshd_config`. See [Terminal](terminal.md).
 
 ### Finding out why something failed
 

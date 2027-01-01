@@ -57,6 +57,10 @@ struct Shared {
     refuse_pty: Arc<AtomicBool>,
     refuse_shell: Arc<AtomicBool>,
     refuse_sftp: Arc<AtomicBool>,
+    /// Session channels refused so far.
+    refused_sessions: Arc<AtomicUsize>,
+    /// How long the server waits before answering a session channel open.
+    session_delay: Arc<Mutex<Duration>>,
     /// Reason sent over `max_sessions`; `None`: `AdministrativelyProhibited` (russh's default).
     refuse_reason: Arc<Mutex<Option<russh::ChannelOpenFailure>>>,
     /// TCP connections accepted so far.
@@ -130,6 +134,16 @@ impl TestServer {
     /// Refuses session channels over `n` open at once on one connection (0: no limit).
     pub fn set_max_sessions(&self, n: usize) {
         self.shared.max_sessions.store(n, Ordering::SeqCst);
+    }
+
+    /// Session channels refused so far.
+    pub fn refused_sessions(&self) -> usize {
+        self.shared.refused_sessions.load(Ordering::SeqCst)
+    }
+
+    /// Answers session channel opens only after `delay`.
+    pub fn delay_sessions(&self, delay: Duration) {
+        *self.shared.session_delay.lock().unwrap() = delay;
     }
 
     pub fn refuse_pty(&self, refuse: bool) {
@@ -375,8 +389,11 @@ impl server::Handler for AcceptAll {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         self.shared.clients.lock().unwrap().push(session.handle());
+        let delay = *self.shared.session_delay.lock().unwrap();
+        tokio::time::sleep(delay).await;
         let max = self.shared.max_sessions.load(Ordering::SeqCst);
         if max > 0 && self.open.len() >= max {
+            self.shared.refused_sessions.fetch_add(1, Ordering::SeqCst);
             let reason = self
                 .shared
                 .refuse_reason

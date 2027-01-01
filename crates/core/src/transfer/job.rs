@@ -19,7 +19,7 @@ use super::side::{
 use super::types::{ConflictPolicy, Decision, Direction};
 use crate::files::{EntryKind, FsError, MAX_DEPTH, MAX_PATH_BYTES};
 use crate::localfs;
-use crate::sftp::Remote;
+use crate::sftp::{Lane, Remote};
 
 /// Bytes per SFTP request.
 pub const CHUNK: usize = 64 * 1024;
@@ -53,7 +53,9 @@ struct Plan {
 }
 
 pub async fn run(ctl: &Ctl, spec: &Spec) -> Result<(), Stop> {
-    let remote = ctl.check(ctl.conns().remote(&spec.connection_id)).await??;
+    let shared = ctl.check(ctl.conns().remote(&spec.connection_id)).await??;
+    let lane = ctl.check(ctl.conns().lane(&spec.connection_id)).await?;
+    let remote = lane.as_deref().unwrap_or(&shared).clone();
     let remote_side = Side::Remote(remote.clone());
     let (src, dst) = match spec.direction {
         Direction::Upload => (Side::Local, remote_side),
@@ -72,6 +74,7 @@ pub async fn run(ctl: &Ctl, spec: &Spec) -> Result<(), Stop> {
         None => return Err(FsError::NotFound(spec.target_dir.clone()).into()),
     }
     let plan = scan(ctl, &src, &dst, spec).await?;
+    drop(src);
     ctl.progress(|v| {
         v.total_files = Some(plan.files);
         v.total_bytes = Some(plan.bytes);
@@ -86,12 +89,18 @@ pub async fn run(ctl: &Ctl, spec: &Spec) -> Result<(), Stop> {
         dst,
         server,
         remote,
+        shared,
+        lane,
+        connection_id: &spec.connection_id,
         direction: spec.direction,
         policy: spec.conflict,
         target: spec.target_dir.clone(),
         held: Vec::new(),
     };
-    runner.transfer(&plan).await
+    runner.transfer(&plan).await?;
+    // Only here: a stopped job can have requests under way on its channel, which is closed.
+    runner.leave_lane();
+    Ok(())
 }
 
 async fn scan(ctl: &Ctl, src: &Side, dst: &Side, spec: &Spec) -> Result<Plan, Stop> {
@@ -221,7 +230,11 @@ struct Runner<'a> {
     dst: Side,
     /// Key of the server uploads go to in the journal; `None` when it cannot be told apart.
     server: Option<String>,
+    /// The channel in use: the job's own, or the shared one.
     remote: Arc<Remote>,
+    shared: Arc<Remote>,
+    lane: Option<Lane>,
+    connection_id: &'a str,
     direction: Direction,
     policy: ConflictPolicy,
     /// The job's target directory, below which local files are created only in real
@@ -232,6 +245,31 @@ struct Runner<'a> {
 }
 
 impl Runner<'_> {
+    /// Changes channels. Only while no remote file is open.
+    fn switch(&mut self, remote: Arc<Remote>) {
+        if matches!(self.dst, Side::Remote(_)) {
+            self.dst = Side::Remote(remote.clone());
+        }
+        self.remote = remote;
+    }
+
+    /// Leaves the job's own channel to the next one.
+    fn leave_lane(&mut self) {
+        if let Some(lane) = self.lane.take() {
+            self.switch(self.shared.clone());
+            lane.give_back();
+        }
+    }
+
+    async fn take_lane(&mut self) -> Result<(), Stop> {
+        let conns = self.ctl.conns();
+        self.lane = self.ctl.check(conns.lane(self.connection_id)).await?;
+        if let Some(lane) = self.lane.as_deref().cloned() {
+            self.switch(lane);
+        }
+        Ok(())
+    }
+
     async fn transfer(&mut self, plan: &Plan) -> Result<(), Stop> {
         let mut dests: Vec<Option<String>> = Vec::with_capacity(plan.items.len());
         for item in &plan.items {
@@ -279,7 +317,10 @@ impl Runner<'_> {
             ConflictPolicy::Skip => Decision::Skip,
             ConflictPolicy::Rename => Decision::Rename,
             ConflictPolicy::Ask => {
+                // The slot goes to another job meanwhile, and the channel with it.
+                self.leave_lane();
                 let answer = self.ctl.ask(dest, existing, incoming).await?;
+                self.take_lane().await?;
                 if answer.apply_to_all {
                     self.policy = answer.decision.into();
                 }

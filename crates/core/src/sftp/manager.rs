@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
-use russh::ChannelMsg;
+use russh::client::Msg;
+use russh::{Channel, ChannelMsg};
 use russh_sftp::client::RawSftpSession;
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::protocol::{FileAttributes, StatusCode};
@@ -19,6 +20,7 @@ use crate::text::Localized;
 
 pub use edit::{Body, Downloaded, Saved, TextFile, WriteText};
 pub use io::RemoteMeta;
+pub use lanes::Lane;
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(15);
 const REQUEST_TIMEOUT_SECS: u64 = 30;
@@ -31,16 +33,19 @@ type Entries = Vec<(String, FileAttributes)>;
 /// the channel, so it only starts work.
 pub type Opened = Box<dyn Fn(&Arc<Remote>) + Send + Sync>;
 
-/// One SFTP subsystem channel per connection, opened on first use on that connection.
+/// One shared SFTP subsystem channel per connection, opened on first use on that connection, and
+/// the ones running transfers have for themselves.
 #[derive(Default)]
 pub struct SftpManager {
     slots: Mutex<HashMap<String, Slot>>,
+    lanes: lanes::Lanes,
     opened: OnceLock<Opened>,
 }
 
 pub struct Remote {
     raw: RawSftpSession,
     session: SessionRef,
+    /// Empty on a transfer's own channel, which is only given absolute paths.
     home: String,
     broken: AtomicBool,
     /// The server announced `posix-rename@openssh.com` (rename that replaces the target).
@@ -289,10 +294,24 @@ async fn open(
     ssh: &SshManager,
     connection_id: &str,
 ) -> Result<(Remote, oneshot::Receiver<()>), FsError> {
-    let (mut channel, session) = ssh
+    let (channel, session) = ssh
         .open_channel(connection_id)
         .await
         .map_err(channel_error)?;
+    let (mut remote, gone) = start(channel, session, connection_id).await?;
+    remote.home = remote.realpath(".").await.map_err(|e| match e {
+        FsError::NotConnected | FsError::Network => e,
+        _ => FsError::Network,
+    })?;
+    Ok((remote, gone))
+}
+
+/// Starts SFTP on a session channel of `session`.
+async fn start(
+    mut channel: Channel<Msg>,
+    session: SessionRef,
+    connection_id: &str,
+) -> Result<(Remote, oneshot::Receiver<()>), FsError> {
     let lost = |session: &SessionRef, other: FsError| {
         if session.handle.is_closed() || session.ended.borrow().is_some() {
             FsError::NotConnected
@@ -339,7 +358,7 @@ async fn open(
         Err(_) => return Err(lost(&session, FsError::Timeout)),
     };
     let (alive, gone) = oneshot::channel();
-    let mut remote = Remote {
+    let remote = Remote {
         raw,
         session,
         home: String::new(),
@@ -348,10 +367,6 @@ async fn open(
         fsync: version.extensions.contains_key(edit::FSYNC),
         _alive: alive,
     };
-    remote.home = remote.realpath(".").await.map_err(|e| match e {
-        FsError::NotConnected | FsError::Network => e,
-        _ => FsError::Network,
-    })?;
     Ok((remote, gone))
 }
 
@@ -580,5 +595,6 @@ fn watch_end(
 mod e2e_tests;
 mod edit;
 mod io;
+mod lanes;
 #[cfg(test)]
 mod tests;

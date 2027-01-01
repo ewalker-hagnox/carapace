@@ -511,6 +511,7 @@ async fn a_file_released_after_a_reconnect_goes_without_another_one() {
     m.clean_local().await;
     let claim = claim_path(&m, &format!("remote:{part}"));
     let remote = conns.remote(CONN).await.unwrap();
+    let opens = server.sftp_opens();
     let key = server_key(remote.identity()).unwrap();
     m.clean_remote(remote).await;
     released_on(&m, &key).await;
@@ -523,7 +524,7 @@ async fn a_file_released_after_a_reconnect_goes_without_another_one() {
     released_on(&m, &key).await;
     assert_eq!(server.fs().get(&part), None);
     assert_eq!(journal(app_home.path()), "");
-    assert_eq!(server.sftp_opens(), 2);
+    assert_eq!(server.sftp_opens(), opens);
 }
 
 #[tokio::test]
