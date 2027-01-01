@@ -45,6 +45,9 @@ pub enum Create {
     Normal,
     /// The file is made, and no answer comes.
     Silent,
+    /// No answer comes, while later requests get theirs, and the file is not made yet: the test
+    /// makes it.
+    Late,
     /// Another client made the file first; no `lstat` is answered after that.
     Taken,
     /// Another client made the file first, and the server answers "permission denied".
@@ -69,10 +72,14 @@ pub struct Extra {
     /// Every write fails.
     pub fail_writes: bool,
     pub create: Create,
+    /// Creates held by `Create::Late`, by path.
+    pub late: Vec<String>,
     /// No `close` is answered any more.
     pub hold_close: bool,
     /// No `lstat` is answered any more.
     pub hold_lstat: bool,
+    /// Every `lstat` fails.
+    pub fail_lstat: bool,
     /// How many of the next removals fail.
     pub fail_removes: u32,
     pub fsyncs: u64,
@@ -173,8 +180,15 @@ impl MemFs {
         extra.create = create;
         extra.hold_lstat = false;
     }
+    /// The creates `Create::Late` holds.
+    pub fn late(&self) -> Vec<String> {
+        self.3.lock().unwrap().late.clone()
+    }
     pub fn hold_close(&self, on: bool) {
         self.3.lock().unwrap().hold_close = on;
+    }
+    pub fn set_fail_lstat(&self, on: bool) {
+        self.3.lock().unwrap().fail_lstat = on;
     }
     pub fn set_fail_removes(&self, n: u32) {
         self.3.lock().unwrap().fail_removes = n;
@@ -409,6 +423,14 @@ impl russh_sftp::server::Handler for MemSftp {
                     self.fs.data(&path, Vec::new());
                     std::future::pending::<()>().await;
                 }
+                Create::Late => {
+                    self.fs.3.lock().unwrap().late.push(path);
+                    // The client knows no request with that id.
+                    return Ok(Handle {
+                        id: id.wrapping_add(1 << 30),
+                        handle: "late".into(),
+                    });
+                }
                 Create::Taken => {
                     self.fs.data(&path, b"theirs".to_vec());
                     self.fs.3.lock().unwrap().hold_lstat = true;
@@ -617,6 +639,9 @@ impl russh_sftp::server::Handler for MemSftp {
         let held = self.fs.3.lock().unwrap().hold_lstat;
         if held {
             std::future::pending::<()>().await;
+        }
+        if self.fs.3.lock().unwrap().fail_lstat {
+            return Err(StatusCode::Failure);
         }
         let path = MemFs::absolute(&path);
         let node = self.node(&path)?;

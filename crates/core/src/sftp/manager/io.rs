@@ -72,6 +72,12 @@ impl Remote {
         self.session.connection()
     }
 
+    /// How long the next requests wait for their answer.
+    #[cfg(test)]
+    pub fn set_request_timeout(&self, secs: u64) {
+        self.raw.set_timeout(secs);
+    }
+
     /// Ends the channel, and not the connection, as a server can.
     #[cfg(test)]
     pub async fn end_channel(&self) {

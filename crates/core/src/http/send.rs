@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use super::history::{Attempt, History, HistoryError, NewEntry, Recording};
 use super::{
-    Busy, EnvironmentRef, HttpResult, HttpState, MAX_SENDS, SecretValues, SshChannel, Transport,
-    ViaRef,
+    Busy, EnvironmentRef, HttpResult, HttpState, MAX_SENDS, SecretValues, SendGuard, SshChannel,
+    Transport, ViaRef,
 };
 use crate::config::model::RequestDefinition;
 use crate::config::{ConfigError, ConfigFile, ConfigStore, Environment, HistoryMode, Project};
@@ -165,7 +165,8 @@ pub fn prepare(
 }
 
 /// Sends the draft (saved or not) of `request_id`, resolved in its scope under
-/// `environment_id`. `send_id` is chosen by the caller, for [`cancel`]. A draft with a host to
+/// `environment_id`. `registered` comes from [`register`], called before this future is handed to
+/// a runtime: until then there is nothing [`cancel`] could stop. A draft with a host to
 /// send through needs that host's connection under `environment_id` open already: connecting
 /// may prompt the user, which is the interface's job.
 ///
@@ -180,7 +181,7 @@ pub async fn send(
     request_id: &str,
     draft: &RequestDefinition,
     environment_id: Option<&str>,
-    send_id: &str,
+    registered: Res<SendGuard>,
 ) -> Sending {
     // Read when the send starts. Settings that cannot be read may say off.
     let mode = store
@@ -194,7 +195,7 @@ pub async fn send(
         request_id,
         draft,
         environment_id,
-        send_id,
+        registered,
     )
     .await
     {
@@ -248,21 +249,11 @@ impl AttemptIn {
     }
 }
 
-/// An error is a send refused before the network.
-#[allow(clippy::too_many_arguments)]
-async fn attempt(
-    store: &ConfigStore,
-    secrets: &SecretStore,
-    http: &HttpState,
-    ssh: &SshManager,
-    request_id: &str,
-    draft: &RequestDefinition,
-    environment_id: Option<&str>,
-    send_id: &str,
-) -> Res<AttemptIn> {
-    required("requestId", request_id)?;
+/// Makes a send known under `send_id`, chosen by the caller, so that [`cancel`] reaches it from
+/// now on. Forgotten when the guard is dropped.
+pub fn register(http: &HttpState, send_id: &str) -> Res<SendGuard> {
     required("sendId", send_id)?;
-    let mut guard = http.sends.begin(send_id).map_err(|busy| {
+    http.sends.begin(send_id).map_err(|busy| {
         CommandError::new(
             "conflict",
             match busy {
@@ -277,7 +268,23 @@ async fn attempt(
                 ),
             },
         )
-    })?;
+    })
+}
+
+/// An error is a send refused before the network.
+#[allow(clippy::too_many_arguments)]
+async fn attempt(
+    store: &ConfigStore,
+    secrets: &SecretStore,
+    http: &HttpState,
+    ssh: &SshManager,
+    request_id: &str,
+    draft: &RequestDefinition,
+    environment_id: Option<&str>,
+    registered: Res<SendGuard>,
+) -> Res<AttemptIn> {
+    required("requestId", request_id)?;
+    let mut guard = registered?;
     let config = store.snapshot()?;
     let ready = prepare(&config, secrets, request_id, draft, environment_id)?;
     let channel = match &ready.via {

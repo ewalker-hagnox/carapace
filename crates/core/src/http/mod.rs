@@ -26,7 +26,7 @@ pub use build::{SecretUse, SecretValues, Sent, SentHeader, Where};
 pub use client::Client;
 pub use error::{HttpError, ViaKind};
 pub use redact::MASK;
-pub use state::{Busy, Kept, Responses, Sends};
+pub use state::{Busy, Kept, Responses, SendGuard, Sends};
 pub use transport::Transport;
 pub use via::SshChannel;
 
@@ -236,10 +236,12 @@ async fn exchange(
     });
     let redactor = prepared.redactor;
     let exchange = tokio::select! {
+        // First: a send cancelled before it began opens no connection.
+        biased;
+        _ = &mut *cancel => return Err(HttpError::Cancelled),
         r = work => r
             .map_err(|_| HttpError::Timeout(secs))?
             .map_err(|e| masked_error(e, &redactor))?,
-        _ = cancel => return Err(HttpError::Cancelled),
     };
     let head = exchange.head;
     log::info!("http {method} -> {}xx", head.status / 100);

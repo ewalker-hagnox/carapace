@@ -1,6 +1,7 @@
 //! Removal of the temporary files that interrupted transfers left, as the journal knows them.
 //! A file is deleted only when it still is the recorded one; in doubt it stays and its entry
-//! goes.
+//! goes. A remote file that is missing after a create without answer is looked for again when the
+//! server's files are next opened.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -25,7 +26,9 @@ const OPEN_WAIT: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Outcome {
     Removed,
-    /// Missing, or not the file the entry is about.
+    /// Nothing is at the path of a remote file, or the server cannot look at it.
+    Missing,
+    /// Gone, or not the file the entry is about.
     NotOurs,
     /// Could not be decided now: the entry stays for another time.
     Later,
@@ -173,6 +176,10 @@ async fn remote_pass(inner: &Inner, remote: &Remote, server: &str, removed: &mut
         match remove_remote(remote, &left.path).await {
             // The next channel goes on from here.
             Outcome::Later => return false,
+            Outcome::Missing => {
+                missing_on_server(inner, left.id).await;
+                continue;
+            }
             Outcome::Removed => *removed += 1,
             Outcome::NotOurs => {}
         }
@@ -182,18 +189,19 @@ async fn remote_pass(inner: &Inner, remote: &Remote, server: &str, removed: &mut
 }
 
 async fn remove_remote(remote: &Remote, path: &str) -> Outcome {
-    let gone = |e: FsError| match e {
+    let or = |e: FsError, refused: Outcome| match e {
         FsError::Network | FsError::NotConnected | FsError::Timeout => Outcome::Later,
-        _ => Outcome::NotOurs,
+        _ => refused,
     };
     match remote.stat_link(path).await {
         Ok(Some(m)) if m.kind == EntryKind::File => {}
-        Ok(_) => return Outcome::NotOurs,
-        Err(e) => return gone(e),
+        Ok(None) => return Outcome::Missing,
+        Ok(Some(_)) => return Outcome::NotOurs,
+        Err(e) => return or(e, Outcome::Missing),
     }
     match remote.remove_entry(path).await {
         Ok(()) => Outcome::Removed,
-        Err(e) => gone(e),
+        Err(e) => or(e, Outcome::NotOurs),
     }
 }
 
@@ -215,6 +223,15 @@ async fn done(inner: &Inner, id: u64) {
     let journal = inner.journal.clone();
     let _ = blocking(move || {
         journal.done(id);
+        Ok(())
+    })
+    .await;
+}
+
+async fn missing_on_server(inner: &Inner, id: u64) {
+    let journal = inner.journal.clone();
+    let _ = blocking(move || {
+        journal.missing(id);
         Ok(())
     })
     .await;

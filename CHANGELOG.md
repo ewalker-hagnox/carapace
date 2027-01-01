@@ -6,6 +6,12 @@
 
 - Saved commands: keep the shell commands you retype at Home or in a project, next to your hosts and requests, and insert or run them from a terminal with Ctrl+Shift+P (Cmd+Shift+P on macOS). A command uses the variables of the terminal's environment as `{{name}}`, and the exact text is shown before it is sent. A text with several lines asks before it runs. Secret variables are not allowed in a command. Once a command is saved, older versions of Carapace refuse `data.json`, and exported files that hold commands. See [Saved commands](docs/commands.md).
 
+### Fixes
+
+- Transfers: the empty `.carapace-part` file that a stalled server makes after Carapace has looked for it is removed too. For a day, Carapace looks again each time you reconnect and open the server's files. Before, the file stayed for good. See [the FAQ](docs/faq.md#leftover-carapace-part-files).
+- Jump hosts: a server that sends its data in very small packets no longer makes Carapace use up to 370 MB of memory per connection while that data waits to be read. It now takes about 10 MB.
+- HTTP requests: **Cancel** right after **Send** always stops the send. Before, a cancel that came before the send had started was lost, and the request went on.
+
 ## 0.8.0 (2027-01-01)
 
 ### Changes

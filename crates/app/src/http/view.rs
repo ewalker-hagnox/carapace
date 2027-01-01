@@ -1178,7 +1178,8 @@ impl RequestView {
             SENDS.fetch_add(1, Ordering::Relaxed)
         );
         let request_id = self.request_id.clone();
-        let id = send_id.clone();
+        // Before the spawn: a cancel can come before the task first runs.
+        let registered = http::send::register(&client, &send_id);
         let running = backend.spawn(async move {
             http::send::send(
                 &store,
@@ -1189,7 +1190,7 @@ impl RequestView {
                 &request_id,
                 &draft,
                 environment.as_deref(),
-                &id,
+                registered,
             )
             .await
         });

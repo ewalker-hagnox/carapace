@@ -14,7 +14,7 @@ use std::time::Duration;
 use tokio::io::{
     AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, ReadBuf, copy, split,
 };
-use tokio::sync::{Notify, mpsc, oneshot, watch};
+use tokio::sync::{Notify, oneshot, watch};
 
 pub trait Wire: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Wire for T {}
@@ -169,16 +169,74 @@ const BACKLOG: usize = 8 * 1024 * 1024;
 const STALL: Duration = Duration::from_secs(10);
 const STALL_BYTES: usize = 64 * 1024;
 
+/// Packets are kept together up to this size. One allocation each would make a backlog of
+/// one-byte packets take over 40 times its size.
+const CHUNK: usize = 32 * 1024;
+
 /// What was read from the channel and not yet passed on.
 #[derive(Default)]
 struct Backlog {
+    queue: Mutex<Queue>,
+    /// Bytes of the queue and of the chunk being passed on.
     waiting: AtomicUsize,
     /// All the bytes passed on so far.
     taken: AtomicUsize,
+    arrived: Notify,
     moved: Notify,
 }
 
+#[derive(Default)]
+struct Queue {
+    chunks: VecDeque<Vec<u8>>,
+    /// Nothing more comes.
+    over: bool,
+}
+
 impl Backlog {
+    fn queue(&self) -> MutexGuard<'_, Queue> {
+        self.queue.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Returns the bytes now waiting.
+    fn put(&self, data: &[u8]) -> usize {
+        let chunks = &mut self.queue().chunks;
+        match chunks.back_mut() {
+            Some(last) if last.len() + data.len() <= CHUNK => {
+                let needed = last.len() + data.len();
+                if needed > last.capacity() {
+                    // Doubled as usual, but never past what a chunk can hold.
+                    let room = (2 * last.capacity()).clamp(needed, CHUNK);
+                    last.reserve_exact(room - last.len());
+                }
+                last.extend_from_slice(data);
+            }
+            _ => chunks.push_back(data.to_vec()),
+        }
+        self.arrived.notify_one();
+        self.waiting.fetch_add(data.len(), Ordering::Relaxed) + data.len()
+    }
+
+    fn end(&self) {
+        self.queue().over = true;
+        self.arrived.notify_one();
+    }
+
+    /// The oldest chunk, `None` once all were handed out and no more come.
+    async fn next(&self) -> Option<Vec<u8>> {
+        loop {
+            {
+                let mut queue = self.queue();
+                if let Some(data) = queue.chunks.pop_front() {
+                    return Some(data);
+                }
+                if queue.over {
+                    return None;
+                }
+            }
+            self.arrived.notified().await;
+        }
+    }
+
     fn took(&self, n: usize) {
         self.waiting.fetch_sub(n, Ordering::Relaxed);
         self.taken.fetch_add(n, Ordering::Relaxed);
@@ -219,20 +277,18 @@ pub fn read_ahead(channel: impl Wire + 'static, ready: watch::Receiver<bool>) ->
         let (mut from_channel, mut to_channel) = split(channel);
         let (mut from_user, mut to_user) = split(far);
         let backlog = Backlog::default();
-        let (queue, mut queued) = mpsc::unbounded_channel::<Vec<u8>>();
         // Resolves to whether what is queued still goes to the user.
         let read = async {
-            let queue = queue;
-            let mut buf = vec![0; 32 * 1024];
+            let mut buf = vec![0; CHUNK];
             loop {
                 let n = match from_channel.read(&mut buf).await {
-                    Ok(0) | Err(_) => return true,
+                    Ok(0) | Err(_) => {
+                        backlog.end();
+                        return true;
+                    }
                     Ok(n) => n,
                 };
-                let waiting = backlog.waiting.fetch_add(n, Ordering::Relaxed) + n;
-                if queue.send(buf[..n].to_vec()).is_err() {
-                    return false;
-                }
+                let waiting = backlog.put(&buf[..n]);
                 if waiting > AHEAD && !*ready.borrow() {
                     log::warn!("a server sent too much before its handshake ended");
                     return false;
@@ -244,7 +300,7 @@ pub fn read_ahead(channel: impl Wire + 'static, ready: watch::Receiver<bool>) ->
             }
         };
         let pass_on = async {
-            while let Some(data) = queued.recv().await {
+            while let Some(data) = backlog.next().await {
                 if to_user.write_all(&data).await.is_err() {
                     return;
                 }
@@ -468,6 +524,45 @@ mod tests {
         user.read_exact(&mut got).await.unwrap();
         user.write_all(b"ok").await.unwrap();
         assert_eq!(&sent.await.unwrap(), b"ok");
+    }
+
+    #[tokio::test]
+    async fn a_backlog_takes_about_the_memory_of_its_bytes() {
+        for sizes in [
+            &[1][..],
+            &[15],
+            &[16],
+            &[1, CHUNK],
+            &[CHUNK / 2 + 1],
+            &[CHUNK],
+        ] {
+            let backlog = Backlog::default();
+            let mut sent = Vec::new();
+            for size in sizes.iter().cycle() {
+                if sent.len() >= AHEAD * 4 {
+                    break;
+                }
+                let packet = vec![(sent.len() % 251) as u8; *size];
+                sent.extend_from_slice(&packet);
+                assert_eq!(backlog.put(&packet), sent.len());
+            }
+            let (chunks, held) = {
+                let chunks = &backlog.queue().chunks;
+                (
+                    chunks.len(),
+                    chunks.iter().map(Vec::capacity).sum::<usize>(),
+                )
+            };
+            assert!(chunks <= 2 * sent.len() / CHUNK + 1, "{sizes:?}: {chunks}");
+            assert!(held <= sent.len() + CHUNK, "{sizes:?}: {held}");
+
+            backlog.end();
+            let mut got = Vec::new();
+            while let Some(data) = backlog.next().await {
+                got.extend(data);
+            }
+            assert!(got == sent, "{sizes:?}");
+        }
     }
 
     #[tokio::test(start_paused = true)]

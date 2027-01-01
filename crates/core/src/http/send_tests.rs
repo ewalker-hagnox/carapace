@@ -97,7 +97,7 @@ async fn send(
         request_id,
         draft,
         environment_id,
-        send_id,
+        register(http, send_id),
     )
     .await?
     .result()
@@ -409,6 +409,38 @@ async fn a_cancelled_send_stops_with_cancelled() {
     cancel(&http, "slow");
     let e = running.await.unwrap().unwrap_err();
     assert_eq!(e.code, "cancelled");
+}
+
+#[tokio::test]
+async fn a_cancel_before_the_send_starts_stops_it() {
+    let w = world();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut d = draft(&format!("http://127.0.0.1:{port}/"), "");
+    d.auth = RequestAuth::None;
+    let http = HttpState::default();
+    let registered = register(&http, "early");
+    cancel(&http, "early");
+    cancel(&http, "unknown");
+    let sent = attempt(
+        &w.store,
+        &w.secrets,
+        &http,
+        &no_ssh(),
+        &w.home_request,
+        &d,
+        None,
+        registered,
+    )
+    .await
+    .unwrap();
+    assert_eq!(sent.result().unwrap_err().code, "cancelled");
+    let connected = std::future::poll_fn(|cx| std::task::Poll::Ready(listener.poll_accept(cx)));
+    assert!(connected.await.is_pending());
+
+    // A send that never starts leaves nothing behind.
+    drop(register(&http, "early").unwrap());
+    assert!(register(&http, "early").is_ok());
 }
 
 fn host_input(name: &str) -> crate::config::HostInput {
@@ -777,7 +809,7 @@ impl Recorded {
             &self.w.home_request,
             d,
             None,
-            "s",
+            register(&self.http, "s"),
         )
         .await
     }
