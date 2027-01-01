@@ -5,6 +5,7 @@
 ### Fixes
 
 - Transfers: the empty `.carapace-part` file that a stalled server makes after Carapace has looked for it is removed too. For a day, Carapace looks again each time you open the server's files. Before, the file stayed for good. See [the FAQ](docs/faq.md#leftover-carapace-part-files).
+- Jump hosts: a server that sends its data in very small packets no longer makes Carapace use up to 370 MB of memory per connection while that data waits to be read. It now takes about 10 MB.
 
 ## 0.8.0 (2027-01-01)
 
