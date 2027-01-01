@@ -23,6 +23,7 @@
       "secret": "Geheim"
     },
     "empty": "Noch keine Variablen. Fügen Sie eine hinzu, um sie in Host- und Anfragefeldern als {example} zu verwenden.",
+    "commandsHint": "Schreiben Sie in einem gespeicherten Befehl {example}.",
     "rowError": "Zeile {row}, {field}: {message}",
     "fields": {
       "name": "Name",

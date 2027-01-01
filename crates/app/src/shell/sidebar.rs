@@ -1,5 +1,5 @@
-//! Sidebar: the filter, the tree of the current scope (collections holding hosts and requests)
-//! with a switch to show only hosts or only requests, and the links to global pages.
+//! Sidebar: the filter, the tree of the current scope (collections holding hosts, requests and
+//! commands) with a switch to show one kind only, and the links to global pages.
 
 use carapace_core::config::{Node, SidebarFilter};
 use gpui_kit::assets::IconName;
@@ -41,7 +41,7 @@ pub struct Sidebar {
     filter: Entity<InputState>,
     query: String,
     selected: Option<String>,
-    /// `None`: hosts and requests.
+    /// `None`: every kind.
     show: Option<SidebarFilter>,
 }
 
@@ -76,8 +76,8 @@ impl Sidebar {
         }
     }
 
-    /// Shows only hosts or only requests (`None`: both) and saves the choice, so the sidebar
-    /// opens the same way next time.
+    /// Shows one kind only (`None`: all) and saves the choice, so the sidebar opens the same way
+    /// next time.
     fn set_show(&mut self, show: Option<SidebarFilter>, cx: &mut Context<Self>) {
         if self.show == show {
             return;
@@ -108,6 +108,9 @@ impl Sidebar {
         if let Node::Request(r) = node {
             return r.definition.url.to_lowercase().contains(&self.query);
         }
+        if let Node::Command(c) = node {
+            return crate::commands::matches(c, &self.query);
+        }
         matches!(node, Node::Collection(_))
             && model
                 .children(node.project_id(), Some(node.id()))
@@ -121,6 +124,7 @@ impl Sidebar {
             (_, None) => true,
             (Node::Host(_), Some(f)) => f == SidebarFilter::Hosts,
             (Node::Request(_), Some(f)) => f == SidebarFilter::Requests,
+            (Node::Command(_), Some(f)) => f == SidebarFilter::Commands,
             (Node::Collection(_), Some(_)) => {
                 let mut children = model
                     .children(node.project_id(), Some(node.id()))
@@ -222,6 +226,21 @@ impl Sidebar {
                                 manage::node_context_menu(popup, &edit)
                             })
                     }
+                    Node::Command(_) => {
+                        let select = select(this, id.clone());
+                        let edited = id.clone();
+                        SidebarMenuItem::new(label)
+                            .id(SharedString::from(format!("node-{id}")))
+                            .suffix(move |_, _| drop_layer(drag.clone()))
+                            .icon(IconName::SquareChevronRight)
+                            .on_click(move |event, window, cx| {
+                                select(event, window, cx);
+                                crate::commands::edit_command(edited.clone(), window, cx);
+                            })
+                            .context_menu(move |popup, _, _| {
+                                manage::node_context_menu(popup, &edit)
+                            })
+                    }
                 })
             })
             .collect()
@@ -236,6 +255,7 @@ impl Sidebar {
             (None, true) => t("welcome.empty.title", "Nothing here yet"),
             (Some(SidebarFilter::Hosts), true) => t("dashboard.stats.noHosts", "No hosts yet"),
             (Some(SidebarFilter::Requests), true) => t("sidebar.noRequests", "No requests yet"),
+            (Some(SidebarFilter::Commands), true) => t("commands.none", "No commands yet"),
         };
         SidebarMenu::new().child(SidebarMenuItem::new(empty).disable(true))
     }
@@ -398,8 +418,8 @@ fn drop_layer(
         .on_drop(move |d: &DraggedNode, _, cx| move_into(&d.id, target.clone(), cx))
 }
 
-/// The All / Hosts / Requests switch above the tree. In a narrow sidebar the last
-/// label, usually the longest, is cut, with the whole word in a tooltip.
+/// The All / Hosts / Requests / Commands switch above the tree. In a narrow sidebar the last two
+/// labels, usually the longest, are cut, with the whole word in a tooltip.
 fn show_switch(show: Option<SidebarFilter>, this: WeakEntity<Sidebar>) -> impl IntoElement {
     let choice = |id: &'static str, label: SharedString, selected: bool| {
         Button::new(id)
@@ -435,10 +455,16 @@ fn show_switch(show: Option<SidebarFilter>, this: WeakEntity<Sidebar>) -> impl I
             t("sidebar.requests", "Requests"),
             show == Some(SidebarFilter::Requests),
         ))
+        .child(choice(
+            "sidebar-show-commands",
+            t("commands.title", "Commands"),
+            show == Some(SidebarFilter::Commands),
+        ))
         .on_click(move |selected, _, cx| {
             let show = match selected.first() {
                 Some(1) => Some(SidebarFilter::Hosts),
                 Some(2) => Some(SidebarFilter::Requests),
+                Some(3) => Some(SidebarFilter::Commands),
                 _ => None,
             };
             let _ = this.update(cx, |sidebar, cx| sidebar.set_show(show, cx));
@@ -847,6 +873,7 @@ mod tests {
                 "sidebar-show-all",
                 "sidebar-show-hosts",
                 "sidebar-show-requests",
+                "sidebar-show-commands",
             ] {
                 let bounds = w.find(id).bounds();
                 assert!(bounds.left() >= end - px(1.), "{id} overlaps: {bounds:?}");

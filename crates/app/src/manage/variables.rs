@@ -861,6 +861,11 @@ impl Render for VariablesEditor {
                     &[("example", "${name}")],
                 )))
             })
+            .child(div().text_sm().text_color(muted).child(tf(
+                "variables.editor.commandsHint",
+                "In a saved command, write {example}.",
+                &[("example", &crate::commands::reference("name"))],
+            )))
             .when(!self.rows.is_empty(), |d| {
                 d.child(
                     h_flex()

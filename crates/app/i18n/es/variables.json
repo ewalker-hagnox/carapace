@@ -23,6 +23,7 @@
       "secret": "Secreta"
     },
     "empty": "Aún no hay variables. Agrega una para usarla en los campos de hosts y solicitudes como {example}.",
+    "commandsHint": "En un comando guardado, escribe {example}.",
     "rowError": "Fila {row}, {field}: {message}",
     "fields": {
       "name": "nombre",

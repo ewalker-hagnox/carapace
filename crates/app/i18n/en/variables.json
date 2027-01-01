@@ -23,6 +23,7 @@
       "secret": "Secret"
     },
     "empty": "No variables yet. Add one to use it in host and request fields as {example}.",
+    "commandsHint": "In a saved command, write {example}.",
     "rowError": "Row {row}, {field}: {message}",
     "fields": {
       "name": "name",

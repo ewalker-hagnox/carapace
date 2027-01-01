@@ -23,6 +23,7 @@
       "secret": "Secrète"
     },
     "empty": "Aucune variable pour l’instant. Ajoutez-en une pour l’utiliser dans les champs des hôtes et des requêtes sous la forme {example}.",
+    "commandsHint": "Dans une commande enregistrée, écrivez {example}.",
     "rowError": "Ligne {row}, {field} : {message}",
     "fields": {
       "name": "nom",

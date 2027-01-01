@@ -1,6 +1,7 @@
 //! App-specific components shared by screens. Each is a `RenderOnce` builder that implements
 //! `Styled`, so callers adjust layout and spacing (`.w_full()`, `.p_2()`) without new variants.
 
+mod command_card;
 mod connection_bar;
 mod empty_state;
 mod file_header;
@@ -14,6 +15,7 @@ mod request_card;
 mod status_dot;
 mod transfer_row;
 
+pub use command_card::CommandCard;
 pub use connection_bar::ConnectionBar;
 pub use empty_state::EmptyState;
 pub use file_header::FileHeader;

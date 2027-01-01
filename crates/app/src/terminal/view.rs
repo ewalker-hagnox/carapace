@@ -23,9 +23,9 @@ use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
 use gpui_kit::{
     App, AppContext as _, Bounds, ClipboardItem, Context, Entity, EntityInputHandler, FocusHandle,
-    Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollEvent,
-    SharedString, Styled as _, Subscription, Task, UTF16Selection, Window, div, font,
+    Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render,
+    ScrollEvent, SharedString, Styled as _, Subscription, Task, UTF16Selection, Window, div, font,
     prelude::FluentBuilder as _, px,
 };
 
@@ -33,10 +33,10 @@ use super::element::{TerminalElement, cell_at};
 use super::emulator::{Emulator, GridSize, MouseButtonCode, ReportModifiers, mouse_report};
 use super::keys::{KeyInput, key_input};
 use super::palette::Palette;
-use super::paste::{chunks, paste_payload};
+use super::paste::{chunks, paste_payload, run_payload};
 use super::{
-    CONTEXT, ClearScrollback, CloseFind, Copy, Find, FindNext, FindPrevious, Paste, SEARCH_CONTEXT,
-    SelectAll, ZoomIn, ZoomOut, ZoomReset, mono_font,
+    CONTEXT, ClearScrollback, CloseFind, Copy, Find, FindNext, FindPrevious, InsertCommand, Paste,
+    SEARCH_CONTEXT, SaveAsCommand, SelectAll, ZoomIn, ZoomOut, ZoomReset, mono_font,
 };
 use crate::backend::BackendExt as _;
 use crate::i18n::{error_text, t, tf};
@@ -65,6 +65,22 @@ pub enum Phase {
     Open(String),
     Ended(CloseReason),
 }
+
+/// What a saved command can do in a terminal now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Live {
+    Connecting,
+    /// The shell `session` reads input. `bracketed`: it takes a paste of several lines without
+    /// running them.
+    Open {
+        session: String,
+        bracketed: bool,
+    },
+    Ended,
+}
+
+/// X11 sends the repeats of a held key as plain presses, so there only the release tells.
+const REPORTS_HELD_KEYS: bool = cfg!(not(target_os = "linux"));
 
 /// The scrollback search bar above the grid.
 struct SearchBar {
@@ -109,6 +125,8 @@ pub struct TerminalView {
     search: Option<SearchBar>,
     /// This tab's font size after zooming; `None` follows the settings.
     font_size: Option<u8>,
+    /// The Enter that sent a saved command may still be down: its repeats are not for the shell.
+    enter_held: bool,
     /// Input handed to the core, for tests.
     #[cfg(test)]
     pub(super) sent: Vec<String>,
@@ -150,6 +168,7 @@ impl TerminalView {
             scroll_rest: 0.,
             search: None,
             font_size: None,
+            enter_held: false,
             #[cfg(test)]
             sent: Vec::new(),
         }
@@ -197,7 +216,7 @@ impl TerminalView {
 
     /// Puts the view in the state of a running shell `id`, without a connection.
     #[cfg(test)]
-    pub(super) fn open_for_test(
+    pub(crate) fn open_for_test(
         &mut self,
         id: &str,
         rx: mpsc::UnboundedReceiver<TerminalEvent>,
@@ -205,6 +224,18 @@ impl TerminalView {
     ) {
         let size = self.emulator.size();
         self.opened(Ok(id.to_owned()), size, rx, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_for_test(&mut self, phase: Phase, environment: Option<String>) {
+        self.phase = phase;
+        self.environment = environment;
+    }
+
+    /// The input handed to the core since the last call.
+    #[cfg(test)]
+    pub(crate) fn take_sent(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.sent)
     }
 
     /// Connects (unless the connection is up) and opens a shell; also Retry and Reopen.
@@ -427,6 +458,13 @@ impl TerminalView {
             return;
         }
         let keystroke = &event.keystroke;
+        if self.enter_held && keystroke.key == "enter" {
+            if event.is_held || !REPORTS_HELD_KEYS {
+                cx.stop_propagation();
+                return;
+            }
+            self.enter_held = false;
+        }
         let m = &keystroke.modifiers;
         if m.shift && !m.control && !m.alt && !m.platform {
             let page = match keystroke.key.as_str() {
@@ -482,6 +520,90 @@ impl TerminalView {
         }
         let bracketed = self.emulator.mode().contains(TermMode::BRACKETED_PASTE);
         self.input(&paste_payload(text, bracketed), cx);
+    }
+
+    pub fn host_id(&self) -> &str {
+        &self.host_id
+    }
+
+    pub fn environment(&self) -> Option<&str> {
+        self.environment.as_deref()
+    }
+
+    pub fn live(&self) -> Live {
+        match &self.phase {
+            Phase::Connecting => Live::Connecting,
+            Phase::Open(id) => Live::Open {
+                session: id.clone(),
+                bracketed: self.emulator.mode().contains(TermMode::BRACKETED_PASTE),
+            },
+            Phase::Failed(_) | Phase::Cancelled | Phase::Ended(_) => Live::Ended,
+        }
+    }
+
+    /// Puts `text` at the cursor of the shell `session`, as a paste does, and never runs it.
+    /// `false` when nothing was sent: another shell, or one that would run each line.
+    pub fn insert_command(&mut self, session: &str, text: &str, cx: &mut Context<Self>) -> bool {
+        match self.live() {
+            Live::Open {
+                session: id,
+                bracketed,
+            } if id == session && (bracketed || !text.contains(['\n', '\r'])) => {
+                self.paste_text(text, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Runs `text` in the shell `session`: its paste, then Enter. `false` when nothing was sent.
+    pub fn run_command(&mut self, session: &str, text: &str, cx: &mut Context<Self>) -> bool {
+        match self.live() {
+            Live::Open {
+                session: id,
+                bracketed,
+            } if id == session => {
+                self.input(&run_payload(text, bracketed), cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn take_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+    }
+
+    /// Keeps the Enter that is down now from the shell until it is released.
+    pub fn ignore_held_enter(&mut self) {
+        self.enter_held = true;
+    }
+
+    fn on_key_up(&mut self, event: &KeyUpEvent, _: &mut Window, _: &mut Context<Self>) {
+        if event.keystroke.key == "enter" {
+            self.enter_held = false;
+        }
+    }
+
+    fn insert_saved(&mut self, _: &InsertCommand, window: &mut Window, cx: &mut Context<Self>) {
+        let terminal = cx.entity();
+        // The picker reads this view, which is being updated.
+        window.defer(cx, move |window, cx| {
+            crate::commands::open_picker(&terminal, window, cx)
+        });
+    }
+
+    fn save_selection(&mut self, _: &SaveAsCommand, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(text) = self.emulator.selection_text() else {
+            return;
+        };
+        let project = AppModel::global(cx)
+            .read(cx)
+            .host(&self.host_id)
+            .and_then(|h| h.project_id.clone());
+        window.defer(cx, move |window, cx| {
+            crate::commands::new_command_with(project, text, window, cx)
+        });
     }
 
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
@@ -797,6 +919,7 @@ impl TerminalView {
                 .on_action(cx.listener(Self::find_next))
                 .on_action(cx.listener(Self::find_previous))
                 .on_action(cx.listener(Self::close_find))
+                .on_action(cx.listener(Self::insert_saved))
                 .flex()
                 .items_center()
                 .gap_2()
@@ -1000,6 +1123,16 @@ impl Render for TerminalView {
                     .menu(t("terminal.menu.find", "Find"), Box::new(Find))
                     .separator()
                     .menu(
+                        t("terminal.menu.insertCommand", "Insert command…"),
+                        Box::new(InsertCommand),
+                    )
+                    .menu_with_disabled(
+                        t("terminal.menu.saveCommand", "Save as command…"),
+                        Box::new(SaveAsCommand),
+                        !has_selection,
+                    )
+                    .separator()
+                    .menu(
                         t("terminal.menu.clear", "Clear scrollback"),
                         Box::new(ClearScrollback),
                     )
@@ -1020,6 +1153,7 @@ impl Render for TerminalView {
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
+            .on_key_up(cx.listener(Self::on_key_up))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::select_all))
@@ -1028,6 +1162,8 @@ impl Render for TerminalView {
             .on_action(cx.listener(Self::zoom_in))
             .on_action(cx.listener(Self::zoom_out))
             .on_action(cx.listener(Self::zoom_reset))
+            .on_action(cx.listener(Self::insert_saved))
+            .on_action(cx.listener(Self::save_selection))
             .flex_1()
             .min_h_0()
             .flex()

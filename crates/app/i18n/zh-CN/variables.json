@@ -23,6 +23,7 @@
       "secret": "机密"
     },
     "empty": "还没有变量。添加一个后，即可在主机和请求字段中以 {example} 的形式使用。",
+    "commandsHint": "在已保存的命令中，请写成 {example}。",
     "rowError": "第 {row} 行，{field}：{message}",
     "fields": {
       "name": "名称",
