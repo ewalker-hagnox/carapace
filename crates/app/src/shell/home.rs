@@ -250,26 +250,37 @@ struct ProjectEntry {
     id: String,
     name: String,
     hosts: usize,
+    requests: usize,
     connected: usize,
 }
 
 impl ProjectEntry {
-    /// "20 hosts · 2 connected", the connected part left out at 0.
+    /// "20 hosts · 2 connected · 5 requests", the parts at 0 left out. A project with only
+    /// requests does not count its hosts.
     fn stats(&self) -> SharedString {
-        let hosts = tf(
-            "dashboard.stats.hosts",
-            "{count, plural, one {# host} other {# hosts}}",
-            &[("count", &self.hosts.to_string())],
-        );
-        if self.connected == 0 {
-            return hosts;
+        let mut parts = Vec::new();
+        if self.hosts > 0 || self.requests == 0 {
+            parts.push(tf(
+                "dashboard.stats.hosts",
+                "{count, plural, one {# host} other {# hosts}}",
+                &[("count", &self.hosts.to_string())],
+            ));
         }
-        let connected = tf(
-            "dashboard.stats.connected",
-            "{count} connected",
-            &[("count", &self.connected.to_string())],
-        );
-        format!("{hosts} · {connected}").into()
+        if self.connected > 0 {
+            parts.push(tf(
+                "dashboard.stats.connected",
+                "{count} connected",
+                &[("count", &self.connected.to_string())],
+            ));
+        }
+        if self.requests > 0 {
+            parts.push(tf(
+                "dashboard.stats.requests",
+                "{count, plural, one {# request} other {# requests}}",
+                &[("count", &self.requests.to_string())],
+            ));
+        }
+        parts.join(" · ").into()
     }
 
     /// Whether the card shows under `filter`: its name matches, and with Connected, it has an
@@ -326,16 +337,17 @@ fn no_result(
     }
 }
 
-/// Every project with its host counts, in the model's order.
+/// Every project with its host and request counts, in the model's order.
 fn project_entries(model: &AppModel, cx: &App) -> Vec<ProjectEntry> {
     model
         .projects()
         .iter()
         .map(|p| {
-            let hosts: Vec<&Node> = contents::descendants(model, Some(&p.id), None)
-                .into_iter()
-                .filter(|n| matches!(n, Node::Host(_)))
-                .collect();
+            let (hosts, requests): (Vec<&Node>, Vec<&Node>) =
+                contents::descendants(model, Some(&p.id), None)
+                    .into_iter()
+                    .filter(|n| !matches!(n, Node::Collection(_)))
+                    .partition(|n| matches!(n, Node::Host(_)));
             let connected = hosts
                 .iter()
                 .filter(|n| connect::connection_status(n.id(), cx).dot == DotStatus::Connected)
@@ -344,6 +356,7 @@ fn project_entries(model: &AppModel, cx: &App) -> Vec<ProjectEntry> {
                 id: p.id.clone(),
                 name: p.name.clone(),
                 hosts: hosts.len(),
+                requests: requests.len(),
                 connected,
             }
         })
@@ -738,6 +751,7 @@ mod tests {
             id: "p".into(),
             name: "Payments".into(),
             hosts: 0,
+            requests: 0,
             connected: 0,
         }];
         let filter = |show, query: &str| Filter {
@@ -771,6 +785,7 @@ mod tests {
             id: "p".into(),
             name: "Payments".into(),
             hosts: 3,
+            requests: 0,
             connected,
         };
         let filter = |show, query: &str| Filter {
@@ -779,6 +794,14 @@ mod tests {
         };
         assert_eq!(project(0).stats(), "3 hosts");
         assert_eq!(project(2).stats(), "3 hosts · 2 connected");
+        let with_requests = |hosts, requests| ProjectEntry {
+            hosts,
+            requests,
+            ..project(0)
+        };
+        assert_eq!(with_requests(3, 1).stats(), "3 hosts · 1 request");
+        assert_eq!(with_requests(0, 2).stats(), "2 requests");
+        assert_eq!(with_requests(0, 0).stats(), "0 hosts");
         assert!(project(0).shown(&filter(Show::All, "")));
         assert!(project(0).shown(&filter(Show::All, "pay")));
         assert!(!project(0).shown(&filter(Show::All, "billing")));
