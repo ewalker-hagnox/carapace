@@ -1,3 +1,10 @@
 # Error texts carry a serde_json map; the GPUI app turns on its preserve_order feature (an
 # IndexMap), which puts every Result<_, CommandError> above the default 128-byte threshold.
 large-error-threshold = 256
+
+# In a question made with Kit's own buttons, Enter deletes with the focus on Cancel.
+disallowed-methods = [
+    { path = "gpui_component::dialog::AlertDialog::ok_text", reason = "use ui::Answers::answers" },
+    { path = "gpui_component::dialog::AlertDialog::show_cancel", reason = "use ui::Answers::answers" },
+    { path = "gpui_component::dialog::AlertDialog::confirm", reason = "use ui::Answers::answers" },
+]

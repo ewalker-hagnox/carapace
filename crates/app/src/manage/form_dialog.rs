@@ -7,12 +7,15 @@ use std::rc::Rc;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::{DialogButtonProps, DialogFooter, DialogId};
+use gpui_kit::component::dialog::{DialogButtonProps, DialogId};
 use gpui_kit::{
-    AnyWindowHandle, App, Entity, FocusHandle, ParentElement as _, Render, SharedString, Window,
+    AnyWindowHandle, App, Entity, FocusHandle, InteractiveElement as _, ParentElement as _, Render,
+    SharedString, Window, div,
 };
 
 use crate::i18n::t;
+use crate::ui::DialogButtons;
+use crate::ui::dialog_buttons::on_close_button;
 
 #[derive(Clone)]
 pub struct Closer {
@@ -64,15 +67,20 @@ pub fn open<V: Render>(
         id: Rc::new(Cell::new(None)),
     };
     let first = Cell::new(true);
+    let content = cx.focus_handle();
     let result = closer.clone();
     let id = window.open_dialog(cx, move |dialog, window, cx| {
         if first.replace(false) {
             focus.focus(window, cx);
         }
         let on_ok = {
-            let (closer, submit) = (closer.clone(), submit.clone());
-            move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
-                submit(&closer, cx);
+            let (closer, submit, content) = (closer.clone(), submit.clone(), content.clone());
+            move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
+                if on_close_button(&content, window, cx) {
+                    cx.propagate();
+                } else {
+                    submit(&closer, cx);
+                }
                 false
             }
         };
@@ -91,9 +99,9 @@ pub fn open<V: Render>(
         dialog
             .title(spec.title.clone())
             .button_props(DialogButtonProps::default().on_ok(on_ok))
-            .child(view.clone())
+            .child(div().track_focus(&content).child(view.clone()))
             .footer(
-                DialogFooter::new()
+                DialogButtons::new()
                     .child(
                         Button::new("dialog-cancel")
                             .label(t("common.cancel", "Cancel"))
