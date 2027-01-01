@@ -19,7 +19,7 @@ use super::{notify_error, pick_save};
 use crate::backend::{BackendExt, VERSION};
 use crate::i18n::{t, tf};
 use crate::model::AppModel;
-use crate::ui::{DialogButtons, notify};
+use crate::ui::{DialogButtons, OnEnter as _, notify};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Choice {
@@ -244,6 +244,7 @@ pub fn open(project: Option<String>, window: &mut Window, cx: &mut App) {
         dialog
             .title(t("dataTransfer.export.title", "Export data"))
             .w(px(560.))
+            .on_enter(|_, _| true)
             .child(view.clone())
             .footer(
                 DialogButtons::new()

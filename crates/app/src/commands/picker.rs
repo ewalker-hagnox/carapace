@@ -14,7 +14,7 @@ use carapace_core::config::{Node, VariableScope};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
-use gpui_kit::component::dialog::{DialogButtonProps, DialogId};
+use gpui_kit::component::dialog::DialogId;
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::tag::Tag;
@@ -37,7 +37,7 @@ use crate::model::AppModel;
 use crate::shell::workspace::Workspace;
 use crate::terminal::{Live, TerminalView, mono_font};
 use crate::theme::status_text;
-use crate::ui::{DialogButtons, EmptyState, dialog_buttons, held_enter};
+use crate::ui::{DialogButtons, EmptyState, OnEnter as _, dialog_buttons, held_enter};
 
 const WIDTH: f32 = 640.;
 /// Under this window height the list is shorter, and under this width the buttons show no keys.
@@ -141,13 +141,13 @@ pub(super) fn open(terminal: &Entity<TerminalView>, window: &mut Window, cx: &mu
         dialog
             .title(title)
             .w(px(WIDTH))
-            .button_props(DialogButtonProps::default().on_ok(move |_, window, cx| {
+            .on_enter(move |window, cx| {
                 // Enter without a command: the only thing to do is to write one.
                 if empty {
                     let _ = new.update(cx, |p, cx| p.new_command(window, cx));
                 }
                 false
-            }))
+            })
             .child(view.clone())
     });
     picker.update(cx, |p, _| p.dialog = Some(id));
@@ -526,8 +526,7 @@ impl Picker {
             dialog
                 .title(title.clone())
                 .w(px(WIDTH))
-                // Enter presses the focused button, never this default.
-                .button_props(DialogButtonProps::default().on_ok(|_, _, _| false))
+                .on_enter(|_, _| false)
                 .child(
                     v_flex()
                         .gap_3()

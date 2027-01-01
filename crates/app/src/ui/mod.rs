@@ -19,7 +19,7 @@ mod transfer_row;
 
 pub use command_card::CommandCard;
 pub use connection_bar::ConnectionBar;
-pub use dialog_buttons::{Answers, DialogButtons};
+pub use dialog_buttons::{Answers, DialogButtons, OnEnter, choice};
 pub use empty_state::EmptyState;
 pub use file_header::FileHeader;
 pub use file_row::{FileColumns, FileRow};

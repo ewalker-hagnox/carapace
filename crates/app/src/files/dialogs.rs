@@ -10,16 +10,14 @@ use gpui_kit::component::dialog::DialogId;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Task, Window, div,
-    prelude::FluentBuilder as _, px,
+    App, AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Task, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use super::path::{Side, validate_name};
 use super::source::Op;
 use crate::i18n::{error_text, t, tf};
-use crate::ui::dialog_buttons::on_close_button;
-use crate::ui::{Answers as _, DialogButtons};
+use crate::ui::{Answers as _, DialogButtons, OnEnter as _};
 
 type Save = Rc<dyn Fn(String, &mut Window, &mut App) -> Op<()>>;
 
@@ -132,7 +130,6 @@ pub fn ask_name(
         }
     });
     let first = Cell::new(true);
-    let content = cx.focus_handle();
     let dialog_form = form.clone();
     let id = window.open_dialog(cx, move |dialog, window, cx| {
         if first.replace(false) {
@@ -142,20 +139,15 @@ pub fn ask_name(
         let submit = dialog_form.clone();
         let cancel = dialog_form.clone();
         let confirm = dialog_form.clone();
-        let inside = content.clone();
         dialog
             .title(title.clone())
             .w(px(420.))
             // Enter confirms the dialog too: by default that closes it before the save answers.
-            .on_ok(move |_, window, cx| {
-                if on_close_button(&inside, window, cx) {
-                    cx.propagate();
-                } else {
-                    confirm.update(cx, |f, cx| f.submit(window, cx));
-                }
+            .on_enter(move |window, cx| {
+                confirm.update(cx, |f, cx| f.submit(window, cx));
                 false
             })
-            .child(div().track_focus(&content).child(dialog_form.clone()))
+            .child(dialog_form.clone())
             .footer(
                 DialogButtons::new()
                     .child(

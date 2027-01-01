@@ -22,7 +22,7 @@ use gpui_kit::{App, Global, ParentElement as _, SharedString, Styled as _, Windo
 use crate::backend::BackendExt;
 use crate::files::listing::format_size;
 use crate::i18n::{error_text, t, tf};
-use crate::ui::{DialogButtons, notice, notify};
+use crate::ui::{DialogButtons, OnEnter as _, notice, notify};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Phase {
@@ -524,6 +524,7 @@ pub fn open_dialog(info: UpdateInfo, window: &mut Window, cx: &mut App) {
         dialog
             .title(title)
             .w(px(520.))
+            .on_enter(|_, _| true)
             .child(body.child(notes))
             .footer(footer)
     });

@@ -26,7 +26,7 @@ use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
 use crate::manage::call;
 use crate::model::AppModel;
-use crate::ui::{Answers as _, DialogButtons, notice, notify};
+use crate::ui::{Answers as _, DialogButtons, OnEnter as _, notice, notify};
 
 pub struct ImportView {
     preview: ImportPreview,
@@ -893,6 +893,7 @@ fn open_dialog(preview: ImportPreview, window: &mut Window, cx: &mut App) {
         let closing = view.clone();
         dialog
             .title(title)
+            .on_enter(|_, _| true)
             .w(px(680.))
             .child(view.clone())
             .footer(footer)

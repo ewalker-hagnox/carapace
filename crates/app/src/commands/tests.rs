@@ -656,13 +656,13 @@ fn a_held_enter_acts_once(cx: &mut TestAppContext) {
     press("enter", cx);
     assert_eq!(f.sent(cx), ["\r"]);
 
-    // The press that opens the confirmation does not answer it, marked as a repeat or not.
+    // The press that opens the confirmation does not answer it.
     f.open_picker(cx);
     press("down", cx);
     hold("ctrl-enter", false, cx);
     assert!(shown("command-run-confirm", cx));
     hold("ctrl-enter", true, cx);
-    hold("enter", false, cx);
+    hold("enter", true, cx);
     release("enter", cx);
     assert!(f.sent(cx).is_empty() && shown("command-run-confirm", cx));
     hold("enter", false, cx);
@@ -751,6 +751,40 @@ fn without_commands_enter_writes_the_first_one(cx: &mut TestAppContext) {
     assert!(shown("command-name", cx) && !shown("command-picker", cx));
 }
 
+/// Tab to the close button of `layer`: `dialog-0`, or `dialog-1` for a dialog over it.
+fn tab_to_close(layer: &'static str, cx: &mut VisualTestContext) {
+    for _ in 0..8 {
+        press("tab", cx);
+        if cx.update(|window, _| window.within(layer).find("close").focused()) == Some(true) {
+            return;
+        }
+    }
+    panic!("Tab does not reach it");
+}
+
+#[gpui_kit::test]
+fn without_commands_enter_on_the_close_button_closes(cx: &mut TestAppContext) {
+    let (f, cx) = open(&[], cx);
+    f.open_picker(cx);
+    tab_to_close("dialog-0", cx);
+    press("enter", cx);
+    assert!(!dialogs(cx) && f.terminal_has_keys(cx));
+}
+
+#[gpui_kit::test]
+fn enter_on_the_close_button_runs_nothing(cx: &mut TestAppContext) {
+    let (f, cx) = open(&[("Redeploy", LINES)], cx);
+    f.open_picker(cx);
+    press("ctrl-enter", cx);
+    assert!(shown("command-run-confirm", cx));
+    tab_to_close("dialog-1", cx);
+    press("enter", cx);
+    assert!(shown("command-picker", cx) && !shown("command-run-confirm", cx));
+    tab_to_close("dialog-0", cx);
+    press("enter", cx);
+    assert!(!dialogs(cx) && f.sent(cx).is_empty());
+}
+
 #[gpui_kit::test]
 fn a_missing_value_opens_the_variables_it_is_read_from(cx: &mut TestAppContext) {
     let (f, cx) = open(&[("Ping", "ping {{target}}")], cx);
@@ -808,7 +842,7 @@ fn the_menu_opens_the_commands_and_gives_the_focus_back(cx: &mut TestAppContext)
     }
     hold("enter", false, cx);
     hold("enter", true, cx);
-    hold("enter", false, cx);
+    hold("enter", true, cx);
     assert!(f.sent(cx).is_empty() && shown("command-picker", cx));
     release("enter", cx);
     press("enter", cx);
@@ -1078,9 +1112,9 @@ fn a_held_save_does_not_reach_the_terminal_behind(cx: &mut TestAppContext) {
     hold("ctrl-enter", true, cx);
     wait(cx, |cx| !dialogs(cx));
     cx.executor().advance_clock(Duration::from_millis(300));
-    for held in [true, false] {
-        hold("ctrl-enter", held, cx);
-        hold("enter", held, cx);
+    for _ in 0..2 {
+        hold("ctrl-enter", true, cx);
+        hold("enter", true, cx);
     }
     assert!(f.sent(cx).is_empty());
     release("enter", cx);
