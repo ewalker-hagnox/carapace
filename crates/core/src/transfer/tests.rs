@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc;
@@ -12,7 +12,7 @@ use super::types::TransferState;
 use super::*;
 use crate::files::FsError;
 use crate::localfs;
-use crate::sftp::SftpManager;
+use crate::sftp::{Remote, SftpManager};
 use crate::ssh::test_server::{Connected, TestServer, manager_for, start_server};
 use crate::ssh::test_sftp::{HOME, Node};
 
@@ -28,6 +28,35 @@ struct TestConns {
 impl Connections for TestConns {
     fn remote<'a>(&'a self, connection_id: &'a str) -> RemoteFuture<'a> {
         Box::pin(async move { self.sftp.channel(&self.ssh.manager, connection_id).await })
+    }
+}
+
+/// Connections that change under the queue, as with a reconnect.
+struct Swap(Mutex<Arc<dyn Connections>>);
+
+impl Swap {
+    fn new(conns: Arc<dyn Connections>) -> Self {
+        Self(Mutex::new(conns))
+    }
+
+    fn set(&self, conns: Arc<dyn Connections>) {
+        *self.0.lock().unwrap() = conns;
+    }
+}
+
+impl Connections for Swap {
+    fn remote<'a>(&'a self, connection_id: &'a str) -> RemoteFuture<'a> {
+        let conns = self.0.lock().unwrap().clone();
+        Box::pin(async move { conns.remote(connection_id).await })
+    }
+}
+
+/// One channel, whatever the connection.
+struct Only(Arc<Remote>);
+
+impl Connections for Only {
+    fn remote<'a>(&'a self, _connection_id: &'a str) -> RemoteFuture<'a> {
+        Box::pin(std::future::ready(Ok(self.0.clone())))
     }
 }
 

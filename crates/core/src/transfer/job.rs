@@ -469,7 +469,7 @@ impl Runner<'_> {
         )
     }
 
-    /// Sets `state.created` once the temp file exists.
+    /// Sets `state.created` once the temp file exists, or may exist.
     #[allow(clippy::too_many_arguments)]
     async fn write_and_place(
         &mut self,
@@ -547,11 +547,17 @@ impl Runner<'_> {
         }
         // Not under `check`: dropped, the open could leave a handle on the server. It has its
         // own request timeout.
-        let handle = self.remote.create_new(temp).await?;
-        state.created = true;
-        if let Some(entry) = state.entry {
+        let created = self.remote.create_exclusive(temp).await;
+        // Without an answer the file may be there. The name is random and was free, so a file
+        // there is this one.
+        state.created = match &created {
+            Ok(_) => true,
+            Err(e) => e.unanswered,
+        };
+        if let Some(entry) = state.entry.filter(|_| state.created) {
             self.journal(move |j| j.made(entry, None)).await;
         }
+        let handle = created.map_err(|e| e.error)?;
         let result = async {
             ctl.stopped()?;
             self.send(&mut file, src, &handle, temp).await?;

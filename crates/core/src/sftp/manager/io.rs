@@ -55,6 +55,13 @@ struct RenamePaths<'a> {
     newpath: &'a str,
 }
 
+/// Why `create_exclusive` made no file.
+pub struct NotCreated {
+    pub error: FsError,
+    /// The server gave no answer, so the file may be there, made by this request.
+    pub unanswered: bool,
+}
+
 impl Remote {
     pub fn ended(&self) -> watch::Receiver<Option<SessionEnd>> {
         self.session.ended.clone()
@@ -127,17 +134,26 @@ impl Remote {
     /// Creates a new owner-only (0o600) file. `O_EXCL` semantics: an existing entry, a symlink
     /// included, fails with `AlreadyExists` instead of being opened or followed.
     pub async fn create_new(&self, path: &str) -> Result<String, FsError> {
+        self.create_exclusive(path).await.map_err(|e| e.error)
+    }
+
+    /// `create_new`, telling a refusal from a request without answer.
+    pub async fn create_exclusive(&self, path: &str) -> Result<String, NotCreated> {
         let flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE;
-        match self.raw.open(path, flags, mode(0o600)).await {
-            Ok(h) => Ok(h.handle),
-            Err(e) => {
-                let err = self.fail(e, path);
-                if matches!(err, FsError::Io(_)) && self.exists(path).await? {
-                    return Err(FsError::AlreadyExists(path.into()));
-                }
-                Err(err)
-            }
+        let e = match self.raw.open(path, flags, mode(0o600)).await {
+            Ok(h) => return Ok(h.handle),
+            Err(e) => e,
+        };
+        let unanswered = !matches!(e, SftpError::Status(_));
+        let mut error = self.fail(e, path);
+        if matches!(error, FsError::Io(_)) {
+            error = match self.exists(path).await {
+                Ok(true) => FsError::AlreadyExists(path.into()),
+                Ok(false) => error,
+                Err(e) => e,
+            };
         }
+        Err(NotCreated { error, unanswered })
     }
 
     pub async fn stat_handle(&self, handle: &str, path: &str) -> Result<RemoteMeta, FsError> {
