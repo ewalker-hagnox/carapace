@@ -13,6 +13,7 @@
 - Deleting an environment says that it cannot be undone.
 - History: the reason of a failed send ends with a full stop.
 - Files: selecting a row no longer moves its content.
+- Import curl: **Add variables** is checked by default, as for Postman collections. It was always unchecked, so a credential in the command was left out.
 - Import curl: with the variables unchecked, the notes under the credentials no longer say that variables are created.
 - The host editor tabs have no status dot.
 - The menu of an environment has icons and a name for screen readers. In a narrow window it is no longer pushed out of the page, nor is **Make active**.
