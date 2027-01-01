@@ -58,7 +58,7 @@
   "parentMissing": "{who}: Die übergeordnete Sammlung ist nicht in der Datei.",
   "parentOtherScope": "{who}: Die übergeordnete Sammlung liegt in einem anderen Bereich.",
   "previewExpired": "Diese Vorschau ist abgelaufen. Wählen Sie die Datei erneut.",
-  "projectExportForeignNodes": "Ein Projektexport enthält Hosts oder Sammlungen eines anderen Bereichs.",
+  "projectExportForeignNodes": "Ein Projektexport enthält Hosts, Anfragen, Befehle oder Sammlungen eines anderen Bereichs.",
   "projectExportProjects": "Ein Projektexport muss genau sein Projekt enthalten.",
   "projectMissing": "{who}: Das Projekt ist nicht in der Datei.",
   "projectWouldHaveTooManyVariables": "{project} hätte {count} Variablen (max. {max})",

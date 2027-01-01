@@ -607,7 +607,7 @@ fn check_scope(file: &DataFile, out: &mut Messages) {
             {
                 out.push(crate::text!(
                     "errors.dataTransfer.projectExportForeignNodes",
-                    "A project export holds hosts or collections of another scope."
+                    "A project export holds hosts, requests, commands or collections of another scope."
                 ));
             }
         }

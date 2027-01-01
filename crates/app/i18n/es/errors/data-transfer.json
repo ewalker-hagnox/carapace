@@ -58,7 +58,7 @@
   "parentMissing": "{who}: su colección padre no está en el archivo.",
   "parentOtherScope": "{who}: su colección padre está en otro ámbito.",
   "previewExpired": "Esta vista previa caducó. Vuelve a elegir el archivo.",
-  "projectExportForeignNodes": "Una exportación de proyecto contiene hosts o colecciones de otro ámbito.",
+  "projectExportForeignNodes": "Una exportación de proyecto contiene hosts, solicitudes, comandos o colecciones de otro ámbito.",
   "projectExportProjects": "Una exportación de proyecto debe contener exactamente su proyecto.",
   "projectMissing": "{who}: su proyecto no está en el archivo.",
   "projectWouldHaveTooManyVariables": "{project} tendría {count} variables (máx. {max})",

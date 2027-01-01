@@ -58,7 +58,7 @@
   "parentMissing": "{who}：其父集合不在文件中。",
   "parentOtherScope": "{who}：其父集合位于其他范围。",
   "previewExpired": "此预览已过期。请重新选择文件。",
-  "projectExportForeignNodes": "项目导出包含其他范围的主机或集合。",
+  "projectExportForeignNodes": "项目导出包含其他范围的主机、请求、命令或集合。",
   "projectExportProjects": "项目导出必须且只能包含其项目本身。",
   "projectMissing": "{who}：其项目不在文件中。",
   "projectWouldHaveTooManyVariables": "{project} 将有 {count} 个变量（最多 {max} 个）",
