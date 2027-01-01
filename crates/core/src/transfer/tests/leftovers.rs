@@ -4,7 +4,7 @@ use super::*;
 use crate::ssh::test_server::{ed25519, trust_only};
 use crate::ssh::test_sftp::Create;
 use crate::transfer::journal::{FILE, server_key};
-use crate::transfer::manager::{claim_path, released_on};
+use crate::transfer::manager::{claim_path, claimed, released_on};
 
 /// The part file of `big` on the server or on this machine.
 fn remote_part(server: &TestServer) -> Option<String> {
@@ -27,7 +27,7 @@ fn hook(conns: &Arc<TestConns>, m: &Arc<TransferManager>) {
     }));
 }
 
-fn conns_for(server: &TestServer) -> Arc<TestConns> {
+pub fn conns_for(server: &TestServer) -> Arc<TestConns> {
     Arc::new(TestConns {
         ssh: manager_for(server, CONN),
         sftp: SftpManager::default(),
@@ -511,6 +511,7 @@ async fn a_file_released_after_a_reconnect_goes_without_another_one() {
     m.clean_local().await;
     let claim = claim_path(&m, &format!("remote:{part}"));
     let remote = conns.remote(CONN).await.unwrap();
+    let opens = server.sftp_opens();
     let key = server_key(remote.identity()).unwrap();
     m.clean_remote(remote).await;
     released_on(&m, &key).await;
@@ -523,7 +524,7 @@ async fn a_file_released_after_a_reconnect_goes_without_another_one() {
     released_on(&m, &key).await;
     assert_eq!(server.fs().get(&part), None);
     assert_eq!(journal(app_home.path()), "");
-    assert_eq!(server.sftp_opens(), 2);
+    assert_eq!(server.sftp_opens(), opens);
 }
 
 #[tokio::test]
@@ -544,10 +545,14 @@ async fn a_request_without_answer_on_an_ended_connection_does_not_hold_the_file(
     let handle = old.open_read(&home("slow")).await.unwrap();
     server.fs().set_delay(60_000);
     let held = old.clone();
+    let delayed = server.fs().delayed();
     tokio::spawn(async move { held.read_at(&handle, 0, 1, "slow").await });
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    eventually("the read to be held", || server.fs().delayed() > delayed).await;
     let waiting = tokio::spawn(m.clean_remote(old));
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    eventually("the pass to claim the file", || {
+        claimed(&m, &format!("remote:{part}"))
+    })
+    .await;
     server.fs().set_delay(0);
 
     // The file is still claimed by the pass that waits.

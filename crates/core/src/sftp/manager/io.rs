@@ -1,4 +1,4 @@
-//! File I/O on the shared channel for the transfer queue. Names and paths are built by the
+//! File I/O on one channel, for the transfer queue and external edits. Names and paths are built by the
 //! caller from checked components; nothing here follows a symlink unless stated.
 
 use russh_sftp::protocol::{OpenFlags, Packet};
@@ -65,6 +65,19 @@ pub struct NotCreated {
 impl Remote {
     pub fn ended(&self) -> watch::Receiver<Option<SessionEnd>> {
         self.session.ended.clone()
+    }
+
+    /// The connection this channel is on.
+    pub fn connection(&self) -> ConnectionTag {
+        self.session.connection()
+    }
+
+    /// Ends the channel, and not the connection, as a server can.
+    #[cfg(test)]
+    pub async fn end_channel(&self) {
+        self.raw.close_session().unwrap();
+        while self.lstat("/").await.is_ok() {}
+        assert!(!self.usable() && self.connected());
     }
 
     /// The server this channel's session reached (accepted host key, endpoint).

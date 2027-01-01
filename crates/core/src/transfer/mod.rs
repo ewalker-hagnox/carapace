@@ -1,4 +1,4 @@
-//! Upload and download queue between the local disk and a connection's SFTP channel.
+//! Upload and download queue between the local disk and a server, over SFTP.
 
 mod cleanup;
 mod finished;
@@ -10,7 +10,7 @@ mod side;
 mod types;
 
 pub use finished::{finished_event, observer};
-pub use manager::{Connections, Finished, RemoteFuture, TransferManager};
+pub use manager::{Connections, Finished, LaneFuture, RemoteFuture, TransferManager};
 pub use types::{
     ConflictPolicy, Decision, Direction, EnqueueRequest, TransferEvent, TransferState, TransferView,
 };

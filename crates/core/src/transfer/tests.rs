@@ -16,6 +16,7 @@ use crate::sftp::{Remote, SftpManager};
 use crate::ssh::test_server::{Connected, TestServer, manager_for, start_server};
 use crate::ssh::test_sftp::{HOME, Node};
 
+mod lanes;
 mod leftovers;
 
 const CONN: &str = "h1";
@@ -28,6 +29,10 @@ struct TestConns {
 impl Connections for TestConns {
     fn remote<'a>(&'a self, connection_id: &'a str) -> RemoteFuture<'a> {
         Box::pin(async move { self.sftp.channel(&self.ssh.manager, connection_id).await })
+    }
+
+    fn lane<'a>(&'a self, connection_id: &'a str) -> LaneFuture<'a> {
+        Box::pin(self.sftp.lane(&self.ssh.manager, connection_id))
     }
 }
 
@@ -48,6 +53,11 @@ impl Connections for Swap {
     fn remote<'a>(&'a self, connection_id: &'a str) -> RemoteFuture<'a> {
         let conns = self.0.lock().unwrap().clone();
         Box::pin(async move { conns.remote(connection_id).await })
+    }
+
+    fn lane<'a>(&'a self, connection_id: &'a str) -> LaneFuture<'a> {
+        let conns = self.0.lock().unwrap().clone();
+        Box::pin(async move { conns.lane(connection_id).await })
     }
 }
 
@@ -723,7 +733,7 @@ async fn runs_at_most_three_jobs_at_once() {
     views.iter().for_each(assert_done);
     assert_eq!(w.seen.max_running, MAX_RUNNING);
     assert_eq!(running_count(&w.m), 0);
-    assert_eq!(w.server.sftp_opens(), 1, "all jobs share one SFTP channel");
+    assert_eq!(w.server.sftp_opens(), 1 + MAX_RUNNING);
 }
 
 #[tokio::test]
@@ -1164,6 +1174,8 @@ async fn jobs_writing_to_one_destination_do_not_mix() {
 #[tokio::test]
 async fn a_cancel_after_the_last_write_never_places_the_file() {
     let mut w = world(159).await;
+    // The job shares the channel this test holds.
+    w.server.set_max_sessions(1);
     fs::write(w.lp("a.txt"), b"new").unwrap();
     w.server.fs().data(&home("a.txt"), b"old".to_vec());
     let remote = w.conns.remote(CONN).await.unwrap();

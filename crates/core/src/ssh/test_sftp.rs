@@ -65,9 +65,12 @@ pub struct Extra {
     pub mtimes: HashMap<String, u32>,
     /// Files whose open fails with permission denied.
     pub denied_files: HashSet<String>,
+    pub delayed: usize,
     /// Every write fails.
     pub fail_writes: bool,
     pub create: Create,
+    /// No `close` is answered any more.
+    pub hold_close: bool,
     /// No `lstat` is answered any more.
     pub hold_lstat: bool,
     /// How many of the next removals fail.
@@ -128,6 +131,10 @@ impl MemFs {
     pub fn set_delay(&self, ms: u64) {
         self.2.store(ms, Ordering::SeqCst);
     }
+    /// Requests the delay has held so far.
+    pub fn delayed(&self) -> usize {
+        self.3.lock().unwrap().delayed
+    }
     pub fn mode(&self, path: &str) -> Option<u32> {
         self.3.lock().unwrap().modes.get(path).copied()
     }
@@ -165,6 +172,9 @@ impl MemFs {
         let mut extra = self.3.lock().unwrap();
         extra.create = create;
         extra.hold_lstat = false;
+    }
+    pub fn hold_close(&self, on: bool) {
+        self.3.lock().unwrap().hold_close = on;
     }
     pub fn set_fail_removes(&self, n: u32) {
         self.3.lock().unwrap().fail_removes = n;
@@ -330,6 +340,7 @@ impl MemSftp {
     async fn pause(&self) {
         let ms = self.fs.2.load(Ordering::SeqCst);
         if ms > 0 {
+            self.fs.3.lock().unwrap().delayed += 1;
             tokio::time::sleep(Duration::from_millis(ms)).await;
         }
     }
@@ -595,6 +606,10 @@ impl russh_sftp::server::Handler for MemSftp {
     async fn close(&mut self, id: u32, handle: String) -> Result<Status, Self::Error> {
         self.handles.remove(&handle);
         self.files.remove(&handle);
+        let held = self.fs.3.lock().unwrap().hold_close;
+        if held {
+            std::future::pending::<()>().await;
+        }
         Ok(ok(id))
     }
 

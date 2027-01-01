@@ -176,7 +176,7 @@ CI runs the checks on Windows, macOS and Linux.
 - Agent use is untested on Windows.
 - On a server that asks questions to sign in (one-time codes), the extra connections opened when `MaxSessions` is reached are not available, since they never prompt.
 - The terminal can stall the whole connection (other terminals, keepalive) while a very large output is still being displayed.
-- All transfers of a host share one SFTP channel, so several large jobs on the same host slow each other down.
+- Transfers of a host share its connection, so several large jobs on the same host share its speed.
 - Deploying a key reads and rewrites `authorized_keys`; a concurrent edit of that file can be lost.
 - On Windows, downloaded files inherit the permissions of their folder.
 - A crash or a lost connection during a transfer leaves a hidden `.carapace-part` file. Carapace removes it at the next start, or for an upload the next time it opens files on the same server (same address, port, user and host key). It leaves the file when it cannot tell that it is its own, for example one from a version before this cleanup, or one it could not record because the data folder was not writable.

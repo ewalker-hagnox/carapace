@@ -181,6 +181,23 @@ fn count_live(extras: &[Weak<Extra>]) -> usize {
         .count()
 }
 
+impl SessionRef {
+    /// A session channel on this very connection: a refusal never leads to an extra one.
+    pub async fn open_channel_here(
+        &self,
+        connection_id: &str,
+    ) -> Result<Channel<Msg>, ChannelError> {
+        match try_open(self, connection_id).await {
+            Ok(channel) => Ok(channel),
+            Err(Attempt::Refused(reason)) => {
+                refused(connection_id, &reason, "the connection");
+                Err(refusal(&reason))
+            }
+            Err(Attempt::Failed(e)) => Err(e),
+        }
+    }
+}
+
 impl SshManager {
     /// A session channel on `connection_id`, on an extra connection to the same host when the
     /// connection refuses one for lack of sessions. The returned session is the one the channel
@@ -240,7 +257,7 @@ impl SshManager {
                 ended: x.ended.subscribe(),
                 identity: identity.clone(),
                 lease: Some(Lease { _extra: x }),
-                _user: users.clone(),
+                user: users.clone(),
             })
             .collect()
     }
@@ -382,7 +399,7 @@ impl SshManager {
             ended: extra.ended.subscribe(),
             identity,
             lease: Some(Lease { _extra: extra }),
-            _user: user,
+            user,
         })
     }
 }
