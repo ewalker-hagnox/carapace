@@ -240,3 +240,6 @@ fn layers_of<'a>(
     };
     Ok(Layers::of(config, project, environment))
 }
+
+#[cfg(test)]
+mod tests;
