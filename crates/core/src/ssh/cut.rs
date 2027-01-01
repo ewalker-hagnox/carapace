@@ -201,7 +201,15 @@ impl Backlog {
     fn put(&self, data: &[u8]) -> usize {
         let chunks = &mut self.queue().chunks;
         match chunks.back_mut() {
-            Some(last) if last.len() + data.len() <= CHUNK => last.extend_from_slice(data),
+            Some(last) if last.len() + data.len() <= CHUNK => {
+                let needed = last.len() + data.len();
+                if needed > last.capacity() {
+                    // Doubled as usual, but never past what a chunk can hold.
+                    let room = (2 * last.capacity()).clamp(needed, CHUNK);
+                    last.reserve_exact(room - last.len());
+                }
+                last.extend_from_slice(data);
+            }
             _ => chunks.push_back(data.to_vec()),
         }
         self.arrived.notify_one();
@@ -520,7 +528,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_backlog_takes_about_the_memory_of_its_bytes() {
-        for sizes in [&[1][..], &[16], &[1, CHUNK], &[CHUNK / 2 + 1], &[CHUNK]] {
+        for sizes in [
+            &[1][..],
+            &[15],
+            &[16],
+            &[1, CHUNK],
+            &[CHUNK / 2 + 1],
+            &[CHUNK],
+        ] {
             let backlog = Backlog::default();
             let mut sent = Vec::new();
             for size in sizes.iter().cycle() {
@@ -539,7 +554,7 @@ mod tests {
                 )
             };
             assert!(chunks <= 2 * sent.len() / CHUNK + 1, "{sizes:?}: {chunks}");
-            assert!(held <= 2 * sent.len(), "{sizes:?}: {held}");
+            assert!(held <= sent.len() + CHUNK, "{sizes:?}: {held}");
 
             backlog.end();
             let mut got = Vec::new();
