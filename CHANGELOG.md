@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Transfers: the hidden `.carapace-part` file of an upload cut by a lost connection is also removed when you reconnect before the upload has finished stopping. Before, it could stay until the server's files were opened again. An empty one that the server made while the connection was lost is removed too. Before, it stayed for good.
+- Transfers on Windows: a download into a path over 240 characters with a folder name ending in a dot no longer fails.
+
 ## 0.7.0 (2026-12-31)
 
 ### Features

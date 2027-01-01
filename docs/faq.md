@@ -158,6 +158,7 @@ Some files stay, because Carapace deletes only what it can tell is its own:
 
 - files left by a version without this cleanup, or left more than 90 days ago;
 - files Carapace could not record, because the data folder was not writable or another Carapace was still using it;
-- a local file that was replaced since, or a link.
+- a local file that was replaced since, or a link;
+- on Linux and macOS, a local file on a disk whose device number changed when the computer restarted: Carapace cannot tell it from another disk mounted in the same place. It goes if the disk gets its number back within the 90 days.
 
 Delete these by hand once no transfer is running.

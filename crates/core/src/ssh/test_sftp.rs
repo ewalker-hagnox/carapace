@@ -38,6 +38,19 @@ pub struct MemFs(
     pub Arc<Mutex<Extra>>,
 );
 
+/// What the next exclusive creates get.
+#[derive(Default, Clone, Copy, PartialEq)]
+pub enum Create {
+    #[default]
+    Normal,
+    /// The file is made, and no answer comes.
+    Silent,
+    /// Another client made the file first; no `lstat` is answered after that.
+    Taken,
+    /// Another client made the file first, and the server answers "permission denied".
+    Denied,
+}
+
 #[derive(Default)]
 pub struct Extra {
     /// Permission bits (`0o7777`) set on a path; others use the defaults of `attrs`.
@@ -54,6 +67,11 @@ pub struct Extra {
     pub denied_files: HashSet<String>,
     /// Every write fails.
     pub fail_writes: bool,
+    pub create: Create,
+    /// No `lstat` is answered any more.
+    pub hold_lstat: bool,
+    /// How many of the next removals fail.
+    pub fail_removes: u32,
     pub fsyncs: u64,
 }
 
@@ -142,6 +160,14 @@ impl MemFs {
     }
     pub fn set_fail_writes(&self, on: bool) {
         self.3.lock().unwrap().fail_writes = on;
+    }
+    pub fn set_create(&self, create: Create) {
+        let mut extra = self.3.lock().unwrap();
+        extra.create = create;
+        extra.hold_lstat = false;
+    }
+    pub fn set_fail_removes(&self, n: u32) {
+        self.3.lock().unwrap().fail_removes = n;
     }
     pub fn fsyncs(&self) -> u64 {
         self.3.lock().unwrap().fsyncs
@@ -365,6 +391,23 @@ impl russh_sftp::server::Handler for MemSftp {
                 Node::Dir { denied: true } => return Err(StatusCode::PermissionDenied),
                 _ => return Err(StatusCode::Failure),
             }
+            let create = self.fs.3.lock().unwrap().create;
+            match create {
+                Create::Normal => {}
+                Create::Silent => {
+                    self.fs.data(&path, Vec::new());
+                    std::future::pending::<()>().await;
+                }
+                Create::Taken => {
+                    self.fs.data(&path, b"theirs".to_vec());
+                    self.fs.3.lock().unwrap().hold_lstat = true;
+                    return Err(StatusCode::Failure);
+                }
+                Create::Denied => {
+                    self.fs.data(&path, b"theirs".to_vec());
+                    return Err(StatusCode::PermissionDenied);
+                }
+            }
             self.fs.data(&path, Vec::new());
             match attrs.permissions {
                 Some(m) => self.fs.set_mode(&path, m),
@@ -556,6 +599,10 @@ impl russh_sftp::server::Handler for MemSftp {
     }
 
     async fn lstat(&mut self, id: u32, path: String) -> Result<Attrs, Self::Error> {
+        let held = self.fs.3.lock().unwrap().hold_lstat;
+        if held {
+            std::future::pending::<()>().await;
+        }
         let path = MemFs::absolute(&path);
         let node = self.node(&path)?;
         Ok(Attrs {
@@ -613,6 +660,13 @@ impl russh_sftp::server::Handler for MemSftp {
 
     async fn remove(&mut self, id: u32, filename: String) -> Result<Status, Self::Error> {
         let path = MemFs::absolute(&filename);
+        {
+            let left = &mut self.fs.3.lock().unwrap().fail_removes;
+            if *left > 0 {
+                *left -= 1;
+                return Err(StatusCode::Failure);
+            }
+        }
         let mut map = self.fs.0.lock().unwrap();
         match map.get(&path) {
             None => Err(StatusCode::NoSuchFile),

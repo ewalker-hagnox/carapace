@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::ssh::test_server::{ed25519, trust_only};
-use crate::transfer::journal::FILE;
-use crate::transfer::manager::claim_path;
+use crate::ssh::test_sftp::Create;
+use crate::transfer::journal::{FILE, server_key};
+use crate::transfer::manager::{claim_path, released_on};
 
 /// The part file of `big` on the server or on this machine.
 fn remote_part(server: &TestServer) -> Option<String> {
@@ -273,6 +274,109 @@ async fn an_upload_cut_by_a_lost_connection_is_removed_after_reconnecting() {
     assert_eq!(w.server.fs().contents("/precious").unwrap(), b"precious");
 }
 
+/// An upload of `big` whose part file was just made by someone.
+async fn start_big(w: &mut World) -> (Vec<String>, String) {
+    fs::write(w.lp("big"), b"new").unwrap();
+    let big = [w.lp("big")];
+    let ids = w
+        .enqueue(Direction::Upload, &big, HOME, ConflictPolicy::Ask)
+        .await
+        .unwrap();
+    eventually("the part file", || remote_part(&w.server).is_some()).await;
+    (ids, remote_part(&w.server).unwrap())
+}
+
+#[tokio::test]
+async fn a_part_file_made_without_an_answer_is_removed_after_reconnecting() {
+    let mut w = world(166).await;
+    hook(&w.conns, &w.m);
+    w.server.fs().set_create(Create::Silent);
+    let (ids, part) = start_big(&mut w).await;
+    w.server.drop_clients().await;
+    assert_eq!(w.finish(&ids).await[0].state, TransferState::Failed);
+    assert!(journal(w.home.path()).contains(&part));
+    assert!(w.server.fs().get(&part).is_some());
+
+    w.server.fs().set_create(Create::Normal);
+    w.conns.ssh.connect().await.unwrap();
+    w.conns.remote(CONN).await.unwrap();
+    eventually("the part file to go", || {
+        w.server.fs().get(&part).is_none() && journal(w.home.path()).is_empty()
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_part_file_the_server_refused_to_make_is_kept() {
+    let mut w = world(167).await;
+    hook(&w.conns, &w.m);
+    for create in [Create::Denied, Create::Taken] {
+        w.server.fs().set_create(create);
+        let (ids, part) = start_big(&mut w).await;
+        if create == Create::Taken {
+            // Cut while the job looks at what is there.
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            w.server.drop_clients().await;
+        }
+        assert_eq!(w.finish(&ids).await[0].state, TransferState::Failed);
+        w.server.fs().set_create(Create::Normal);
+        w.conns.ssh.connect().await.unwrap();
+        let remote = w.conns.remote(CONN).await.unwrap();
+        w.m.clean_remote(remote).await;
+        assert_eq!(w.server.fs().contents(&part).unwrap(), b"theirs");
+        assert_eq!(journal(w.home.path()), "");
+        w.server.fs().remove(&part);
+    }
+}
+
+#[tokio::test]
+async fn a_reconnect_while_the_job_still_stops_cleans_what_it_leaves() {
+    let server = start_server(168).await;
+    let (app_home, local) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    fs::write(local.path().join("big"), b"new").unwrap();
+    let (before, after) = (conns_for(&server), conns_for(&server));
+    before.ssh.connect().await.unwrap();
+    // The end is known before the request under way fails.
+    let (end, ended) = tokio::sync::watch::channel(None);
+    let old = before
+        .sftp
+        .channel_ending(&before.ssh.manager, CONN, ended)
+        .await;
+    let conns = Arc::new(Swap::new(Arc::new(Only(old))));
+    let m = Arc::new(TransferManager::with_home(conns.clone(), app_home.path()));
+    hook(&after, &m);
+
+    server.fs().set_create(Create::Silent);
+    m.enqueue(EnqueueRequest {
+        connection_id: CONN.into(),
+        direction: Direction::Upload,
+        sources: vec![s(&local.path().join("big"))],
+        target_dir: HOME.into(),
+        conflict: ConflictPolicy::Ask,
+    })
+    .await
+    .unwrap();
+    eventually("the part file", || remote_part(&server).is_some()).await;
+    let part = remote_part(&server).unwrap();
+    server.fs().set_create(Create::Normal);
+    end.send(Some(crate::ssh::SessionEnd::Lost)).unwrap();
+
+    after.ssh.connect().await.unwrap();
+    conns.set(after.clone());
+    let remote = after.remote(CONN).await.unwrap();
+    m.clean_remote(remote).await;
+    assert!(m.has_active());
+    assert!(server.fs().get(&part).is_some());
+
+    before.ssh.manager.disconnect(CONN).await.unwrap();
+    eventually("the part file to go", || {
+        server.fs().get(&part).is_none() && journal(app_home.path()).is_empty()
+    })
+    .await;
+    assert!(!m.has_active());
+    assert_eq!(server.sftp_opens(), 2);
+}
+
 #[tokio::test]
 async fn running_jobs_keep_their_files() {
     let mut w = world(156).await;
@@ -399,23 +503,88 @@ async fn an_entry_that_outlived_its_file_deletes_nothing() {
 }
 
 #[tokio::test]
-async fn a_claimed_leftover_is_tried_again() {
+async fn a_file_released_after_a_reconnect_goes_without_another_one() {
     let (server, app_home, part) = cut_upload(162).await;
     let conns = conns_for(&server);
     conns.ssh.connect().await.unwrap();
     let (m, _rx) = queue(&conns, app_home.path());
     m.clean_local().await;
     let claim = claim_path(&m, &format!("remote:{part}"));
-    let cleanup = tokio::spawn(m.clean_remote(conns.remote(CONN).await.unwrap()));
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let remote = conns.remote(CONN).await.unwrap();
+    let key = server_key(remote.identity()).unwrap();
+    m.clean_remote(remote).await;
+    released_on(&m, &key).await;
     assert!(server.fs().get(&part).is_some());
+    assert!(journal(app_home.path()).contains(&part));
+
     drop(claim);
-    timeout(Duration::from_secs(20), cleanup)
+    released_on(&m, "another server").await;
+    assert!(server.fs().get(&part).is_some());
+    released_on(&m, &key).await;
+    assert_eq!(server.fs().get(&part), None);
+    assert_eq!(journal(app_home.path()), "");
+    assert_eq!(server.sftp_opens(), 2);
+}
+
+#[tokio::test]
+async fn a_request_without_answer_on_an_ended_connection_does_not_hold_the_file() {
+    let (server, app_home, part) = cut_upload(165).await;
+    let conns = conns_for(&server);
+    conns.ssh.connect().await.unwrap();
+    let (m, _rx) = queue(&conns, app_home.path());
+    let m = Arc::new(m);
+    let (end, ended) = tokio::sync::watch::channel(None);
+    let old = conns
+        .sftp
+        .channel_ending(&conns.ssh.manager, CONN, ended)
+        .await;
+    let new = conns.remote(CONN).await.unwrap();
+    // The server answers in order: this read holds what follows it on the channel.
+    server.fs().data(&home("slow"), b"x".to_vec());
+    let handle = old.open_read(&home("slow")).await.unwrap();
+    server.fs().set_delay(60_000);
+    let held = old.clone();
+    tokio::spawn(async move { held.read_at(&handle, 0, 1, "slow").await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let waiting = tokio::spawn(m.clean_remote(old));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    server.fs().set_delay(0);
+
+    // The file is still claimed by the pass that waits.
+    m.clean_remote(new.clone()).await;
+    assert!(server.fs().get(&part).is_some());
+    end.send(Some(crate::ssh::SessionEnd::Lost)).unwrap();
+    timeout(Duration::from_secs(5), waiting)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(server.fs().get(&part), None);
     assert_eq!(journal(app_home.path()), "");
+}
+
+#[tokio::test]
+async fn a_file_a_job_leaves_is_cleaned_once_released() {
+    let mut w = world(164).await;
+    hook(&w.conns, &w.m);
+    fs::write(w.lp("big"), bytes(1, BIG)).unwrap();
+    w.server.fs().set_delay(5);
+    w.server.fs().set_fail_removes(1);
+    let big = [w.lp("big")];
+    let ids = w
+        .enqueue(Direction::Upload, &big, HOME, ConflictPolicy::Ask)
+        .await
+        .unwrap();
+    w.until("progress", |s| {
+        s.views.get(&ids[0]).is_some_and(|v| v.done_bytes > 0)
+    })
+    .await;
+    let part = remote_part(&w.server).unwrap();
+    w.m.cancel(&ids[0]).unwrap();
+    assert_eq!(w.finish(&ids).await[0].state, TransferState::Cancelled);
+    eventually("the part file to go", || {
+        w.server.fs().get(&part).is_none() && journal(w.home.path()).is_empty()
+    })
+    .await;
 }
 
 #[tokio::test]

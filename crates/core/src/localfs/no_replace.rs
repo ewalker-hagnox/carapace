@@ -21,25 +21,30 @@ pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// A drive path near the 260 characters Windows takes otherwise gets the `\\?\` prefix, as the
-/// standard library does for its own calls.
+/// standard library does for its own calls. The prefix also turns off the clean-up Windows does
+/// on a plain path (`/`, a dot at the end of a folder name), so that is done first.
 #[cfg(windows)]
 fn long(path: &Path) -> std::borrow::Cow<'_, Path> {
     use std::path::{Component, PathBuf, Prefix};
     const NEAR_MAX_PATH: usize = 240;
 
-    let mut parts = path.components();
-    let drive = matches!(
-        parts.next(),
-        Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_))
-    );
-    let plain = parts.all(|c| matches!(c, Component::RootDir | Component::Normal(_)));
-    if !drive || !plain || !path.is_absolute() || path.as_os_str().len() < NEAR_MAX_PATH {
+    let on_drive = |p: &Path| {
+        matches!(
+            p.components().next(),
+            Some(Component::Prefix(c)) if matches!(c.kind(), Prefix::Disk(_))
+        ) && p.is_absolute()
+    };
+    if path.as_os_str().len() < NEAR_MAX_PATH || !on_drive(path) {
         return path.into();
     }
-    // Collected again: the prefix turns off the conversion of `/`.
-    let mut out = std::ffi::OsString::from(r"\\?\");
-    out.push(path.components().collect::<PathBuf>());
-    PathBuf::from(out).into()
+    match std::path::absolute(path) {
+        Ok(full) if on_drive(&full) => {
+            let mut out = std::ffi::OsString::from(r"\\?\");
+            out.push(full);
+            PathBuf::from(out).into()
+        }
+        _ => path.into(),
+    }
 }
 
 #[cfg(unix)]
@@ -100,4 +105,38 @@ fn check_then_rename(from: &Path, to: &Path) -> io::Result<()> {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
     std::fs::rename(from, to)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
+    use super::*;
+
+    #[test]
+    fn a_long_path_names_what_the_other_calls_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_str().unwrap();
+        let long = "n".repeat(240 - root.len().min(200));
+        for folder in ["dot.", "space ", "both. ", "plain"] {
+            // With `/` too, which the prefix turns into a character of the name.
+            let dir = PathBuf::from(format!("{root}/{folder}/{long}"));
+            // Windows drops a space at the end of a path, not one inside it: such a folder can
+            // only be created through the prefix, and is then reached by every call.
+            let full = std::path::absolute(&dir).unwrap();
+            fs::create_dir_all(format!(r"\\?\{}", full.display())).unwrap();
+            let (from, to) = (dir.join("from"), dir.join("to"));
+            assert!(from.as_os_str().len() > 240);
+            fs::write(&from, b"new").unwrap();
+            rename(&from, &to).unwrap();
+            assert_eq!(fs::read(&to).unwrap(), b"new", "{folder:?}");
+            assert!(!from.exists());
+
+            fs::write(&from, b"other").unwrap();
+            let e = rename(&from, &to).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::AlreadyExists, "{folder:?}");
+            assert_eq!(fs::read(&to).unwrap(), b"new");
+        }
+    }
 }

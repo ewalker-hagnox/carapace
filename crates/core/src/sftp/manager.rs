@@ -396,6 +396,19 @@ impl SftpManager {
         self.remote(ssh, connection_id).await
     }
 
+    /// A channel of its own whose connection ends when `ended` says so, whatever the server does.
+    #[cfg(test)]
+    pub async fn channel_ending(
+        &self,
+        ssh: &SshManager,
+        connection_id: &str,
+        ended: tokio::sync::watch::Receiver<Option<crate::ssh::SessionEnd>>,
+    ) -> Arc<Remote> {
+        let (mut remote, _) = open(ssh, connection_id).await.unwrap();
+        remote.session.ended = ended;
+        Arc::new(remote)
+    }
+
     #[cfg(test)]
     async fn is_open(&self, connection_id: &str) -> bool {
         let slot = self.slots.lock().unwrap().get(connection_id).cloned();
