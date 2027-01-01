@@ -140,7 +140,14 @@ pub async fn remote(inner: Arc<Inner>, remote: Arc<Remote>) {
 pub async fn on_server(inner: Arc<Inner>, server: String) {
     let mut removed = 0;
     while let Some(remote) = inner.channel(&server) {
-        if remote_pass(&inner, &remote, &server, &mut removed).await {
+        let mut ended = remote.ended();
+        let passed = tokio::select! {
+            passed = remote_pass(&inner, &remote, &server, &mut removed) => passed,
+            // A request sent while the connection ends can miss its wake-up and wait for its
+            // timeout, with the file claimed.
+            _ = ended.wait_for(|e| e.is_some()) => false,
+        };
+        if passed {
             break;
         }
         // The pass of a newer channel may have gone by the file this one was holding.

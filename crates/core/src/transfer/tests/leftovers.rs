@@ -423,6 +423,42 @@ async fn a_file_released_after_a_reconnect_goes_without_another_one() {
 }
 
 #[tokio::test]
+async fn a_request_without_answer_on_an_ended_connection_does_not_hold_the_file() {
+    let (server, app_home, part) = cut_upload(165).await;
+    let conns = conns_for(&server);
+    conns.ssh.connect().await.unwrap();
+    let (m, _rx) = queue(&conns, app_home.path());
+    let m = Arc::new(m);
+    let (end, ended) = tokio::sync::watch::channel(None);
+    let old = conns
+        .sftp
+        .channel_ending(&conns.ssh.manager, CONN, ended)
+        .await;
+    let new = conns.remote(CONN).await.unwrap();
+    // The server answers in order: this read holds what follows it on the channel.
+    server.fs().data(&home("slow"), b"x".to_vec());
+    let handle = old.open_read(&home("slow")).await.unwrap();
+    server.fs().set_delay(60_000);
+    let held = old.clone();
+    tokio::spawn(async move { held.read_at(&handle, 0, 1, "slow").await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let waiting = tokio::spawn(m.clean_remote(old));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    server.fs().set_delay(0);
+
+    // The file is still claimed by the pass that waits.
+    m.clean_remote(new.clone()).await;
+    assert!(server.fs().get(&part).is_some());
+    end.send(Some(crate::ssh::SessionEnd::Lost)).unwrap();
+    timeout(Duration::from_secs(5), waiting)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(server.fs().get(&part), None);
+    assert_eq!(journal(app_home.path()), "");
+}
+
+#[tokio::test]
 async fn a_file_a_job_leaves_is_cleaned_once_released() {
     let mut w = world(164).await;
     hook(&w.conns, &w.m);
