@@ -2,7 +2,7 @@
 //!
 //! Kit gives Enter to the dialog, not to the focused button, so that Enter with the focus on
 //! Cancel would delete. [`DialogButtons`] and [`OnEnter`] give it back to the button: everywhere
-//! else in the dialog it still runs the default action.
+//! else in the dialog it still runs the default action, except in a question with a danger.
 
 use gpui_kit::base::actions::{Cancel, Confirm};
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
@@ -79,7 +79,11 @@ impl OnEnter for Dialog {
 fn presses_focused(window: &mut Window, cx: &mut App) -> bool {
     window.focused(cx).is_some_and(|focus| focus.tab_stop)
         && !window.has_focused_input(cx)
-        && !(window.context_stack().iter()).any(|context| context.contains(CHOICE_CONTEXT))
+        && !focus_in(CHOICE_CONTEXT, window)
+}
+
+fn focus_in(context: &str, window: &Window) -> bool {
+    (window.context_stack().iter()).any(|parent| parent.contains(context))
 }
 
 /// Around a checkbox, a switch or radio buttons where Enter is the default action of the dialog,
@@ -89,28 +93,42 @@ pub fn choice(control: impl IntoElement) -> Div {
 }
 
 pub trait Answers {
-    /// The Cancel and OK buttons of a question, in place of `cancel_text`, `ok_text` and
-    /// `ok_variant`. The question opens with the focus on Cancel when OK is a danger, on OK
-    /// otherwise.
+    /// The Cancel and OK buttons of a question, in place of `cancel_text`, `ok_text`, `ok_variant`
+    /// and `on_ok`; `confirmed` is for OK, and closes the question with `true`. When OK is a
+    /// danger, the question opens with the focus on Cancel, and Enter does it on that button only.
+    /// Otherwise it opens on OK, which is also the default action.
     fn answers(
         self,
         cancel: impl Into<SharedString>,
         ok: impl Into<SharedString>,
         variant: ButtonVariant,
+        confirmed: impl Fn(&mut Window, &mut App) -> bool + 'static,
     ) -> Self;
 }
 
 impl Answers for AlertDialog {
+    #[expect(clippy::disallowed_methods, reason = "the one place that wraps it")]
     fn answers(
         self,
         cancel: impl Into<SharedString>,
         ok: impl Into<SharedString>,
         variant: ButtonVariant,
+        confirmed: impl Fn(&mut Window, &mut App) -> bool + 'static,
     ) -> Self {
+        let danger = variant == ButtonVariant::Danger;
         self.footer(AnswerButtons {
             cancel: cancel.into(),
             ok: ok.into(),
             variant,
+        })
+        .on_ok(move |_, window, cx| {
+            // OK takes the focus when it is clicked.
+            if danger && !focus_in(CONTEXT, window) {
+                cx.propagate();
+                false
+            } else {
+                confirmed(window, cx)
+            }
         })
     }
 }
@@ -149,6 +167,7 @@ impl RenderOnce for AnswerButtons {
                     .with_variant(self.variant)
                     .track_focus(&ok)
                     .on_click(move |_, window, cx| {
+                        confirmed.focus(window, cx);
                         confirmed.dispatch_action(&Confirm { secondary: false }, window, cx)
                     }),
             )
@@ -289,8 +308,7 @@ mod tests {
                 alert
                     .title("Sure?")
                     .child(Checkbox::new("files").label("Files too"))
-                    .answers("No", "Yes", variant)
-                    .on_ok(move |_, _, _| {
+                    .answers("No", "Yes", variant, move |_, _| {
                         ok.set("ok");
                         true
                     })
@@ -315,6 +333,8 @@ mod tests {
             (&["escape"], "cancel"),
             (&["tab", "enter"], "ok"),
             (&["tab", "space"], "ok"),
+            // On the checkbox.
+            (&["shift-tab", "enter"], "none"),
         ] {
             assert_eq!(
                 answer(ButtonVariant::Danger, keys, cx),

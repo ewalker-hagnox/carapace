@@ -21,7 +21,6 @@ use carapace_core::key_edit::{self, FoundKey, KeyView};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::form::{field, v_form};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -334,22 +333,26 @@ pub fn delete(key: &KeyView, window: &mut Window, cx: &mut App) {
                 t("common.cancel", "Cancel"),
                 t("common.delete", "Delete"),
                 ButtonVariant::Danger,
+                move |_, cx| {
+                    let files = generated && chosen.get();
+                    let b = cx.backend();
+                    let (store, secrets, id) = (b.store.clone(), b.secrets.clone(), id.clone());
+                    call(
+                        async move { key_edit::delete(&store, &secrets, &id, files) },
+                        |result, cx| {
+                            if let Err(e) = result {
+                                notify_error(
+                                    t("keys.actions.notDeleted", "Key not deleted"),
+                                    &e,
+                                    cx,
+                                );
+                            }
+                        },
+                        cx,
+                    );
+                    true
+                },
             )
-            .button_props(DialogButtonProps::default().on_ok(move |_, _, cx| {
-                let files = generated && chosen.get();
-                let b = cx.backend();
-                let (store, secrets, id) = (b.store.clone(), b.secrets.clone(), id.clone());
-                call(
-                    async move { key_edit::delete(&store, &secrets, &id, files) },
-                    |result, cx| {
-                        if let Err(e) = result {
-                            notify_error(t("keys.actions.notDeleted", "Key not deleted"), &e, cx);
-                        }
-                    },
-                    cx,
-                );
-                true
-            }))
     });
 }
 

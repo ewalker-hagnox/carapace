@@ -779,9 +779,6 @@ struct Settling(Rc<SettlingState>);
 struct SettlingState {
     /// When the last of these keys came.
     last: Cell<Option<Instant>>,
-    /// Whether the key pressed last is one of them. A button is clicked by its release, which can
-    /// come later.
-    pressed: Cell<bool>,
     _keys: Cell<Option<Subscription>>,
 }
 
@@ -792,7 +789,7 @@ impl Settling {
         Self(Rc::default())
     }
 
-    /// Clears what is typed in `input` meanwhile.
+    /// Clears what gets in `input` meanwhile without a key: a paste, or the text of an IME.
     fn keeps_empty(
         &self,
         input: &Entity<InputState>,
@@ -815,12 +812,12 @@ impl Settling {
         if unexpected {
             let now = cx.background_executor().now();
             settling.0.last.set(Some(now));
-            // Every key counts, a Tab to another button too.
+            // Nothing of the dialog gets them, a Tab would move the focus off the safe button.
             let state = Rc::downgrade(&settling.0);
-            let keys = cx.intercept_keystrokes(move |_, _, cx| {
-                if let Some(state) = state.upgrade() {
-                    let early = Self(state.clone()).ignores_key(cx);
-                    state.pressed.set(early);
+            let keys = cx.intercept_keystrokes(move |event, _, cx| {
+                let early = (state.upgrade()).is_some_and(|state| Self(state).ignores_key(cx));
+                if early && !event.keystroke.is_modifier_key() {
+                    cx.stop_propagation();
                 }
             });
             settling.0._keys.set(Some(keys));
@@ -838,7 +835,7 @@ impl Settling {
 
     /// Whether a button was pressed by one of them, and not with the mouse.
     fn ignores_click(&self, event: &ClickEvent, cx: &App) -> bool {
-        event.is_keyboard() && (self.0.pressed.get() || self.ignores_key(cx))
+        event.is_keyboard() && self.ignores_key(cx)
     }
 }
 

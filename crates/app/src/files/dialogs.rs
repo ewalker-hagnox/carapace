@@ -259,11 +259,11 @@ pub fn confirm_delete(
                 t("common.cancel", "Cancel"),
                 t("common.delete", "Delete"),
                 ButtonVariant::Danger,
+                move |window, cx| {
+                    confirmed(window, cx);
+                    true
+                },
             )
-            .on_ok(move |_, window, cx| {
-                confirmed(window, cx);
-                true
-            })
     });
 }
 

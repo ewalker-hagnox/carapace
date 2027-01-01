@@ -222,30 +222,43 @@ async fn a_held_enter_trusts_no_key(cx: &mut TestAppContext) {
     }
 }
 
-/// Typed for what had the focus before, a Tab reaches the button that trusts the key.
+/// A Tab for the shell does not move the focus to the button that trusts the key, where an Enter
+/// typed after a pause would press it.
 #[gpui_kit::test]
 async fn keys_typed_as_the_question_opens_trust_no_key(cx: &mut TestAppContext) {
     let handle = window(cx);
-    for (replaces, button) in TRUSTS {
+    for (replaces, _) in TRUSTS {
         let mut key = ask_key(handle, replaces, true, cx);
-        for _ in 0..2 {
-            cx.executor().advance_clock(Duration::from_millis(400));
-            tab_to(button, handle, cx);
-            act(handle, cx, |w, cx| w.press("shift-tab", cx));
-        }
-        tab_to(button, handle, cx);
-        for key in ["enter", "space"] {
+        for key in ["tab", "shift-tab", "tab", "space", "enter", "tab"] {
             cx.executor().advance_clock(Duration::from_millis(400));
             act(handle, cx, |w, cx| w.press(key, cx));
         }
-        // Released once the keys have paused.
-        cx.executor().advance_clock(Duration::from_millis(400));
-        act(handle, cx, enter_down);
-        cx.executor().advance_clock(Duration::from_secs(1));
-        act(handle, cx, enter_up);
-        assert!(shown(handle, cx, "dialog"), "{button}");
-        assert_eq!(key.answer.try_recv(), Ok(None), "{button}");
+        assert!(shown(handle, cx, "dialog"));
+        assert_eq!(key.answer.try_recv(), Ok(None));
+        let safe = if replaces {
+            "host-key-close"
+        } else {
+            "host-key-reject"
+        };
+        act(handle, cx, |w, _| {
+            assert_eq!(w.find(safe).focused(), Some(true));
+        });
 
+        cx.executor().advance_clock(Duration::from_secs(1));
+        act(handle, cx, |w, cx| w.press("enter", cx));
+        settled(handle, cx).await;
+        assert_eq!(key.answer.try_recv(), Ok(Some(false)));
+    }
+}
+
+#[gpui_kit::test]
+async fn enter_trusts_a_key_on_its_button_once_the_keys_have_paused(cx: &mut TestAppContext) {
+    let handle = window(cx);
+    for (replaces, button) in TRUSTS {
+        let mut key = ask_key(handle, replaces, true, cx);
+        act(handle, cx, |w, cx| w.press("tab", cx));
+        cx.executor().advance_clock(Duration::from_secs(1));
+        tab_to(button, handle, cx);
         act(handle, cx, |w, cx| w.press("enter", cx));
         settled(handle, cx).await;
         assert_eq!(key.answer.try_recv(), Ok(Some(true)), "{button}");

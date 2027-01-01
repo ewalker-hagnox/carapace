@@ -482,11 +482,11 @@ pub fn confirm(
                 } else {
                     ButtonVariant::Primary
                 },
+                move |_, _| {
+                    settle(&ok, true);
+                    true
+                },
             )
-            .on_ok(move |_, _, _| {
-                settle(&ok, true);
-                true
-            })
             .on_cancel(move |_, _, _| {
                 settle(&cancel, false);
                 true
