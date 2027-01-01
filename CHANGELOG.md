@@ -13,6 +13,7 @@
 - HTTP requests: **Cancel** right after **Send** always stops the send. Before, a cancel that came before the send had started was lost, and the request went on.
 - Dialogs: Enter presses the button that has the focus. Before, Enter on **Cancel** deleted, saved or discarded, and since **Cancel** has the focus when a delete question opens, so did an Enter typed too early. A question that loses nothing opens on its main button.
 - Dialogs: holding Enter no longer goes past the dialog it opened or closed. Before, the repeats could answer the question that came up, or run the line waiting in the terminal behind.
+- Sidebar: when it is too narrow for the words, the switch above the tree shows icons with the word as a tooltip. Before, the longest words were cut.
 
 ## 0.8.0 (2027-01-01)
 

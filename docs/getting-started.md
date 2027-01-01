@@ -5,7 +5,7 @@ This page walks through organizing hosts and opening a first connection.
 ## The window
 
 - **Title bar**: the app name and the **Settings** button (theme, language and the other preferences).
-- **Sidebar**: at the top, the scope selector (Home or a project) and, in a project, the environment selector. Below, the tree of the current scope, where collections hold hosts, requests and [commands](commands.md), with a **Filter** box (Ctrl+K) and an **All** / **Hosts** / **Requests** / **Commands** switch that shows only one kind with the collections that hold it. Carapace remembers the switch. At the bottom, the **App** block: **Global variables**, **SSH keys** and **Edited files**.
+- **Sidebar**: at the top, the scope selector (Home or a project) and, in a project, the environment selector. Below, the tree of the current scope, where collections hold hosts, requests and [commands](commands.md), with a **Filter** box (Ctrl+K) and an **All** / **Hosts** / **Requests** / **Commands** switch that shows only one kind with the collections that hold it. In a narrow sidebar the kinds are shown as icons. Carapace remembers the switch. At the bottom, the **App** block: **Global variables**, **SSH keys** and **Edited files**.
 - **Main area**: the open tabs, when there are any, and the current page.
 - **Notifications**: at the bottom right. Errors, warnings and notifications with a button stay until you close them or until their cause is solved, for example when the host connects; the others go after 5 seconds. Ctrl+Shift+X (Cmd+Shift+X on macOS) closes the newest one.
 

@@ -4,7 +4,7 @@ Save the shell commands you retype on your hosts, then insert or run them from a
 
 ## Save a command
 
-**New command** is in the sidebar's **+** menu, on Home and in a project's **Commands** tab. **New command here** is in a collection's menu. In a terminal, select text and choose **Save as command…** in the right-click menu: the editor opens with that text.
+**New command** is a button on Home, on a collection's page, in a project's **Commands** tab and in the list a terminal opens (see [Insert or run](#insert-or-run)). It is also in a project's **…** menu. **New command here** is in the right-click menu of a collection in the sidebar. In a terminal, select text and choose **Save as command…** in the right-click menu: the editor opens with that text.
 
 - **Name**: unique among the commands of its collection (or of the top of its scope).
 - **Command**: one or several lines, up to 8192 characters. Tab goes to the next field. Ctrl+Enter (Cmd+Enter on macOS) saves.
@@ -45,7 +45,7 @@ Under the list, **Text to send** shows the start of the text with its values, an
 
 The text goes to the terminal that opened the list, as a paste does.
 
-**Run** shows the whole text and asks first when it has several lines, when it is too long for the preview, or when a variable it uses is empty: with an empty `dir`, `rm -rf {{dir}}/*` is another command.
+**Run** shows the whole text and asks first when it has several lines, when it is too long for the preview, or when a variable it uses is empty: with an empty `dir`, `rm -rf {{dir}}/*` is another command. For an empty variable, the question opens on **Cancel**. If the terminal changes while the question is open, nothing is sent and Carapace asks again.
 
 **Insert** needs bracketed paste for a text with several lines or with tabs. zsh, fish and bash 5.1 or later turn it on at their prompt. Without it, the shell would run each line as it arrives and complete on each tab, so **Insert** is disabled. **Run** still works, and asks first.
 

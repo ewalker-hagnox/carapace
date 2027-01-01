@@ -328,8 +328,11 @@ impl ProjectPage {
                 t("variables.layers.projectTitle", "Project variables"),
                 tf(
                     "variables.layers.projectSubtitle",
-                    "Used by every host and request of {project}. Environments can override them.",
-                    &[("project", &project_name)],
+                    "Used by every host, request and saved command of {project}. A command writes them as {command}. Environments can override them.",
+                    &[
+                        ("project", &project_name),
+                        ("command", &crate::commands::reference("name")),
+                    ],
                 ),
             ),
             Some((_, name, kind)) => (
@@ -343,7 +346,7 @@ impl ProjectPage {
                     kind_label(*kind),
                     tf(
                         "variables.layers.envSubtitle",
-                        "Values here win over project and global variables for every host and request when {name} is active.",
+                        "Values here win over project and global variables for every host, request and saved command when {name} is active.",
                         &[("name", name)],
                     )
                 )),
