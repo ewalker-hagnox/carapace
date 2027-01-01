@@ -2,9 +2,11 @@
 # IndexMap), which puts every Result<_, CommandError> above the default 128-byte threshold.
 large-error-threshold = 256
 
-# In a question made with Kit's own buttons, Enter deletes with the focus on Cancel.
+# With Kit's own methods, Enter on a focused button runs the default action of the dialog: it
+# deletes with the focus on Cancel, or submits the form with the focus on Browse.
 disallowed-methods = [
     { path = "gpui_component::dialog::AlertDialog::ok_text", reason = "use ui::Answers::answers" },
     { path = "gpui_component::dialog::AlertDialog::show_cancel", reason = "use ui::Answers::answers" },
     { path = "gpui_component::dialog::AlertDialog::confirm", reason = "use ui::Answers::answers" },
+    { path = "gpui_component::dialog::Dialog::on_ok", reason = "use ui::OnEnter::on_enter" },
 ]

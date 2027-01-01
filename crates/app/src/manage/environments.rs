@@ -24,7 +24,7 @@ use super::{apply, call, notify_error, validate};
 use crate::backend::BackendExt;
 use crate::i18n::{error_text, t, tf};
 use crate::model::AppModel;
-use crate::ui::Answers as _;
+use crate::ui::{Answers as _, choice};
 
 pub const KINDS: [EnvironmentKind; 4] = [
     EnvironmentKind::Production,
@@ -87,19 +87,21 @@ impl Render for EnvironmentForm {
         if let Some(error) = &self.error {
             name = name.error(error.clone());
         }
-        let mut kind = field().label(t("environments.dialog.kind", "Kind")).child(
-            RadioGroup::vertical("environment-kind")
-                .children(KINDS.iter().map(|k| {
-                    Radio::new(SharedString::from(format!("kind-{k:?}"))).label(kind_label(*k))
-                }))
-                .selected_index(selected)
-                .on_change(move |ix, _, cx| {
-                    let _ = this.update(cx, |f, cx| {
-                        f.kind = KINDS[*ix];
-                        cx.notify();
-                    });
-                }),
-        );
+        let mut kind = field()
+            .label(t("environments.dialog.kind", "Kind"))
+            .child(choice(
+                RadioGroup::vertical("environment-kind")
+                    .children(KINDS.iter().map(|k| {
+                        Radio::new(SharedString::from(format!("kind-{k:?}"))).label(kind_label(*k))
+                    }))
+                    .selected_index(selected)
+                    .on_change(move |ix, _, cx| {
+                        let _ = this.update(cx, |f, cx| {
+                            f.kind = KINDS[*ix];
+                            cx.notify();
+                        });
+                    }),
+            ));
         if self.kind == EnvironmentKind::Production {
             kind = kind.child(div().text_xs().text_color(muted).child(t(
                 "environments.dialog.productionNote",

@@ -12,7 +12,7 @@ use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::{App, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div};
 
 use crate::i18n::{t, tf};
-use crate::ui::DialogButtons;
+use crate::ui::{DialogButtons, OnEnter as _};
 
 /// The `External*` kinds are a file open in an external editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -295,6 +295,7 @@ pub fn ask(
         let cancelled = answer.clone();
         dialog
             .title(title.clone())
+            .on_enter(|_, _| true)
             .w(gpui_kit::px(if kind == ChoiceKind::Unsaved {
                 420.
             } else {

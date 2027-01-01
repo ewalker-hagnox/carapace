@@ -7,15 +7,13 @@ use std::rc::Rc;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::dialog::{DialogButtonProps, DialogId};
+use gpui_kit::component::dialog::DialogId;
 use gpui_kit::{
-    AnyWindowHandle, App, Entity, FocusHandle, InteractiveElement as _, ParentElement as _, Render,
-    SharedString, Window, div,
+    AnyWindowHandle, App, Entity, FocusHandle, ParentElement as _, Render, SharedString, Window,
 };
 
 use crate::i18n::t;
-use crate::ui::DialogButtons;
-use crate::ui::dialog_buttons::on_close_button;
+use crate::ui::{DialogButtons, OnEnter as _};
 
 #[derive(Clone)]
 pub struct Closer {
@@ -67,20 +65,15 @@ pub fn open<V: Render>(
         id: Rc::new(Cell::new(None)),
     };
     let first = Cell::new(true);
-    let content = cx.focus_handle();
     let result = closer.clone();
     let id = window.open_dialog(cx, move |dialog, window, cx| {
         if first.replace(false) {
             focus.focus(window, cx);
         }
-        let on_ok = {
-            let (closer, submit, content) = (closer.clone(), submit.clone(), content.clone());
-            move |_: &gpui_kit::ClickEvent, window: &mut Window, cx: &mut App| {
-                if on_close_button(&content, window, cx) {
-                    cx.propagate();
-                } else {
-                    submit(&closer, cx);
-                }
+        let on_enter = {
+            let (closer, submit) = (closer.clone(), submit.clone());
+            move |_: &mut Window, cx: &mut App| {
+                submit(&closer, cx);
                 false
             }
         };
@@ -98,8 +91,8 @@ pub fn open<V: Render>(
         };
         dialog
             .title(spec.title.clone())
-            .button_props(DialogButtonProps::default().on_ok(on_ok))
-            .child(div().track_focus(&content).child(view.clone()))
+            .on_enter(on_enter)
+            .child(view.clone())
             .footer(
                 DialogButtons::new()
                     .child(

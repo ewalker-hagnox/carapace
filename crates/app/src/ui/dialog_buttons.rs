@@ -1,19 +1,20 @@
 //! The buttons at the bottom of a dialog, and the two answers of a question.
 //!
 //! Kit gives Enter to the dialog, not to the focused button, so that Enter with the focus on
-//! Cancel would delete. In this row Enter presses the focused button, as Space does; everywhere
+//! Cancel would delete. [`DialogButtons`] and [`OnEnter`] give it back to the button: everywhere
 //! else in the dialog it still runs the default action.
 
 use gpui_kit::base::actions::{Cancel, Confirm};
-use gpui_kit::component::StyledExt as _;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
-use gpui_kit::component::dialog::{AlertDialog, DialogFooter};
+use gpui_kit::component::dialog::{AlertDialog, Dialog, DialogFooter};
+use gpui_kit::component::{StyledExt as _, WindowExt as _};
 use gpui_kit::{
-    AnyElement, App, FocusHandle, InteractiveElement as _, IntoElement, KeyBinding, NoAction,
+    AnyElement, App, Div, InteractiveElement as _, IntoElement, KeyBinding, NoAction,
     ParentElement, RenderOnce, SharedString, StyleRefinement, Styled, Window, div,
 };
 
 const CONTEXT: &str = "DialogButtons";
+const CHOICE_CONTEXT: &str = "DialogChoice";
 
 pub fn init(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("enter", NoAction, Some(CONTEXT))]);
@@ -54,10 +55,37 @@ impl RenderOnce for DialogButtons {
     }
 }
 
-/// Whether Enter, which reached the default action of a dialog, is for its close button: a
-/// control outside `content`. The caller then lets it through with `cx.propagate()`.
-pub fn on_close_button(content: &FocusHandle, window: &Window, cx: &App) -> bool {
-    window.focused(cx).is_some_and(|focus| focus.tab_stop) && !content.contains_focused(window, cx)
+pub trait OnEnter {
+    /// The default action of a dialog, in place of Kit's `on_ok`; `true` closes the dialog. It is
+    /// not for a focused button or link of the dialog, the close button included: Enter presses it.
+    fn on_enter(self, act: impl Fn(&mut Window, &mut App) -> bool + 'static) -> Self;
+}
+
+impl OnEnter for Dialog {
+    #[expect(clippy::disallowed_methods, reason = "the one place that wraps it")]
+    fn on_enter(self, act: impl Fn(&mut Window, &mut App) -> bool + 'static) -> Self {
+        self.on_ok(move |_, window, cx| {
+            if presses_focused(window, cx) {
+                cx.propagate();
+                false
+            } else {
+                act(window, cx)
+            }
+        })
+    }
+}
+
+/// Whether the focus is on a control other than a text field or a [`choice`].
+fn presses_focused(window: &mut Window, cx: &mut App) -> bool {
+    window.focused(cx).is_some_and(|focus| focus.tab_stop)
+        && !window.has_focused_input(cx)
+        && !(window.context_stack().iter()).any(|context| context.contains(CHOICE_CONTEXT))
+}
+
+/// Around a checkbox, a switch or radio buttons where Enter is the default action of the dialog,
+/// as in its text fields. Space changes them.
+pub fn choice(control: impl IntoElement) -> Div {
+    div().flex().key_context(CHOICE_CONTEXT).child(control)
 }
 
 pub trait Answers {
@@ -132,8 +160,8 @@ impl RenderOnce for AnswerButtons {
 pub mod testing {
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{
-        AnyWindowHandle, App, AppContext as _, Context, ElementId, InputEvent as _, IntoElement,
-        KeyDownEvent, KeyUpEvent, Keystroke, Render, TestAppContext, Window, div,
+        AnyWindowHandle, App, AppContext as _, Context, ElementId, Global, InputEvent as _,
+        IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Render, TestAppContext, Window, div,
     };
 
     struct Blank;
@@ -148,15 +176,23 @@ pub mod testing {
         window_of(cx, |_, _| Blank)
     }
 
+    struct Started;
+
+    impl Global for Started {}
+
     pub fn window_of<V: Render>(
         cx: &mut TestAppContext,
         build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
     ) -> AnyWindowHandle {
         cx.update(|cx| {
-            gpui_kit::init(cx);
-            super::init(cx);
-            crate::ui::held_enter::init(cx);
-            cx.set_reduce_motion(true);
+            // A test may open several windows.
+            if !cx.has_global::<Started>() {
+                cx.set_global(Started);
+                gpui_kit::init(cx);
+                super::init(cx);
+                crate::ui::held_enter::init(cx);
+                cx.set_reduce_motion(true);
+            }
         });
         cx.add_window(|window, cx| {
             let view = cx.new(|cx| build(window, cx));
@@ -201,12 +237,21 @@ pub mod testing {
         panic!("Tab does not reach {id}");
     }
 
-    /// A key down of Enter, sent to the window as it is, without a frame first. Like a repeat
-    /// on X11, one of a held Enter is not marked.
+    /// A key down of Enter, sent to the window as it is, without a frame first. On X11, so are
+    /// the repeats of a held one.
     pub fn enter_down(window: &mut Window, cx: &mut App) {
+        enter(false, window, cx);
+    }
+
+    /// A repeat of a held Enter, marked as such by the system.
+    pub fn enter_held(window: &mut Window, cx: &mut App) {
+        enter(true, window, cx);
+    }
+
+    fn enter(is_held: bool, window: &mut Window, cx: &mut App) {
         let event = KeyDownEvent {
             keystroke: Keystroke::parse("enter").unwrap(),
-            is_held: false,
+            is_held,
             prefer_character_input: false,
         };
         window.dispatch_event(event.to_platform_input(), cx);
@@ -225,10 +270,10 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    use gpui_kit::TestAppContext;
-    use gpui_kit::component::WindowExt as _;
     use gpui_kit::component::checkbox::Checkbox;
+    use gpui_kit::component::input::{Input, InputState};
     use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{AppContext as _, TestAppContext};
 
     use super::testing::*;
     use super::*;
@@ -293,6 +338,51 @@ mod tests {
                 expected,
                 "{keys:?}"
             );
+        }
+    }
+    #[gpui_kit::test]
+    fn enter_presses_the_focused_button_of_a_dialog_and_is_its_default_action_elsewhere(
+        cx: &mut TestAppContext,
+    ) {
+        for (focus, expected) in [
+            ("field", ("default", true)),
+            ("remember", ("default", true)),
+            ("notes", ("link", true)),
+            ("browse", ("button", true)),
+            ("close", ("none", false)),
+        ] {
+            let window = window(cx);
+            let done = Rc::new(Cell::new("none"));
+            let did = done.clone();
+            act(window, cx, |w, cx| {
+                let input = cx.new(|cx| InputState::new(w, cx));
+                w.open_dialog(cx, move |dialog, _, _| {
+                    let (default, link, button) = (did.clone(), did.clone(), did.clone());
+                    dialog
+                        .title("Form")
+                        .on_enter(move |_, _| {
+                            default.set("default");
+                            false
+                        })
+                        .child(
+                            Input::new(&input).id("field").suffix(
+                                Button::new("browse")
+                                    .label("Browse")
+                                    .on_click(move |_, _, _| button.set("button")),
+                            ),
+                        )
+                        .child(choice(Checkbox::new("remember").label("Remember")))
+                        .child(
+                            Button::new("notes")
+                                .link()
+                                .label("Notes")
+                                .on_click(move |_, _, _| link.set("link")),
+                        )
+                });
+            });
+            tab_to(focus, window, cx);
+            act(window, cx, |w, cx| w.press("enter", cx));
+            assert_eq!((done.get(), is_open(window, cx)), expected, "{focus}");
         }
     }
 }

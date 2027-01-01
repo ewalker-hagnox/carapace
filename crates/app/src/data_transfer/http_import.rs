@@ -29,7 +29,7 @@ use crate::backend::BackendExt;
 use crate::i18n::{t, tf};
 use crate::manage::{call, location};
 use crate::model::AppModel;
-use crate::ui::{DialogButtons, notice, notify};
+use crate::ui::{DialogButtons, OnEnter as _, notice, notify};
 use carapace_core::data_transfer::plan::ItemKind;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -647,7 +647,11 @@ fn open_dialog(
     cx: &mut App,
 ) {
     window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title(title.clone()).w(px(680.)).child(view.clone())
+        dialog
+            .title(title.clone())
+            .w(px(680.))
+            .on_enter(|_, _| true)
+            .child(view.clone())
     });
 }
 
