@@ -1,7 +1,7 @@
 //! File I/O on one channel, for the transfer queue and external edits. Names and paths are built by the
 //! caller from checked components; nothing here follows a symlink unless stated.
 
-use russh_sftp::protocol::{OpenFlags, Packet};
+use russh_sftp::protocol::{Data, OpenFlags, Packet};
 use serde::Serialize;
 use tokio::sync::watch;
 
@@ -72,10 +72,19 @@ impl Remote {
         self.session.connection()
     }
 
-    /// How long the next requests wait for their answer.
+    /// How long a request waits for its answer.
+    pub fn request_timeout(&self) -> Duration {
+        self.raw.limit()
+    }
+
+    /// Takes note that the server no longer answers: the channel serves nothing more.
+    pub fn no_answer(&self) -> FsError {
+        self.fail(SftpError::Timeout, "")
+    }
+
     #[cfg(test)]
     pub fn set_request_timeout(&self, secs: u64) {
-        self.raw.set_timeout(secs);
+        self.raw.set_limit(secs);
     }
 
     /// Ends the channel, and not the connection, as a server can.
@@ -191,7 +200,28 @@ impl Remote {
         len: u32,
         path: &str,
     ) -> Result<Option<Vec<u8>>, FsError> {
-        match self.raw.read(handle, offset, len).await {
+        self.data(self.raw.read(handle, offset, len).await, len, path)
+    }
+
+    /// `read_at` without a limit on the wait, for a caller that has its own.
+    pub async fn read_waiting(
+        &self,
+        handle: &str,
+        offset: u64,
+        len: u32,
+        path: &str,
+    ) -> Result<Option<Vec<u8>>, FsError> {
+        let answer = self.raw.read_unlimited(handle, offset, len).await;
+        self.data(answer, len, path)
+    }
+
+    fn data(
+        &self,
+        answer: Result<Data, SftpError>,
+        len: u32,
+        path: &str,
+    ) -> Result<Option<Vec<u8>>, FsError> {
+        match answer {
             Ok(d) if d.data.len() > len as usize => Err(FsError::Io(path.into())),
             Ok(d) => Ok(Some(d.data)),
             Err(SftpError::Status(s)) if s.status_code == StatusCode::Eof => Ok(None),
@@ -208,6 +238,21 @@ impl Remote {
     ) -> Result<(), FsError> {
         self.raw
             .write(handle, offset, data)
+            .await
+            .map(|_| ())
+            .map_err(|e| self.fail(e, path))
+    }
+
+    /// `write_at` without a limit on the wait, for a caller that has its own.
+    pub async fn write_waiting(
+        &self,
+        handle: &str,
+        offset: u64,
+        data: Vec<u8>,
+        path: &str,
+    ) -> Result<(), FsError> {
+        self.raw
+            .write_unlimited(handle, offset, data)
             .await
             .map(|_| ())
             .map_err(|e| self.fail(e, path))

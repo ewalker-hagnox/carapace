@@ -2,8 +2,15 @@
 
 ## Unreleased
 
+### Changes
+
+- Transfers: the distance to the server slows a single upload or download far less. A job sends more requests at once while that makes it faster, and fewer when they start to wait. Measured with one file on a fast link: at 20 ms of latency, from 6 to 90 MB/s down and from 9 to 90 MB/s up; at 100 ms, from 1 to 20 MB/s down and from 2 to 20 MB/s up. See [Transfers](docs/file-transfer.md#transfers).
+- Folders open faster during a transfer: in 0.7 s instead of 1.1 s during a download at 10 Mbit/s with 50 ms of latency.
+- Connections send small requests without waiting for the server to confirm the previous one (`TCP_NODELAY`, as `ssh` does).
+
 ### Fixes
 
+- Transfers: three jobs at once on a very slow link (256 kbit/s) could fail because an answer took over 30 seconds. Each job now starts with a single request, and fails after 30 seconds without any answer instead of when one answer takes that long.
 - Transfers: the empty `.carapace-part` file that a stalled server makes after Carapace has looked for it is removed too. For a day, Carapace looks again each time you reconnect and open the server's files. Before, the file stayed for good. See [the FAQ](docs/faq.md#leftover-carapace-part-files).
 - Jump hosts: a server that sends its data in very small packets no longer makes Carapace use up to 370 MB of memory per connection while that data waits to be read. It now takes about 10 MB.
 - HTTP requests: **Cancel** right after **Send** always stops the send. Before, a cancel that came before the send had started was lost, and the request went on.
