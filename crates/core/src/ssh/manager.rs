@@ -24,6 +24,10 @@ use super::known_hosts::{HostKeyStatus, KnownHosts, fingerprint};
 use crate::secrets::{KeyPassKey, SavedKey, SecretKind, SecretStore, VarKey, fits_saved};
 use crate::text::Text;
 
+/// Bytes a server may send on a channel before it is told to go on. russh says so once half are
+/// used, so a transfer gets half of them per round trip.
+const WINDOW: u32 = 4 * 1024 * 1024;
+
 pub type Emit = Arc<dyn Fn(ConnectEvent) + Send + Sync>;
 
 /// Tells whether the host is still configured as it was when the connect started.
@@ -1317,13 +1321,10 @@ impl SshManager {
             // A target with jump hosts and no carrier must never connect directly.
             None if !target.route.is_empty() => return Err(SshError::Network),
             None => cuttable(
-                timeout(
-                    self.timeouts.connect,
-                    TcpStream::connect((target.hostname.as_str(), target.port)),
-                )
-                .await
-                .map_err(|_| SshError::Timeout)?
-                .map_err(|_| SshError::Network)?,
+                timeout(self.timeouts.connect, dial(&target.hostname, target.port))
+                    .await
+                    .map_err(|_| SshError::Timeout)?
+                    .map_err(|_| SshError::Network)?,
             ),
         };
 
@@ -1350,6 +1351,7 @@ impl SshManager {
             keepalive_interval: Some(Duration::from_secs(30)),
             // Each hop gives up after the one before it, so a dead link is blamed on the right one.
             keepalive_max: client::Config::default().keepalive_max + target.route.len(),
+            window_size: WINDOW,
             ..Default::default()
         });
 
@@ -1559,6 +1561,16 @@ impl SshManager {
             Err(e) => Err(e),
         }
     }
+}
+
+/// Without `TCP_NODELAY`, a small request waits until the previous one is acknowledged: a round
+/// trip lost for each step of an SFTP dialogue.
+async fn dial(hostname: &str, port: u16) -> std::io::Result<TcpStream> {
+    let stream = TcpStream::connect((hostname, port)).await?;
+    if let Err(e) = stream.set_nodelay(true) {
+        log::warn!("TCP_NODELAY not set: {e}");
+    }
+    Ok(stream)
 }
 
 fn provided_or_stored(

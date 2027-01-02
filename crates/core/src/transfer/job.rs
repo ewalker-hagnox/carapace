@@ -1,17 +1,19 @@
 use std::collections::VecDeque;
-use std::future::Future;
+use std::future::{Future, poll_fn};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 
 use super::journal::{Journal, local_id, server_key};
 use super::manager::{Ctl, MAX_FILES, Spec, Stop};
 use super::names::{is_temp, numbered, temp_name};
+use super::pace::Pace;
 use super::side::{
     Meta, Side, blocking, create_local_temp, dir_mode, file_mode, local_path, open_source,
     set_local_mode,
@@ -23,8 +25,11 @@ use crate::sftp::{Lane, Remote};
 
 /// Bytes per SFTP request.
 pub const CHUNK: usize = 64 * 1024;
-/// Requests kept in flight per file, so one job holds at most `CHUNK * (IN_FLIGHT + 1)` bytes.
-pub const IN_FLIGHT: usize = 4;
+/// Bytes per read once a server gave less than `CHUNK`: many give 32 KiB at most.
+const SMALL_CHUNK: usize = 32 * 1024;
+/// Bytes a job may have in flight, as many as the window of its SSH channel lets through in a
+/// round trip.
+const MAX_IN_FLIGHT: usize = 2 * 1024 * 1024;
 const CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 const PLACE_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_RENAMES: u32 = 1000;
@@ -97,6 +102,9 @@ pub async fn run(ctl: &Ctl, spec: &Spec) -> Result<(), Stop> {
         policy: spec.conflict,
         target: spec.target_dir.clone(),
         held: Vec::new(),
+        pace: Pace::new(MAX_IN_FLIGHT / CHUNK),
+        read_len: CHUNK,
+        answered: watch::Sender::new(Instant::now()),
     };
     runner.transfer(&plan).await?;
     // Only here: a stopped job can have requests under way on its channel, which is closed.
@@ -211,7 +219,19 @@ impl<T> Future for Task<T> {
     }
 }
 
-type ReadResult = Result<Option<Vec<u8>>, FsError>;
+/// A request under way, which gives its answer with the time it took.
+struct Request<T> {
+    sent: Instant,
+    task: Task<(Duration, Result<T, FsError>)>,
+}
+
+struct Read {
+    /// Round of the pace it was sent in.
+    round: u32,
+    offset: u64,
+    len: usize,
+    request: Request<Option<Vec<u8>>>,
+}
 
 enum Placed {
     Done,
@@ -254,9 +274,59 @@ struct Runner<'a> {
     target: String,
     /// Destinations claimed for the item being copied.
     held: Vec<String>,
+    /// Kept from one file to the next, as they share the link.
+    pace: Pace,
+    /// Bytes per read.
+    read_len: usize,
+    /// When a read or a write was last answered.
+    answered: watch::Sender<Instant>,
 }
 
 impl Runner<'_> {
+    /// Sends a read or a write, which has no time limit of its own.
+    async fn request<T: Send + 'static>(
+        &self,
+        answer: impl Future<Output = Result<T, FsError>> + Send + 'static,
+    ) -> Request<T> {
+        let sent = Instant::now();
+        let mut answer = Box::pin(answer);
+        // Polled once here, which sends it: tasks start in any order, and requests are to leave
+        // in the order of the file.
+        let first = poll_fn(|cx| Poll::Ready(answer.as_mut().poll(cx))).await;
+        let answered = self.answered.clone();
+        let task = Task(tokio::spawn(async move {
+            let answer = match first {
+                Poll::Ready(answer) => answer,
+                Poll::Pending => answer.await,
+            };
+            let now = Instant::now();
+            answered.send_replace(now);
+            (now - sent, answer)
+        }));
+        Request { sent, task }
+    }
+
+    /// Waits as long as the server answers: on a link that turned slow, the last of many requests
+    /// takes longer than the time a single one has.
+    async fn answer<T>(&self, mut request: Request<T>) -> Result<(Duration, T), Stop> {
+        let limit = self.remote.request_timeout();
+        loop {
+            let heard = request.sent.max(*self.answered.borrow());
+            match self
+                .ctl
+                .check(timeout_at(heard + limit, &mut request.task))
+                .await?
+            {
+                Ok(done) => {
+                    let (took, answer) = done?;
+                    return Ok((took, answer?));
+                }
+                Err(_) if *self.answered.borrow() > heard => {}
+                Err(_) => return Err(self.remote.no_answer().into()),
+            }
+        }
+    }
+
     /// Changes channels. Only while no remote file is open.
     fn switch(&mut self, remote: Arc<Remote>) {
         if matches!(self.dst, Side::Remote(_)) {
@@ -595,7 +665,7 @@ impl Runner<'_> {
 
     /// `false` when the source is no longer a regular file.
     async fn upload(
-        &self,
+        &mut self,
         src: &str,
         temp: &str,
         mode: u32,
@@ -651,14 +721,14 @@ impl Runner<'_> {
     }
 
     async fn send(
-        &self,
+        &mut self,
         file: &mut tokio::fs::File,
         src: &str,
         handle: &str,
         temp: &str,
     ) -> Result<(), Stop> {
         let ctl = self.ctl;
-        let mut inflight: VecDeque<Task<Result<u64, FsError>>> = VecDeque::new();
+        let mut inflight: VecDeque<(u32, usize, Request<()>)> = VecDeque::new();
         let mut offset = 0u64;
         loop {
             let mut buf = vec![0u8; CHUNK];
@@ -676,18 +746,23 @@ impl Runner<'_> {
             if n > 0 {
                 buf.truncate(n);
                 let (r, h, p) = (self.remote.clone(), handle.to_owned(), temp.to_owned());
-                inflight.push_back(Task(tokio::spawn(async move {
-                    r.write_at(&h, offset, buf, &p).await.map(|()| n as u64)
-                })));
+                let round = self.pace.sent(inflight.len() + 1);
+                let request = self
+                    .request(async move { r.write_waiting(&h, offset, buf, &p).await })
+                    .await;
+                inflight.push_back((round, n, request));
                 offset = offset.saturating_add(n as u64);
             }
             let last = n < CHUNK;
-            while inflight.len() >= IN_FLIGHT || (last && !inflight.is_empty()) {
-                let Some(task) = inflight.pop_front() else {
+            while inflight.len() >= self.pace.window() || (last && !inflight.is_empty()) {
+                let Some((round, len, request)) = inflight.pop_front() else {
                     break;
                 };
-                let written = ctl.check(task).await???;
-                ctl.progress(|v| v.done_bytes = v.done_bytes.saturating_add(written));
+                let (took, ()) = self.answer(request).await?;
+                if len == CHUNK {
+                    self.pace.answered(round, took);
+                }
+                ctl.progress(|v| v.done_bytes = v.done_bytes.saturating_add(len as u64));
             }
             if last {
                 return Ok(());
@@ -718,11 +793,7 @@ impl Runner<'_> {
             if opened.kind != EntryKind::File {
                 return Ok(false);
             }
-            let limit = opened
-                .size
-                .or(item.meta.size)
-                .unwrap_or(0)
-                .saturating_add(GROWTH_MARGIN);
+            let size = opened.size.or(item.meta.size);
             let (root, path) = (local_path(&self.target), local_path(temp));
             // Not under `check`: a cancel would leave the blocking create running and its file
             // behind, with `state.created` never set.
@@ -743,7 +814,7 @@ impl Runner<'_> {
             state.created = true;
             ctl.stopped()?;
             let mut file = tokio::fs::File::from_std(file);
-            let received = self.receive(&mut file, src, &handle, temp, limit).await;
+            let received = self.receive(&mut file, src, &handle, temp, size).await;
             let flushed = file.flush().await;
             received?;
             flushed.map_err(|e| localfs::fail(e, &local_path(temp)))?;
@@ -756,35 +827,55 @@ impl Runner<'_> {
         result
     }
 
-    /// Fails with `too_large` past `limit` bytes, so a server cannot fill the disk.
+    /// Reads to the end of the file, which may have grown past `size`. Fails with `too_large` far
+    /// past it, so a server cannot fill the disk.
     async fn receive(
-        &self,
+        &mut self,
         file: &mut tokio::fs::File,
         src: &str,
         handle: &str,
         temp: &str,
-        limit: u64,
+        size: Option<u64>,
     ) -> Result<(), Stop> {
         let ctl = self.ctl;
-        let mut inflight: VecDeque<(u64, Task<ReadResult>)> = VecDeque::new();
+        let limit = size.unwrap_or(0).saturating_add(GROWTH_MARGIN);
+        // One read is sent at the expected end, to see that it is the end.
+        let mut end = size.unwrap_or(u64::MAX);
+        let mut inflight: VecDeque<Read> = VecDeque::new();
         let mut next = 0u64;
         let mut received = 0u64;
+        // The last read gave less than asked. Holds whether all of it was expected to be there.
+        let mut short: Option<bool> = None;
         loop {
-            while inflight.len() < IN_FLIGHT {
+            // After a short read, what follows is sent for alone: it may be nothing.
+            let window = match short {
+                Some(_) => 1,
+                None => self.pace.window(),
+            };
+            // The read at the end goes with the last data: waiting would cost small files a
+            // round trip.
+            while next <= end && (inflight.len() < window || next == end) {
                 let (r, h, p) = (self.remote.clone(), handle.to_owned(), src.to_owned());
                 let offset = next;
-                inflight.push_back((
+                let len = match usize::try_from(end - offset) {
+                    Ok(left @ 1..) => left.min(self.read_len),
+                    _ => self.read_len,
+                };
+                let counts = usize::from(offset < end);
+                inflight.push_back(Read {
+                    round: self.pace.sent(inflight.len() + counts),
                     offset,
-                    Task(tokio::spawn(async move {
-                        r.read_at(&h, offset, CHUNK as u32, &p).await
-                    })),
-                ));
-                next = next.saturating_add(CHUNK as u64);
+                    len,
+                    request: self
+                        .request(async move { r.read_waiting(&h, offset, len as u32, &p).await })
+                        .await,
+                });
+                next = next.saturating_add(len as u64);
             }
-            let Some((offset, task)) = inflight.pop_front() else {
+            let Some(read) = inflight.pop_front() else {
                 return Ok(());
             };
-            let Some(data) = ctl.check(task).await??? else {
+            let (took, Some(data)) = self.answer(read.request).await? else {
                 return Ok(());
             };
             if data.is_empty() {
@@ -799,11 +890,23 @@ impl Runner<'_> {
                 .await?
                 .map_err(|e| localfs::fail(e, &local_path(temp)))?;
             ctl.progress(|v| v.done_bytes = v.done_bytes.saturating_add(len));
-            if data.len() < CHUNK {
-                // A short read leaves a gap before the requests already sent; ask again from
-                // the end of what arrived.
+            if read.offset >= end {
+                end = u64::MAX;
+            }
+            if short.take() == Some(true) && self.read_len > SMALL_CHUNK {
+                // The file went on after it, so the server gives no more than that at once. Each
+                // short read loses what was sent after it, so the next ones ask for less.
+                self.read_len = SMALL_CHUNK;
+                self.pace = Pace::new(MAX_IN_FLIGHT / SMALL_CHUNK);
+            }
+            if data.len() < read.len {
+                // It leaves a gap before the requests already sent; ask again from the end of
+                // what arrived.
                 inflight.clear();
-                next = offset.saturating_add(len);
+                next = read.offset.saturating_add(len);
+                short = Some(read.offset < size.unwrap_or(0));
+            } else if read.len == self.read_len {
+                self.pace.answered(read.round, took);
             }
         }
     }
