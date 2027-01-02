@@ -32,6 +32,8 @@ pub struct Pace {
     max: usize,
     /// Changes with the window.
     round: u32,
+    /// The first round since the window last shrank.
+    since: u32,
     /// The most requests in flight in this round.
     used: usize,
     /// Answers of this round, the first ones included.
@@ -40,6 +42,10 @@ pub struct Pace {
     counted: u32,
     low: Duration,
     sum: Duration,
+    /// The last answer, and how many in a row took longer than the one before, over `LONG` more
+    /// than usual.
+    last: Duration,
+    piling: u32,
     /// Mean answer without a queue, or nearly.
     base: Duration,
     /// No queue met yet: the window doubles.
@@ -60,11 +66,14 @@ impl Pace {
             window: 1,
             max,
             round: 0,
+            since: 0,
             used: 0,
             answers: 0,
             counted: 0,
             low: Duration::MAX,
             sum: Duration::ZERO,
+            last: Duration::ZERO,
+            piling: 0,
             base: Duration::MAX,
             rising: true,
             slow: false,
@@ -88,6 +97,11 @@ impl Pace {
 
     /// Takes the answer time of a full-size request.
     pub fn answered(&mut self, round: u32, took: Duration) {
+        if round >= self.since && self.piles_up(took) {
+            self.low = took;
+            self.end_round();
+            return;
+        }
         // Sent before the window changed: it says nothing about the new one.
         if round != self.round {
             return;
@@ -101,14 +115,36 @@ impl Pace {
         let enough = if round == 0 { 1 } else { SAMPLES };
         if self.answers >= self.window && self.counted >= enough {
             self.base = self.base.min(self.sum / self.counted);
-            self.window = self.next();
-            self.round = self.round.wrapping_add(1).max(1);
-            self.used = 0;
-            self.answers = 0;
-            self.counted = 0;
-            self.low = Duration::MAX;
-            self.sum = Duration::ZERO;
+            self.end_round();
         }
+    }
+
+    /// Whether the link turned slow. The round would take long to tell, with the queue kept full.
+    /// After a mere pause, the answers it held come together, each shorter than the one before.
+    fn piles_up(&mut self, took: Duration) -> bool {
+        let late = took.saturating_sub(self.base) >= LONG;
+        self.piling = if late && took > self.last {
+            self.piling + 1
+        } else {
+            0
+        };
+        self.last = took;
+        self.piling >= SAMPLES
+    }
+
+    fn end_round(&mut self) {
+        let window = self.next();
+        self.round += 1;
+        if window < self.window {
+            self.since = self.round;
+        }
+        self.window = window;
+        self.used = 0;
+        self.answers = 0;
+        self.counted = 0;
+        self.low = Duration::MAX;
+        self.sum = Duration::ZERO;
+        self.piling = 0;
     }
 
     fn next(&mut self) -> usize {
@@ -415,6 +451,20 @@ mod tests {
     }
 
     #[test]
+    fn a_pause_of_the_link_does_not_count_as_a_slow_link() {
+        let mut link = Link::new(ms(50), Duration::from_micros(200));
+        let mut pace = Pace::new(MAX);
+        link.carry(&mut pace, 1000);
+        assert_eq!(pace.window(), MAX);
+        link.arrived = link.now + ms(3000);
+        for (_, arrived, _) in &mut link.inflight {
+            *arrived = link.arrived;
+        }
+        link.carry(&mut pace, MAX as u32);
+        assert!(pace.window() >= MAX / 2, "{}", pace.window());
+    }
+
+    #[test]
     fn a_window_that_is_never_filled_does_not_grow() {
         let mut pace = Pace::new(MAX);
         for _ in 0..1000 {
@@ -433,7 +483,12 @@ mod tests {
         let mut pace = Pace::new(MAX);
         link.carry(&mut pace, 300);
         link.per_answer = ms(2000);
-        link.carry(&mut pace, 2 * MAX as u32);
+        // The ones under way still come fast, then the slow ones, each later than the last.
+        let soon = link.inflight.len() as u32 + SAMPLES + 2;
+        link.carry(&mut pace, soon);
+        assert!(pace.window() <= 2, "{}", pace.window());
+        // The requests under way.
+        link.carry(&mut pace, MAX as u32);
         assert!(link.carry(&mut pace, 1000).largest <= 2);
     }
 
