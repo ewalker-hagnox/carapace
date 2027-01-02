@@ -1,5 +1,6 @@
 //! Requests in flight, over a server whose answers take their time.
 
+use super::leftovers::{conns_for, eventually};
 use super::*;
 use crate::transfer::pace::START;
 
@@ -103,6 +104,110 @@ async fn a_file_larger_than_reported_is_read_to_its_end() {
     for size in [0, 100_000, 1_000_000] {
         w.server.fs().report_size(&home("log"), size);
         w.download(&["log"], 1_000_000).await;
+    }
+}
+
+#[tokio::test]
+async fn the_end_of_a_small_file_is_asked_for_with_its_data() {
+    let mut w = world(196).await;
+    w.server.fs().set_latency(100);
+    w.download(&["small"], 10_000).await;
+    assert_eq!(w.server.fs().most_under_way(), 2);
+}
+
+#[tokio::test]
+async fn a_file_of_another_size_than_reported_leaves_the_next_ones_at_full_speed() {
+    // The reads of a file of 10 chunks, then those of the file in the middle.
+    for (len, reported, reads) in [(1000, 800, 3), (1000, 2000, 4)] {
+        let mut w = world(197).await;
+        w.server.fs().dir(&home("tree"));
+        let files = [("a", 10 * 64 * 1024), ("b", len), ("c", 10 * 64 * 1024)];
+        for (name, len) in files {
+            let path = home(&format!("tree/{name}"));
+            w.server.fs().data(&path, bytes(7, len));
+        }
+        w.server.fs().report_size(&home("tree/b"), reported);
+        let target = s(w.local.path());
+        let views = w
+            .run(
+                Direction::Download,
+                &[home("tree")],
+                &target,
+                ConflictPolicy::Ask,
+            )
+            .await;
+        assert_done(&views[0]);
+        for (name, len) in files {
+            let data = fs::read(w.lp(&format!("tree/{name}"))).unwrap();
+            assert!(data == bytes(7, len), "{name} differs");
+        }
+        assert_eq!(w.server.fs().reads().0, 2 * 11 + reads, "{reported}");
+    }
+}
+
+/// A queue on a channel whose requests wait one second, and its two files of `len` bytes.
+async fn impatient(
+    server: &TestServer,
+    local: &Path,
+    len: usize,
+) -> (TransferManager, Arc<TestConns>) {
+    server.fs().data(&home("r"), bytes(1, len));
+    fs::write(local.join("l"), bytes(2, len)).unwrap();
+    fs::create_dir(local.join("dl")).unwrap();
+    let conns = conns_for(server);
+    conns.ssh.connect().await.unwrap();
+    let remote = conns.remote(CONN).await.unwrap();
+    remote.set_request_timeout(1);
+    (TransferManager::new(Arc::new(Only(remote))), conns)
+}
+
+async fn end_of(m: &TransferManager, direction: Direction, local: &Path) -> TransferView {
+    let (source, target) = match direction {
+        Direction::Download => (home("r"), s(&local.join("dl"))),
+        Direction::Upload => (s(&local.join("l")), HOME.to_owned()),
+    };
+    let ids = m
+        .enqueue(EnqueueRequest {
+            connection_id: CONN.into(),
+            direction,
+            sources: vec![source],
+            target_dir: target,
+            conflict: ConflictPolicy::Ask,
+        })
+        .await
+        .unwrap();
+    eventually("the job to end", || !m.has_active()).await;
+    m.list().into_iter().find(|v| v.id == ids[0]).unwrap()
+}
+
+#[tokio::test]
+async fn answers_may_take_longer_than_a_request_has_while_they_keep_coming() {
+    let server = start_server(198).await;
+    let local = tempfile::tempdir().unwrap();
+    let len = 6 * 64 * 1024;
+    let (m, _conns) = impatient(&server, local.path(), len).await;
+    // With four requests in flight, each waits 1.6 s.
+    server.fs().set_delay(400);
+    assert_done(&end_of(&m, Direction::Download, local.path()).await);
+    assert!(fs::read(local.path().join("dl/r")).unwrap() == bytes(1, len));
+    assert_done(&end_of(&m, Direction::Upload, local.path()).await);
+    assert!(server.fs().contents(&home("l")) == Some(bytes(2, len)));
+}
+
+#[tokio::test]
+async fn a_server_that_stops_answering_fails_the_job_after_the_time_of_a_request() {
+    for direction in [Direction::Download, Direction::Upload] {
+        let server = start_server(199).await;
+        let local = tempfile::tempdir().unwrap();
+        let (m, conns) = impatient(&server, local.path(), MIB).await;
+        server.fs().set_delay(3_600_000);
+        let start = Instant::now();
+        let view = end_of(&m, direction, local.path()).await;
+        assert_eq!(view.state, TransferState::Failed, "{direction:?}");
+        assert!(start.elapsed() < Duration::from_secs(20), "{direction:?}");
+        assert_eq!(view.error.unwrap().code, "network", "{direction:?}");
+        // The connection is fine.
+        assert!(conns.ssh.manager.session(CONN).await.is_some());
     }
 }
 

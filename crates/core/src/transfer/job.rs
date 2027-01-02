@@ -3,11 +3,12 @@ use std::future::{Future, poll_fn};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 
 use super::journal::{Journal, local_id, server_key};
 use super::manager::{Ctl, MAX_FILES, Spec, Stop};
@@ -103,6 +104,7 @@ pub async fn run(ctl: &Ctl, spec: &Spec) -> Result<(), Stop> {
         held: Vec::new(),
         pace: Pace::new(MAX_IN_FLIGHT / CHUNK),
         read_len: CHUNK,
+        answered: watch::Sender::new(Instant::now()),
     };
     runner.transfer(&plan).await?;
     // Only here: a stopped job can have requests under way on its channel, which is closed.
@@ -218,23 +220,9 @@ impl<T> Future for Task<T> {
 }
 
 /// A request under way, which gives its answer with the time it took.
-type Request<T> = Task<(Duration, Result<T, FsError>)>;
-
-async fn request<T: Send + 'static>(
-    answer: impl Future<Output = Result<T, FsError>> + Send + 'static,
-) -> Request<T> {
-    let sent = Instant::now();
-    let mut answer = Box::pin(answer);
-    // Polled once here, which sends it: tasks start in any order, and requests are to leave in
-    // the order of the file.
-    let first = poll_fn(|cx| Poll::Ready(answer.as_mut().poll(cx))).await;
-    Task(tokio::spawn(async move {
-        let answer = match first {
-            Poll::Ready(answer) => answer,
-            Poll::Pending => answer.await,
-        };
-        (sent.elapsed(), answer)
-    }))
+struct Request<T> {
+    sent: Instant,
+    task: Task<(Duration, Result<T, FsError>)>,
 }
 
 struct Read {
@@ -242,7 +230,7 @@ struct Read {
     round: u32,
     offset: u64,
     len: usize,
-    answer: Request<Option<Vec<u8>>>,
+    request: Request<Option<Vec<u8>>>,
 }
 
 enum Placed {
@@ -290,9 +278,55 @@ struct Runner<'a> {
     pace: Pace,
     /// Bytes per read.
     read_len: usize,
+    /// When a read or a write was last answered.
+    answered: watch::Sender<Instant>,
 }
 
 impl Runner<'_> {
+    /// Sends a read or a write, which has no time limit of its own.
+    async fn request<T: Send + 'static>(
+        &self,
+        answer: impl Future<Output = Result<T, FsError>> + Send + 'static,
+    ) -> Request<T> {
+        let sent = Instant::now();
+        let mut answer = Box::pin(answer);
+        // Polled once here, which sends it: tasks start in any order, and requests are to leave
+        // in the order of the file.
+        let first = poll_fn(|cx| Poll::Ready(answer.as_mut().poll(cx))).await;
+        let answered = self.answered.clone();
+        let task = Task(tokio::spawn(async move {
+            let answer = match first {
+                Poll::Ready(answer) => answer,
+                Poll::Pending => answer.await,
+            };
+            let now = Instant::now();
+            answered.send_replace(now);
+            (now - sent, answer)
+        }));
+        Request { sent, task }
+    }
+
+    /// Waits as long as the server answers: on a link that turned slow, the last of many requests
+    /// takes longer than the time a single one has.
+    async fn answer<T>(&self, mut request: Request<T>) -> Result<(Duration, T), Stop> {
+        let limit = self.remote.request_timeout();
+        loop {
+            let heard = request.sent.max(*self.answered.borrow());
+            match self
+                .ctl
+                .check(timeout_at(heard + limit, &mut request.task))
+                .await?
+            {
+                Ok(done) => {
+                    let (took, answer) = done?;
+                    return Ok((took, answer?));
+                }
+                Err(_) if *self.answered.borrow() > heard => {}
+                Err(_) => return Err(self.remote.no_answer().into()),
+            }
+        }
+    }
+
     /// Changes channels. Only while no remote file is open.
     fn switch(&mut self, remote: Arc<Remote>) {
         if matches!(self.dst, Side::Remote(_)) {
@@ -712,17 +746,19 @@ impl Runner<'_> {
             if n > 0 {
                 buf.truncate(n);
                 let (r, h, p) = (self.remote.clone(), handle.to_owned(), temp.to_owned());
-                let answer = request(async move { r.write_at(&h, offset, buf, &p).await }).await;
-                inflight.push_back((self.pace.round(), n, answer));
+                let round = self.pace.sent(inflight.len() + 1);
+                let request = self
+                    .request(async move { r.write_waiting(&h, offset, buf, &p).await })
+                    .await;
+                inflight.push_back((round, n, request));
                 offset = offset.saturating_add(n as u64);
             }
             let last = n < CHUNK;
             while inflight.len() >= self.pace.window() || (last && !inflight.is_empty()) {
-                let Some((round, len, answer)) = inflight.pop_front() else {
+                let Some((round, len, request)) = inflight.pop_front() else {
                     break;
                 };
-                let (took, written) = ctl.check(answer).await??;
-                written?;
+                let (took, ()) = self.answer(request).await?;
                 if len == CHUNK {
                     self.pace.answered(round, took);
                 }
@@ -808,19 +844,30 @@ impl Runner<'_> {
         let mut inflight: VecDeque<Read> = VecDeque::new();
         let mut next = 0u64;
         let mut received = 0u64;
+        // The last read gave less than asked. Holds whether all of it was expected to be there.
+        let mut short: Option<bool> = None;
         loop {
-            while inflight.len() < self.pace.window() && next <= end {
+            // After a short read, what follows is sent for alone: it may be nothing.
+            let window = match short {
+                Some(_) => 1,
+                None => self.pace.window(),
+            };
+            // The read at the end goes with the last data: waiting would cost small files a
+            // round trip.
+            while next <= end && (inflight.len() < window || next == end) {
                 let (r, h, p) = (self.remote.clone(), handle.to_owned(), src.to_owned());
                 let offset = next;
                 let len = match usize::try_from(end - offset) {
                     Ok(left @ 1..) => left.min(self.read_len),
                     _ => self.read_len,
                 };
+                let counts = usize::from(offset < end);
                 inflight.push_back(Read {
-                    round: self.pace.round(),
+                    round: self.pace.sent(inflight.len() + counts),
                     offset,
                     len,
-                    answer: request(async move { r.read_at(&h, offset, len as u32, &p).await })
+                    request: self
+                        .request(async move { r.read_waiting(&h, offset, len as u32, &p).await })
                         .await,
                 });
                 next = next.saturating_add(len as u64);
@@ -828,8 +875,7 @@ impl Runner<'_> {
             let Some(read) = inflight.pop_front() else {
                 return Ok(());
             };
-            let (took, data) = ctl.check(read.answer).await??;
-            let Some(data) = data? else {
+            let (took, Some(data)) = self.answer(read.request).await? else {
                 return Ok(());
             };
             if data.is_empty() {
@@ -847,14 +893,18 @@ impl Runner<'_> {
             if read.offset >= end {
                 end = u64::MAX;
             }
-            if data.len() < read.len {
-                // A short read leaves a gap before the requests already sent; ask again from
-                // the end of what arrived. Their answers still come, so a server that gives
-                // less than asked each time must not get many of them.
-                inflight.clear();
-                next = read.offset.saturating_add(len);
+            if short.take() == Some(true) && self.read_len > SMALL_CHUNK {
+                // The file went on after it, so the server gives no more than that at once. Each
+                // short read loses what was sent after it, so the next ones ask for less.
                 self.read_len = SMALL_CHUNK;
                 self.pace = Pace::new(MAX_IN_FLIGHT / SMALL_CHUNK);
+            }
+            if data.len() < read.len {
+                // It leaves a gap before the requests already sent; ask again from the end of
+                // what arrived.
+                inflight.clear();
+                next = read.offset.saturating_add(len);
+                short = Some(read.offset < size.unwrap_or(0));
             } else if read.len == self.read_len {
                 self.pace.answered(read.round, took);
             }

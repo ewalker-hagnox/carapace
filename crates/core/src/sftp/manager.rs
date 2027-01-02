@@ -7,12 +7,12 @@ use std::time::Duration;
 
 use russh::client::Msg;
 use russh::{Channel, ChannelMsg};
-use russh_sftp::client::RawSftpSession;
 use russh_sftp::client::error::Error as SftpError;
 use russh_sftp::protocol::{FileAttributes, StatusCode};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 
+use self::raw::Raw;
 use super::path::{file_name, join, normalize, parent};
 use crate::files::{self, EntryKind, FileEntry, FsError, Listing, MAX_DEPTH, MAX_ENTRIES};
 use crate::ssh::{ChannelError, ConnectionTag, SessionRef, SshManager};
@@ -23,7 +23,6 @@ pub use io::RemoteMeta;
 pub use lanes::Lane;
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(15);
-const REQUEST_TIMEOUT_SECS: u64 = 30;
 const MAX_NAME_BYTES: usize = 255;
 
 type Slot = Arc<tokio::sync::Mutex<Option<Arc<Remote>>>>;
@@ -43,7 +42,7 @@ pub struct SftpManager {
 }
 
 pub struct Remote {
-    raw: RawSftpSession,
+    raw: Raw,
     session: SessionRef,
     /// Empty on a transfer's own channel, which is only given absolute paths.
     home: String,
@@ -161,7 +160,7 @@ impl Remote {
             .handle;
         let result = self.read_handle(&handle, path, cap).await;
         if !self.broken.load(Ordering::SeqCst) {
-            let _ = self.raw.close(handle).await;
+            let _ = self.raw.close(&handle).await;
         }
         result
     }
@@ -345,13 +344,7 @@ async fn start(
         );
         return Err(e);
     }
-    let raw = RawSftpSession::new_with_config(
-        channel.into_stream(),
-        russh_sftp::client::Config {
-            request_timeout_secs: REQUEST_TIMEOUT_SECS,
-            ..Default::default()
-        },
-    );
+    let raw = Raw::new(channel.into_stream());
     let version = match timeout(OPEN_TIMEOUT, raw.init()).await {
         Ok(Ok(v)) => v,
         Ok(Err(_)) => return Err(lost(&session, FsError::Network)),
@@ -596,5 +589,6 @@ mod e2e_tests;
 mod edit;
 mod io;
 mod lanes;
+mod raw;
 #[cfg(test)]
 mod tests;
