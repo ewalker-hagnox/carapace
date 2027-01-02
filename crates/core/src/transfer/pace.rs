@@ -161,10 +161,18 @@ impl Pace {
         let room = ROOM.max(self.base / 8);
         if queued > room {
             self.queued += 1;
-            if self.queued < PATIENCE && queued < LONG {
+            let alone = self.window == 1;
+            if self.queued < PATIENCE && (queued < LONG || alone) {
                 return self.window;
             }
             self.queued = 0;
+            // A single request does not queue behind others of its job, so the latency rose. Or
+            // another job keeps a queue, and then this one takes its share of the link.
+            if alone {
+                self.rising = true;
+                self.slow = false;
+                return self.measure(1);
+            }
             self.slow = queued >= LONG;
             let fit = (self.base + room / 2).as_secs_f64() / self.low.as_secs_f64();
             let used = self.window.min(self.used) as f64;
@@ -510,6 +518,31 @@ mod tests {
         link.per_answer = ms(50);
         link.carry(&mut pace, 500);
         assert!(link.carry(&mut pace, 500).largest <= 8);
+    }
+
+    #[test]
+    fn a_latency_that_rises_is_not_taken_for_a_queue() {
+        for (latency, per_answer) in [(20, 5), (20, 2), (10, 5)] {
+            // At several points of the rounds between two measures of the usual answer.
+            for before in (100..3000).step_by(100) {
+                // Slower at first, so that the window has met a queue.
+                let link = || Link::new(ms(latency), ms(3 * per_answer));
+                let (mut link, mut fixed) = (link(), link());
+                let mut pace = Pace::new(MAX);
+                link.carry(&mut pace, 300);
+                link.per_answer = ms(per_answer);
+                fixed.per_answer = ms(per_answer);
+                link.carry(&mut pace, before);
+                link.latency = ms(150);
+                fixed.latency = ms(150);
+                let fixed = fixed.carry_fixed(START, 600);
+                let paced = link.carry(&mut pace, 600).time;
+                assert!(
+                    paced < fixed,
+                    "{latency} ms, {per_answer} ms, {before}: {paced:?}, {fixed:?}"
+                );
+            }
+        }
     }
 
     #[test]
