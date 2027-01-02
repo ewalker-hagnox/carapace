@@ -12,6 +12,7 @@ use russh::keys::ssh_key::LineEnding;
 use russh::keys::ssh_key::private::{Ed25519Keypair, KeypairData};
 use russh::server::{self, Msg, Session};
 use russh::{Channel, ChannelId, MethodKind, MethodSet};
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
 use super::known_hosts::KnownHosts;
 use super::manager::{Emit, Timeouts};
@@ -495,8 +496,13 @@ impl server::Handler for AcceptAll {
                 session.channel_success(channel)?;
                 let (mut near, far) = tokio::io::duplex(1024 * 1024);
                 let mut stream = c.into_stream();
+                let latency = self.shared.fs.latency();
                 tokio::spawn(async move {
-                    let _ = tokio::io::copy_bidirectional(&mut stream, &mut near).await;
+                    if latency.is_zero() {
+                        let _ = tokio::io::copy_bidirectional(&mut stream, &mut near).await;
+                    } else {
+                        delayed_answers(stream, near, latency).await;
+                    }
                     // Never closed from this side: russh would then not report the client's own
                     // close, and a client that only ended its data would pass for one that closed.
                     std::future::pending::<()>().await;
@@ -566,6 +572,36 @@ impl server::Handler for AcceptAll {
     ) -> Result<(), Self::Error> {
         session.data(channel, format!("resized {col_width}x{row_height}\n"))
     }
+}
+
+/// Copies both ways, each answer `latency` late whatever the number under way.
+async fn delayed_answers(
+    client: impl AsyncRead + AsyncWrite,
+    sftp: impl AsyncRead + AsyncWrite,
+    latency: Duration,
+) {
+    let (mut from_client, mut to_client) = tokio::io::split(client);
+    let (mut from_sftp, mut to_sftp) = tokio::io::split(sftp);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let requests = async {
+        let _ = tokio::io::copy(&mut from_client, &mut to_sftp).await;
+        let _ = to_sftp.shutdown().await;
+    };
+    let answers = async move {
+        let mut buf = vec![0; 256 * 1024];
+        while let Ok(n @ 1..) = from_sftp.read(&mut buf).await {
+            let _ = tx.send((tokio::time::Instant::now() + latency, buf[..n].to_vec()));
+        }
+    };
+    let late = async {
+        while let Some((due, data)) = rx.recv().await {
+            tokio::time::sleep_until(due).await;
+            if to_client.write_all(&data).await.is_err() {
+                break;
+            }
+        }
+    };
+    tokio::join!(requests, answers, late);
 }
 
 pub fn ed25519(seed: u8) -> PrivateKey {

@@ -6,6 +6,7 @@ mod job;
 mod journal;
 mod manager;
 mod names;
+mod pace;
 mod side;
 mod types;
 

@@ -18,6 +18,7 @@ use crate::ssh::test_sftp::{HOME, Node};
 
 mod lanes;
 mod leftovers;
+mod pacing;
 
 const CONN: &str = "h1";
 

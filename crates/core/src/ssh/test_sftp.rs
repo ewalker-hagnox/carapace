@@ -5,10 +5,10 @@
 //! Permission bits given at create, mkdir or `fsetstat` are kept per path, like owners and
 //! mtimes set by a test (they follow the path on rename). `fsync@openssh.com` is served.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use russh_sftp::protocol::{
     Attrs, Data, File, FileAttributes, Handle, Name, OpenFlags, Packet, Status, StatusCode, Version,
@@ -69,6 +69,18 @@ pub struct Extra {
     /// Files whose open fails with permission denied.
     pub denied_files: HashSet<String>,
     pub delayed: usize,
+    /// Of the answers of channels opened from now on.
+    pub latency: Duration,
+    /// Reads and writes whose answers the latency still holds, and the most there were.
+    pub under_way: VecDeque<Instant>,
+    pub most_under_way: usize,
+    /// Bytes one read gives at most.
+    pub read_cap: Option<usize>,
+    pub reads: usize,
+    /// Reads at or past the end of a file.
+    pub reads_past_end: usize,
+    /// Sizes `fstat` and `lstat` report instead of the real ones, as for a file that grew.
+    pub sizes: HashMap<String, u64>,
     /// Every write fails.
     pub fail_writes: bool,
     pub create: Create,
@@ -142,6 +154,43 @@ impl MemFs {
     pub fn delayed(&self) -> usize {
         self.3.lock().unwrap().delayed
     }
+    pub fn set_latency(&self, ms: u64) {
+        self.3.lock().unwrap().latency = Duration::from_millis(ms);
+    }
+    pub fn latency(&self) -> Duration {
+        self.3.lock().unwrap().latency
+    }
+    /// The most reads and writes sent at once since the last call, on a server with latency.
+    pub fn most_under_way(&self) -> usize {
+        std::mem::take(&mut self.3.lock().unwrap().most_under_way)
+    }
+    pub fn set_read_cap(&self, cap: usize) {
+        self.3.lock().unwrap().read_cap = Some(cap);
+    }
+    /// Reads since the last call, and how many were at or past the end of the file.
+    pub fn reads(&self) -> (usize, usize) {
+        let mut extra = self.3.lock().unwrap();
+        (
+            std::mem::take(&mut extra.reads),
+            std::mem::take(&mut extra.reads_past_end),
+        )
+    }
+    pub fn report_size(&self, path: &str, size: u64) {
+        self.3.lock().unwrap().sizes.insert(path.into(), size);
+    }
+    fn under_way(&self) {
+        let extra = &mut *self.3.lock().unwrap();
+        let now = Instant::now();
+        while extra
+            .under_way
+            .front()
+            .is_some_and(|sent| now - *sent >= extra.latency)
+        {
+            extra.under_way.pop_front();
+        }
+        extra.under_way.push_back(now);
+        extra.most_under_way = extra.most_under_way.max(extra.under_way.len());
+    }
     pub fn mode(&self, path: &str) -> Option<u32> {
         self.3.lock().unwrap().modes.get(path).copied()
     }
@@ -211,6 +260,9 @@ impl MemFs {
         (a.uid, a.gid) = (Some(uid), Some(gid));
         if let Some(m) = self.3.lock().unwrap().mtimes.get(path) {
             a.mtime = Some(*m);
+        }
+        if let Some(size) = self.3.lock().unwrap().sizes.get(path) {
+            a.size = Some(*size);
         }
         a
     }
@@ -477,10 +529,17 @@ impl russh_sftp::server::Handler for MemSftp {
         let path = self.file_path(&handle)?;
         let data = self.fs.contents(&path).ok_or(StatusCode::Failure)?;
         let start = usize::try_from(offset).map_err(|_| StatusCode::Eof)?;
+        self.fs.under_way();
+        let cap = {
+            let mut extra = self.fs.3.lock().unwrap();
+            extra.reads += 1;
+            extra.reads_past_end += usize::from(start >= data.len());
+            extra.read_cap.unwrap_or(usize::MAX)
+        };
         if start >= data.len() {
             return Err(StatusCode::Eof);
         }
-        let end = data.len().min(start + len as usize);
+        let end = data.len().min(start + cap.min(len as usize));
         Ok(Data {
             id,
             data: data[start..end].to_vec(),
@@ -499,6 +558,7 @@ impl russh_sftp::server::Handler for MemSftp {
         if self.fs.3.lock().unwrap().fail_writes {
             return Err(StatusCode::Failure);
         }
+        self.fs.under_way();
         let mut map = self.fs.0.lock().unwrap();
         let Some(Node::Data(bytes)) = map.get_mut(&path) else {
             return Err(StatusCode::Failure);

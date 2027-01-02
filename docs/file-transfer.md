@@ -37,6 +37,8 @@ The **Transfers** panel at the bottom lists each job with its progress. Up to th
 
 Each running job uses an SFTP session of its own on the host's connection, so that browsing and editing do not wait for its data when the server's disk is slow. If the server allows no more sessions (OpenSSH `MaxSessions`), the job uses the one of the file explorer.
 
+A job sends several requests of 64 KiB without waiting for their answers. It goes up to 2 MiB as long as answers take no longer to come, and down to a single request when they start to queue. So one file can use a fast link to a distant server, and on a slow link a transfer leaves room for the file explorer and the terminals of the same host.
+
 How files are written:
 
 - Data goes first to a hidden temporary file (`.name.1a2b3c4d.carapace-part`, with a random part) next to the target, which is renamed into place when complete. A cancelled or failed transfer removes its temporary file; the target is either the old file or the complete new one. The file left by a crash or a lost connection is removed later, see [Leftover `.carapace-part` files](faq.md#leftover-carapace-part-files).
